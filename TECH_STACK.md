@@ -1,0 +1,178 @@
+# TECH_STACK.md
+
+> 项目：Diorite Manager  
+> 文档状态：初始技术决策（Draft for implementation）  
+> 适用范围：Windows 桌面应用，面向本机视频下载、转录、字幕处理与自动化工作流  
+> 最后核对：2026-12-21
+
+## 1. 产品技术定位
+
+本项目是一个 **本地优先（local-first）的 Windows 视频工作流管理器**。它不是视频播放器，也不重新实现 yt-dlp、faster-whisper 或 FFmpeg 的核心能力，而是负责组织数据、编排外部工具、调度任务、显示进度、管理日志和保存处理结果。
+
+核心原则：
+
+1. 使用成熟的本机工具完成专业工作，主应用负责协调它们。
+2. UI 不执行耗时工作；后台任务不得依赖窗口或页面的生命周期。
+3. 任务状态、执行记录和模板等结构化信息持久化到 SQLite。
+4. 视频、字幕和大型日志等文件保存在普通文件系统中。
+5. 单个任务或外部工具失败，不应导致应用整体退出。
+6. 先实现易理解、可测试的模块化单体，不提前引入微服务或复杂工作流引擎。
+
+## 2. 已确定的技术选型
+
+| 层次 | 选择 | 用途 |
+|---|---|---|
+| 操作系统 | Windows 11 优先 | 第一目标平台 |
+| UI 框架 | WinUI 3 | Fluent Design、Windows 桌面 UI |
+| UI 描述 | XAML | 布局、样式、控件和数据绑定 |
+| 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
+| 运行时 | .NET 10 LTS | 长期支持的运行时基线 |
+| Windows UI 平台 | Windows App SDK Stable | 提供 WinUI 3；使用稳定通道，不使用 Preview / Experimental API |
+| UI 模式 | MVVM | 分离 View、ViewModel 和业务逻辑 |
+| MVVM 工具 | CommunityToolkit.Mvvm | ObservableProperty、RelayCommand 等 |
+| 应用架构 | 分层模块化单体 | 保持模块边界，但以单一桌面进程交付 |
+| 数据库 | SQLite | 播放列表、视频元数据、任务和模板 |
+| ORM | Entity Framework Core SQLite Provider | 数据库对象映射和迁移 |
+| 后台通信 | `System.Threading.Channels` | 任务队列与后台工作者之间的异步通信 |
+| 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
+| 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
+| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 应用日志；每个任务另有独立运行日志 |
+| LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
+| 单元测试 | xUnit | 核心逻辑、状态机和任务调度测试 |
+| 开发环境 | VS Code + .NET SDK | 日常开发，不强制使用 Visual Studio IDE |
+| WinUI 命令行工具 | Windows App Development CLI（`winapp`） | 项目模板、构建和命令行开发辅助；注意其仍为 Public Preview |
+| 版本控制 | Git + GitHub | 源码、Issue、PR 和版本标签 |
+| CI/CD | GitHub Actions（Windows Runner） | 自动构建、测试和生成发布产物 |
+
+### 2.1 版本基线策略
+
+截至文档核对日期：
+
+- `.NET 10` 是 LTS 版本，支持期至 2028 年 11 月。`.NET 11` 是 STS；本项目优先选择 LTS。
+- WinUI 3 项目应使用 Windows 专用 TFM，形式为 `net10.0-windows10.0.<Windows SDK API contract version>.0`，不能只写 `net10.0`。具体 Windows SDK targeting version 和最低支持的 Windows 版本是两个独立设置，应在项目骨架创建时依据已安装的稳定 Windows SDK 和最终支持范围确定，并提交到 `.csproj`。
+- Windows App SDK 使用 **Stable** 通道。当前核对到的稳定版本为 2.7.2；创建项目时选择当时最新、受支持的稳定补丁版本，并在仓库中固定实际版本。
+- `winapp` CLI 目前为 Public Preview。可以用于官方模板、命令行构建和 Agent 工作流，但不得将 Preview CLI 本身视为应用运行时依赖。若 CLI 升级造成项目生成或构建不稳定，应暂时固定已验证版本，或使用官方 MSBuild / `dotnet` 构建路径。
+- NuGet 依赖采用兼容 `net10.0` 和所选 Windows App SDK 的稳定版本。不要追逐预览版，也不要无理由自动升级主版本。
+- 首次创建可编译项目后，提交 `global.json`（固定 .NET SDK feature band）和 NuGet 锁定配置；具体补丁号以实际安装并通过 CI 验证的版本为准。
+
+版本信息来源：
+
+- [.NET releases and support](https://learn.microsoft.com/dotnet/core/releases-and-support)
+- [WinUI 3 overview](https://learn.microsoft.com/windows/apps/winui/)
+- [Windows App SDK release channels](https://learn.microsoft.com/windows/apps/windows-app-sdk/release-channels)
+- [Windows versions and SDK overview](https://learn.microsoft.com/windows/apps/get-started/versioning-overview)
+- [Windows App Development CLI](https://learn.microsoft.com/windows/apps/dev-tools/winapp-cli/)
+
+## 3. 为什么选择这套方案
+
+### 3.1 WinUI 3，而不是 WPF / Qt / Tauri
+
+本项目明确以 Windows 桌面体验为首要目标，并希望采用 Fluent Design。WinUI 3 是微软推荐的新 Windows 桌面原生 UI 框架，使用 XAML，并支持 C#。
+
+WPF 仍然成熟、受支持且生态丰富，是合理的备选；但本项目优先考虑 WinUI 3 与 Windows 11 视觉体系的一致性。Qt 的跨平台和 C++ 能力很强，但不是本项目当前的首要需求。Tauri 适合 Web UI 技术栈，但用户明确希望界面呈现为 Windows 原生桌面应用，因此不作为首选。
+
+### 3.2 C#，而不是用 C++ 重写整个应用
+
+主应用是协调者（orchestrator），主要工作是：
+
+- 调用 yt-dlp、faster-whisper、FFmpeg 和用户配置的脚本；
+- 监听外部程序的标准输出、标准错误和退出代码；
+- 管理任务队列、取消、超时、重试和恢复；
+- 访问 SQLite、管理文件和调用 LLM API；
+- 把状态变化传递给 UI。
+
+这些工作与 .NET 的异步编程、进程 API、文件 API、HTTP API 和数据库生态匹配。视频转录和编码的主要计算仍由 faster-whisper / FFmpeg 执行；主应用使用 C# 不会替代或拖慢这些工具的核心计算。
+
+### 3.3 SQLite + 文件系统，而不是用 JSON 保存全部数据
+
+SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只用于应用设置或可移植配置。视频、字幕、音频和完整任务日志留在文件系统，数据库保存文件路径、元数据和状态。
+
+启用 SQLite WAL 模式以改善读写并发体验，但要记住 SQLite 仍然只有一个同时写入者。数据库写操作应短小、使用事务，并避免多个任务长时间占用写锁。
+
+## 4. 数据存储规则
+
+| 数据 | 存储方式 | 备注 |
+|---|---|---|
+| 播放列表 | SQLite | 名称、来源 URL、创建时间、最近同步时间等 |
+| 视频基础资料 | SQLite | YouTube video ID 应作为稳定外部标识之一 |
+| 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
+| 下载 / 转录 / 翻译任务 | SQLite | 状态、开始结束时间、进度快照、退出代码、错误摘要等 |
+| 任务步骤与尝试记录 | SQLite | 可追踪一个工作流中的每个阶段及重试 |
+| 文本模板 / 提示词模板 | SQLite | 支持在应用内编辑、命名和选择 |
+| 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录 |
+| API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
+| 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
+| 完整任务日志 | 文件系统 | 每个任务单独日志文件；数据库只存路径和摘要 |
+
+建议数据目录（最终名称可调整）：
+
+```text
+%LOCALAPPDATA%/DioriteManager/
+├── appsettings.json
+├── database/
+│   └── diorite-manager.db
+├── logs/
+│   └── app.log
+└── cache/
+```
+
+用户指定的工作目录应独立于应用数据目录，例如 `D:\DioriteManager\`，并由用户在设置中配置。
+
+## 5. 外部工具集成约定
+
+主应用通过统一的进程执行抽象调用外部工具。初期至少预留以下 Adapter：
+
+- `YtDlpAdapter`：解析播放列表、获取视频信息、下载视频。
+- `FasterWhisperAdapter`：调用本机 faster-whisper CLI 或用户指定的启动脚本。
+- `FfmpegAdapter`：可选的媒体探测、音视频转换和处理。
+- `ScriptAdapter`：执行用户明确配置并信任的 PowerShell / Python / BAT 脚本。
+- `LlmTranslationProvider`：调用配置的 LLM API 翻译字幕。
+
+每个 Adapter 负责把具体工具的参数、输出格式、进度格式和退出代码转换成应用内部统一的事件和结果；UI 不应直接解析 yt-dlp 或 faster-whisper 的原始输出。
+
+进程执行必须遵循：
+
+1. 使用明确的可执行文件路径和参数列表（例如 `ProcessStartInfo.ArgumentList`），避免拼接一整条 shell 命令。
+2. 默认 `UseShellExecute = false`，通过独立参数传递输入。
+3. 同时异步读取 stdout 与 stderr，避免管道缓冲区填满造成死锁。
+4. 记录退出代码、运行时间和错误摘要。
+5. 设置取消令牌、超时和进程树终止策略。
+6. 对可配置工具提供路径检查、版本检查和“测试工具”功能。
+7. 不假定所有工具都提供相同格式的进度；每个 Adapter 单独实现并测试解析逻辑。
+8. 不把超大输出或完整字幕正文直接写入 UI 绑定属性；使用日志文件和适当的分页 / 摘要。
+
+## 6. 明确不引入的技术
+
+在没有明确需求和评估前，不引入：
+
+- PostgreSQL / MySQL：单机桌面场景由 SQLite 满足。
+- Redis：不需要分布式缓存或分布式队列。
+- Docker：本机直接调用 Windows 程序更简单。
+- 微服务：本项目采用单机模块化单体。
+- Electron：当前 UI 目标是 WinUI 3。
+- 独立 Python Web 后端：已有 Python 工具通过进程方式调用即可。
+- 分布式任务调度器：当前不需要跨机器运行任务。
+- 大型可视化工作流引擎：第一版先做可预测的预设步骤流程。
+
+## 7. 尚未最终决定的事项
+
+以下事项应通过原型和用户体验测试决定，不允许 Agent 擅自假定：
+
+1. **打包方式**：MSIX、未打包桌面应用或两者兼容。需验证外部工具路径、工作目录权限、安装 / 更新体验和依赖部署。
+2. **窗口关闭时的行为**：退出时提示、取消运行任务，还是最小化到托盘继续运行。
+3. **应用支持的最低 Windows 版本（已初步确定）**：当前设定为 `10.0.19041.0`（Windows 10 2004 及以上），并兼容 Windows 11。具体视觉效果（如 Mica）在不支持的系统版本上应优雅降级。
+4. **faster-whisper 的实际调用约定**：使用哪个 CLI、参数、模型路径、进度输出格式及退出代码规则，必须依据用户本机实际版本确认。
+5. **字幕工作流的自动化程度**：第一版是固定步骤链，还是允许用户自由组合步骤。
+6. **LLM 服务和模型**：由用户配置 Provider、API 地址、模型和提示词；不要硬编码单一供应商。
+7. **备份与恢复体验**：数据库备份频率、工作文件清理策略和恢复界面。
+
+## 8. 官方参考
+
+- [WinUI 3](https://learn.microsoft.com/windows/apps/winui/)
+- [Windows App SDK release channels](https://learn.microsoft.com/windows/apps/windows-app-sdk/release-channels)
+- [Windows versions and SDK overview](https://learn.microsoft.com/windows/apps/get-started/versioning-overview)
+- [.NET releases and support](https://learn.microsoft.com/dotnet/core/releases-and-support)
+- [Windows App Development CLI](https://learn.microsoft.com/windows/apps/dev-tools/winapp-cli/)
+- [Entity Framework Core SQLite provider](https://learn.microsoft.com/ef/core/providers/sqlite/)
+- [SQLite Write-Ahead Logging](https://sqlite.org/wal.html)
+- [System.Diagnostics.Process](https://learn.microsoft.com/dotnet/api/system.diagnostics.process)

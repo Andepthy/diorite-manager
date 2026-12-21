@@ -1,0 +1,393 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DioriteManager.Application.Abstractions;
+using DioriteManager.Application.Playlists;
+using DioriteManager.Infrastructure.Persistence;
+
+namespace DioriteManager.App.ViewModels;
+
+public enum AppSection
+{
+    Playlists = 0,
+    Logs = 1,
+    Settings = 2
+}
+
+/// <summary>
+/// ViewModel orchestrating the main navigation shell, playlist sidebar, and detail view.
+/// </summary>
+public sealed partial class MainPageViewModel : ObservableObject
+{
+    private readonly IPlaylistService _playlistService;
+    private readonly IFolderPickerService _folderPickerService;
+    private readonly IFolderLauncher _folderLauncher;
+    private readonly DatabaseInitializer _databaseInitializer;
+    private readonly DatabaseOptions _databaseOptions;
+
+    private bool _isInitialized;
+
+    public ObservableCollection<PlaylistListItemViewModel> Playlists { get; } = [];
+
+    public ObservableCollection<PlaylistVideoRowViewModel> CurrentVideos { get; } = [];
+
+    [ObservableProperty]
+    public partial bool IsLoading { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSidebarOpen { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IsPlaylistListExpanded { get; set; } = true;
+
+    [ObservableProperty]
+    public partial AppSection ActiveSection { get; set; } = AppSection.Playlists;
+
+    [ObservableProperty]
+    public partial PlaylistListItemViewModel? SelectedPlaylistItem { get; set; }
+
+    [ObservableProperty]
+    public partial PlaylistDetailDto? CurrentPlaylist { get; set; }
+
+    [ObservableProperty]
+    public partial string StatusMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IsStatusError { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsStatusOpen { get; set; }
+
+    public bool IsPlaylistsSectionVisible => ActiveSection == AppSection.Playlists;
+    public bool IsSidebarCollapsed => !IsSidebarOpen;
+    public bool IsLogsSectionVisible => ActiveSection == AppSection.Logs;
+    public bool IsSettingsSectionVisible => ActiveSection == AppSection.Settings;
+
+    public bool ShowEmptyPlaylistsState =>
+        ActiveSection == AppSection.Playlists && !IsLoading && Playlists.Count == 0;
+
+    public bool ShowPlaylistDetailState =>
+        ActiveSection == AppSection.Playlists && CurrentPlaylist is not null;
+
+    public bool ShowNoVideosState =>
+        CurrentPlaylist is not null && CurrentVideos.Count == 0;
+
+    public string CurrentPlaylistTitle => CurrentPlaylist?.Name ?? string.Empty;
+
+    public string CurrentPlaylistMetadata
+    {
+        get
+        {
+            if (CurrentPlaylist is null)
+            {
+                return string.Empty;
+            }
+
+            var syncText = CurrentPlaylist.LastSyncedAtUtc.HasValue
+                ? FormatRelativeSyncTime(CurrentPlaylist.LastSyncedAtUtc.Value)
+                : "尚未同步";
+
+            return $"上次同步时间：{syncText} · {CurrentPlaylist.Items.Count} 个视频";
+        }
+    }
+
+    public bool CanOpenWorkingDirectory => !string.IsNullOrWhiteSpace(CurrentPlaylist?.WorkingDirectory);
+
+    public bool CanOpenSubtitleDirectory => !string.IsNullOrWhiteSpace(CurrentPlaylist?.SubtitleDirectory);
+
+    public string WorkingDirectoryToolTip =>
+        CanOpenWorkingDirectory
+            ? $"打开工作文件夹：{CurrentPlaylist!.WorkingDirectory}"
+            : "尚未配置工作文件夹，可在“编辑播放列表”中设置";
+
+    public string SubtitleDirectoryToolTip =>
+        CanOpenSubtitleDirectory
+            ? $"打开字幕文件夹：{CurrentPlaylist!.SubtitleDirectory}"
+            : "尚未配置字幕文件夹，可在“编辑播放列表”中设置";
+
+    public string DatabasePathDisplay => _databaseOptions.DatabasePath;
+
+    public string PlatformCompatibilityDisplay => "Windows 10 (2004 / 19041+) 与 Windows 11";
+
+    public MainPageViewModel(
+        IPlaylistService playlistService,
+        IFolderPickerService folderPickerService,
+        IFolderLauncher folderLauncher,
+        DatabaseInitializer databaseInitializer,
+        DatabaseOptions databaseOptions)
+    {
+        _playlistService = playlistService;
+        _folderPickerService = folderPickerService;
+        _folderLauncher = folderLauncher;
+        _databaseInitializer = databaseInitializer;
+        _databaseOptions = databaseOptions;
+    }
+
+    partial void OnActiveSectionChanged(AppSection value)
+    {
+        OnPropertyChanged(nameof(IsPlaylistsSectionVisible));
+        OnPropertyChanged(nameof(IsLogsSectionVisible));
+        OnPropertyChanged(nameof(IsSettingsSectionVisible));
+        OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
+        OnPropertyChanged(nameof(ShowPlaylistDetailState));
+    }
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
+    }
+
+    partial void OnIsSidebarOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSidebarCollapsed));
+    }
+
+    partial void OnCurrentPlaylistChanged(PlaylistDetailDto? value)
+    {
+        OnPropertyChanged(nameof(ShowPlaylistDetailState));
+        OnPropertyChanged(nameof(ShowNoVideosState));
+        OnPropertyChanged(nameof(CurrentPlaylistTitle));
+        OnPropertyChanged(nameof(CurrentPlaylistMetadata));
+        OnPropertyChanged(nameof(CanOpenWorkingDirectory));
+        OnPropertyChanged(nameof(CanOpenSubtitleDirectory));
+        OnPropertyChanged(nameof(WorkingDirectoryToolTip));
+        OnPropertyChanged(nameof(SubtitleDirectoryToolTip));
+        OpenWorkingDirectoryCommand.NotifyCanExecuteChanged();
+        OpenSubtitleDirectoryCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSelectedPlaylistItemChanged(PlaylistListItemViewModel? value)
+    {
+        if (value is not null && ActiveSection != AppSection.Playlists)
+        {
+            ActiveSection = AppSection.Playlists;
+        }
+
+        _ = LoadSelectedPlaylistDetailSafelyAsync(value?.Id);
+    }
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        if (_isInitialized)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        try
+        {
+            await _databaseInitializer.InitializeAsync(cancellationToken);
+            await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
+            _isInitialized = true;
+        }
+        catch (Exception ex)
+        {
+            ShowError($"初始化本地数据库失败：{ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    public PlaylistEditorViewModel CreateEditorViewModel(PlaylistDetailDto? existing = null)
+    {
+        return new PlaylistEditorViewModel(_playlistService, _folderPickerService, existing);
+    }
+
+    public async Task RefreshPlaylistsAsync(Guid? selectedId, CancellationToken cancellationToken = default)
+    {
+        var summaries = await _playlistService.GetPlaylistsAsync(cancellationToken);
+
+        Playlists.Clear();
+        foreach (var summary in summaries)
+        {
+            Playlists.Add(new PlaylistListItemViewModel(summary));
+        }
+
+        OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
+
+        if (Playlists.Count == 0)
+        {
+            SelectedPlaylistItem = null;
+            CurrentPlaylist = null;
+            CurrentVideos.Clear();
+            OnPropertyChanged(nameof(ShowNoVideosState));
+            return;
+        }
+
+        var target = selectedId.HasValue
+            ? Playlists.FirstOrDefault(p => p.Id == selectedId.Value)
+            : Playlists.FirstOrDefault();
+
+        target ??= Playlists[0];
+
+        if (ReferenceEquals(SelectedPlaylistItem, target))
+        {
+            await LoadPlaylistDetailAsync(target.Id, cancellationToken);
+        }
+        else
+        {
+            SelectedPlaylistItem = target;
+        }
+    }
+
+    public async Task<PlaylistDetailDto?> GetPlaylistDetailForEditAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _playlistService.GetPlaylistDetailAsync(id, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            ShowError($"读取播放列表详情失败：{ex.Message}");
+            return null;
+        }
+    }
+
+    public async Task DeletePlaylistAsync(Guid id, string name, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _playlistService.DeletePlaylistAsync(id, cancellationToken);
+            if (!result.IsSuccess)
+            {
+                ShowError(result.ErrorMessage ?? "删除播放列表失败。");
+                return;
+            }
+
+            await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
+            ShowInfo($"已删除播放列表“{name}”的数据库记录（未删除磁盘文件）。");
+        }
+        catch (Exception ex)
+        {
+            ShowError($"删除播放列表失败：{ex.Message}");
+        }
+    }
+
+    public void ShowInfo(string message)
+    {
+        StatusMessage = message;
+        IsStatusError = false;
+        IsStatusOpen = true;
+    }
+
+    public void ShowError(string message)
+    {
+        StatusMessage = message;
+        IsStatusError = true;
+        IsStatusOpen = true;
+    }
+
+    [RelayCommand]
+    private void ToggleSidebar() => IsSidebarOpen = !IsSidebarOpen;
+
+    [RelayCommand]
+    private void TogglePlaylistListExpanded() => IsPlaylistListExpanded = !IsPlaylistListExpanded;
+
+    [RelayCommand]
+    private void NavigateToLogs()
+    {
+        ActiveSection = AppSection.Logs;
+    }
+
+    [RelayCommand]
+    private void NavigateToSettings()
+    {
+        ActiveSection = AppSection.Settings;
+    }
+
+    [RelayCommand]
+    private void DismissStatus()
+    {
+        IsStatusOpen = false;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanOpenWorkingDirectory))]
+    private async Task OpenWorkingDirectoryAsync()
+    {
+        if (CurrentPlaylist?.WorkingDirectory is not { } path)
+        {
+            return;
+        }
+
+        var (success, error) = await _folderLauncher.OpenFolderAsync(path);
+        if (!success && !string.IsNullOrWhiteSpace(error))
+        {
+            ShowError(error);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanOpenSubtitleDirectory))]
+    private async Task OpenSubtitleDirectoryAsync()
+    {
+        if (CurrentPlaylist?.SubtitleDirectory is not { } path)
+        {
+            return;
+        }
+
+        var (success, error) = await _folderLauncher.OpenFolderAsync(path);
+        if (!success && !string.IsNullOrWhiteSpace(error))
+        {
+            ShowError(error);
+        }
+    }
+
+    private async Task LoadSelectedPlaylistDetailSafelyAsync(Guid? id)
+    {
+        if (!id.HasValue)
+        {
+            CurrentPlaylist = null;
+            CurrentVideos.Clear();
+            OnPropertyChanged(nameof(ShowNoVideosState));
+            return;
+        }
+
+        try
+        {
+            await LoadPlaylistDetailAsync(id.Value);
+        }
+        catch (Exception ex)
+        {
+            ShowError($"加载播放列表失败：{ex.Message}");
+        }
+    }
+
+    private async Task LoadPlaylistDetailAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var detail = await _playlistService.GetPlaylistDetailAsync(id, cancellationToken);
+        CurrentPlaylist = detail;
+        CurrentVideos.Clear();
+
+        if (detail is not null)
+        {
+            foreach (var item in detail.Items)
+            {
+                CurrentVideos.Add(new PlaylistVideoRowViewModel(item));
+            }
+        }
+
+        OnPropertyChanged(nameof(ShowNoVideosState));
+    }
+
+    private static string FormatRelativeSyncTime(DateTimeOffset timestampUtc)
+    {
+        var elapsed = DateTimeOffset.UtcNow - timestampUtc;
+        if (elapsed.TotalMinutes < 1)
+        {
+            return "刚刚";
+        }
+
+        if (elapsed.TotalHours < 1)
+        {
+            return $"{(int)elapsed.TotalMinutes} 分钟前";
+        }
+
+        if (elapsed.TotalDays < 1)
+        {
+            return $"{(int)elapsed.TotalHours} 小时前";
+        }
+
+        return $"{(int)elapsed.TotalDays} 天前";
+    }
+}

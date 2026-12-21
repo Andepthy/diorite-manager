@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "DioriteManager.App (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "DioriteManager.App (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

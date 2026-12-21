@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>DioriteManager.Application</RootNamespace>
+    <AssemblyName>DioriteManager.Application</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DioriteManager.Core\DioriteManager.Core.csproj" />
+  </ItemGroup>
+</Project>

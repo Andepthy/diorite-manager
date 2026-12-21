@@ -1,0 +1,155 @@
+using DioriteManager.Core.Abstractions;
+using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Videos;
+using DioriteManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DioriteManager.Infrastructure.Tests;
+
+public sealed class PlaylistRepositoryTests : IDisposable
+{
+    private readonly string _tempDirectory;
+    private readonly string _databasePath;
+    private readonly ServiceProvider _provider;
+
+    public PlaylistRepositoryTests()
+    {
+        _tempDirectory = Path.Combine(Path.GetTempPath(), $"diorite-tests-{Guid.NewGuid():N}");
+        _databasePath = Path.Combine(_tempDirectory, "database", "diorite-manager.db");
+
+        var services = new ServiceCollection();
+        services.AddDioriteInfrastructure(options => options.DatabasePath = _databasePath);
+        _provider = services.BuildServiceProvider();
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+        if (Directory.Exists(_tempDirectory))
+        {
+            Directory.Delete(_tempDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DatabaseInitializer_AppliesMigrationAndEnablesWalMode()
+    {
+        var initializer = _provider.GetRequiredService<DatabaseInitializer>();
+        await initializer.InitializeAsync();
+
+        Assert.True(File.Exists(_databasePath));
+
+        var factory = _provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+        await using var dbContext = await factory.CreateDbContextAsync();
+
+        var journalMode = await dbContext.Database
+            .SqlQueryRaw<string>("PRAGMA journal_mode;")
+            .ToListAsync();
+
+        Assert.Contains(journalMode, mode => string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(await dbContext.Database.GetPendingMigrationsAsync());
+    }
+
+    [Fact]
+    public async Task PlaylistRepository_CrudRoundTripAndVideoOrdering()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IPlaylistRepository>();
+
+        var now = new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
+        var workingDir = Path.Combine(_tempDirectory, "user-videos");
+        Directory.CreateDirectory(workingDir);
+        var markerFile = Path.Combine(workingDir, "keep-me.txt");
+        await File.WriteAllTextAsync(markerFile, "user data");
+
+        var playlist = new Playlist
+        {
+            Id = Guid.NewGuid(),
+            Name = "Entry1",
+            WorkingDirectory = workingDir,
+            SubtitleDirectory = Path.Combine(_tempDirectory, "user-subs"),
+            SourceUrl = "https://www.youtube.com/playlist?list=PLTEST",
+            DescriptionTemplate = "简介模板",
+            TranslationPromptTemplate = "翻译提示词",
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+
+        await repository.AddAsync(playlist);
+
+        // Seed two videos linked to the playlist in reverse insertion order to verify Position sorting.
+        var factory = _provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var video1 = new Video
+            {
+                Id = Guid.NewGuid(),
+                Platform = "YouTube",
+                ExternalId = "vid-001",
+                Title = "First Episode",
+                Duration = TimeSpan.FromHours(1)
+            };
+            var video2 = new Video
+            {
+                Id = Guid.NewGuid(),
+                Platform = "YouTube",
+                ExternalId = "vid-002",
+                Title = "Second Episode",
+                Duration = TimeSpan.FromMinutes(45)
+            };
+
+            db.Videos.AddRange(video1, video2);
+            db.PlaylistItems.AddRange(
+                new PlaylistItem
+                {
+                    Id = Guid.NewGuid(),
+                    PlaylistId = playlist.Id,
+                    VideoId = video2.Id,
+                    Code = "02",
+                    Position = 2,
+                    Status = PlaylistItemStatus.NotDownloaded,
+                    AddedAtUtc = now
+                },
+                new PlaylistItem
+                {
+                    Id = Guid.NewGuid(),
+                    PlaylistId = playlist.Id,
+                    VideoId = video1.Id,
+                    Code = "01",
+                    Position = 1,
+                    Status = PlaylistItemStatus.Completed,
+                    AddedAtUtc = now
+                });
+
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True(await repository.ExistsByNameAsync("ENTRY1"));
+        Assert.False(await repository.ExistsByNameAsync("ENTRY1", excludeId: playlist.Id));
+
+        var summaries = await repository.GetSummariesAsync();
+        var summary = Assert.Single(summaries);
+        Assert.Equal(2, summary.VideoCount);
+
+        var loaded = await repository.GetByIdWithItemsAsync(playlist.Id);
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded!.Items.Count);
+        Assert.Equal(["01", "02"], loaded.Items.Select(i => i.Code).ToArray());
+
+        loaded.Name = "Entry1 Renamed";
+        loaded.UpdatedAtUtc = now.AddMinutes(5);
+        await repository.UpdateAsync(loaded);
+
+        var reloaded = await repository.GetByIdWithItemsAsync(playlist.Id);
+        Assert.Equal("Entry1 Renamed", reloaded!.Name);
+
+        // Deleting a playlist removes only DB records and MUST NOT touch disk files.
+        Assert.True(await repository.DeleteAsync(playlist.Id));
+        Assert.False(await repository.DeleteAsync(playlist.Id));
+        Assert.Null(await repository.GetByIdWithItemsAsync(playlist.Id));
+        Assert.True(File.Exists(markerFile));
+    }
+}

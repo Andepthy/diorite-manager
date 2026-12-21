@@ -1,0 +1,28 @@
+using DioriteManager.App.Services;
+using DioriteManager.App.ViewModels;
+using DioriteManager.Application.Abstractions;
+using DioriteManager.Application.Playlists;
+using DioriteManager.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DioriteManager.App.Composition;
+
+/// <summary>
+/// Composition root wiring together Core, Application, Infrastructure, and App services.
+/// </summary>
+public static class ServiceCollectionExtensions
+{
+    public static ServiceProvider BuildServiceProvider()
+    {
+        var services = new ServiceCollection();
+
+        services.AddDioriteInfrastructure();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IPlaylistService, PlaylistService>();
+        services.AddSingleton<IFolderPickerService, WinUIFolderPickerService>();
+        services.AddSingleton<IFolderLauncher, WinUIFolderLauncher>();
+        services.AddSingleton<MainPageViewModel>();
+
+        return services.BuildServiceProvider();
+    }
+}

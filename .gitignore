@@ -1,0 +1,94 @@
+## .NET / Visual Studio / WinUI
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+artifacts/
+
+# Build logs
+[Ll]og/
+[Ll]ogs/
+*.log
+*.binlog
+
+# Test results
+[Tt]est[Rr]esult*/
+*.trx
+*.coverage
+*.coveragexml
+
+# NuGet
+*.nupkg
+*.snupkg
+*.nuget.props
+*.nuget.targets
+project.lock.json
+
+# MSIX packaging output
+AppPackages/
+BundleArtifacts/
+*.msix
+*.msixupload
+*.appx
+*.appxbundle
+*.appxupload
+*.pfx
+*.cer
+
+# Publish output
+publish/
+PublishScripts/
+
+# Code analysis and IDE temporary files
+_ReSharper*/
+*.DotSettings.user
+*.dotCover
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+
+# Generated files
+Generated\ Files/
+*_wpftmp.csproj
+
+# Local settings, databases, caches, and secrets
+appsettings.local.json
+*.local.json
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+cache/
+
+# Private media, subtitles, and models
+*.mp4
+*.mkv
+*.webm
+*.avi
+*.mov
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.srt
+*.vtt
+*.ass
+*.bin
+*.pt
+*.onnx
+*.safetensors
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
