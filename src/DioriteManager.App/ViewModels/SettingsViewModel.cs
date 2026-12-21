@@ -8,13 +8,19 @@ namespace DioriteManager.App.ViewModels;
 public sealed record ThemeOption(AppThemePreference Value, string Label);
 
 /// <summary>
-/// ViewModel for local-only, non-secret application preferences.
+/// ViewModel for local-only, non-secret application preferences. Changes are validated
+/// and persisted automatically after a short debounce; there is no separate save step.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
+    private static readonly TimeSpan AutoSaveDelay = TimeSpan.FromMilliseconds(450);
+
     private readonly IAppSettingsService _settingsService;
     private readonly IFilePickerService _filePickerService;
     private readonly IThemeApplier _themeApplier;
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private CancellationTokenSource? _autoSaveCancellation;
+    private bool _isLoaded;
 
     public IReadOnlyList<ThemeOption> ThemeOptions { get; } =
     [
@@ -41,22 +47,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial string FasterWhisperPathError { get; set; } = string.Empty;
 
-    [ObservableProperty]
-    public partial string StatusMessage { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial bool IsStatusError { get; set; }
-
-    [ObservableProperty]
-    public partial bool IsStatusOpen { get; set; }
-
-    [ObservableProperty]
-    public partial bool IsSaving { get; set; }
-
     public bool HasYtDlpPathError => !string.IsNullOrEmpty(YtDlpPathError);
     public bool HasFasterWhisperPathError => !string.IsNullOrEmpty(FasterWhisperPathError);
     public string AboutVersionText => "Diorite Manager 0.0.1";
     public string AboutAuthorText => "Made by Andepthy";
+
+    /// <summary>Requests a transient UI notification: (message, isError).</summary>
+    public event Action<string, bool>? NotificationRequested;
 
     public SettingsViewModel(
         IAppSettingsService settingsService,
@@ -71,13 +68,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnYtDlpPathChanged(string value)
     {
         YtDlpPathError = string.Empty;
-        IsStatusOpen = false;
+        ScheduleAutoSave();
     }
 
     partial void OnFasterWhisperPathChanged(string value)
     {
         FasterWhisperPathError = string.Empty;
-        IsStatusOpen = false;
+        ScheduleAutoSave();
     }
 
     partial void OnYtDlpPathErrorChanged(string value) => OnPropertyChanged(nameof(HasYtDlpPathError));
@@ -91,10 +88,18 @@ public sealed partial class SettingsViewModel : ObservableObject
             2 => AppThemePreference.Dark,
             _ => AppThemePreference.System
         };
+
+        if (_isLoaded)
+        {
+            _themeApplier.Apply(SelectedTheme);
+            ScheduleAutoSave();
+        }
     }
 
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
+        _isLoaded = false;
+        CancelPendingAutoSave();
         try
         {
             var settings = await _settingsService.LoadAsync(cancellationToken);
@@ -109,7 +114,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             Apply(AppSettings.Default);
             _themeApplier.Apply(AppSettings.Default.Theme);
-            ShowError($"读取设置失败：{exception.Message}");
+            NotifyError($"读取设置失败：{exception.Message}");
+        }
+        finally
+        {
+            _isLoaded = true;
         }
     }
 
@@ -126,7 +135,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            ShowError($"无法选择 yt-dlp 文件：{exception.Message}");
+            NotifyError($"无法选择 yt-dlp 文件：{exception.Message}");
         }
     }
 
@@ -143,63 +152,87 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            ShowError($"无法选择 faster-whisper-xxl 文件：{exception.Message}");
+            NotifyError($"无法选择 faster-whisper-xxl 文件：{exception.Message}");
         }
     }
 
-    [RelayCommand(AllowConcurrentExecutions = false)]
-    private async Task SaveAsync()
+    private void ScheduleAutoSave()
     {
-        if (IsSaving)
+        if (!_isLoaded)
         {
             return;
         }
 
-        ClearErrors();
-        var settings = SettingsValidation.Normalize(new AppSettings
-        {
-            YtDlpPath = YtDlpPath,
-            FasterWhisperPath = FasterWhisperPath,
-            Theme = SelectedTheme
-        });
-        var errors = SettingsValidation.Validate(settings);
-        if (errors.TryGetValue(SettingsValidation.YtDlpPathField, out var ytDlpError))
-        {
-            YtDlpPathError = ytDlpError;
-        }
+        _autoSaveCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _autoSaveCancellation = cancellation;
+        _ = AutoSaveAfterDelayAsync(cancellation);
+    }
 
-        if (errors.TryGetValue(SettingsValidation.FasterWhisperPathField, out var whisperError))
-        {
-            FasterWhisperPathError = whisperError;
-        }
-
-        if (errors.Count > 0)
-        {
-            return;
-        }
-
-        IsSaving = true;
+    private async Task AutoSaveAfterDelayAsync(CancellationTokenSource cancellation)
+    {
         try
         {
-            await _settingsService.SaveAsync(settings);
-            _themeApplier.Apply(settings.Theme);
-            YtDlpPath = settings.YtDlpPath ?? string.Empty;
-            FasterWhisperPath = settings.FasterWhisperPath ?? string.Empty;
-            SetThemeSelection(settings.Theme);
-            ShowInfo("设置已保存。");
+            await Task.Delay(AutoSaveDelay, cancellation.Token);
+            if (cancellation.IsCancellationRequested)
+            {
+                return;
+            }
+
+            await SaveCurrentSettingsAsync();
         }
-        catch (Exception exception)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            ShowError($"保存设置失败：{exception.Message}");
+            // A newer edit superseded this debounce window.
         }
         finally
         {
-            IsSaving = false;
+            if (ReferenceEquals(_autoSaveCancellation, cancellation))
+            {
+                _autoSaveCancellation = null;
+            }
+
+            cancellation.Dispose();
         }
     }
 
-    [RelayCommand]
-    private void DismissStatus() => IsStatusOpen = false;
+    private async Task SaveCurrentSettingsAsync()
+    {
+        await _saveGate.WaitAsync();
+        try
+        {
+            var settings = SettingsValidation.Normalize(new AppSettings
+            {
+                YtDlpPath = YtDlpPath,
+                FasterWhisperPath = FasterWhisperPath,
+                Theme = SelectedTheme
+            });
+            var errors = SettingsValidation.Validate(settings);
+            YtDlpPathError = errors.GetValueOrDefault(SettingsValidation.YtDlpPathField, string.Empty);
+            FasterWhisperPathError = errors.GetValueOrDefault(SettingsValidation.FasterWhisperPathField, string.Empty);
+            if (errors.Count > 0)
+            {
+                return;
+            }
+
+            await _settingsService.SaveAsync(settings);
+            NotifyInfo("设置已保存。");
+        }
+        catch (Exception exception)
+        {
+            NotifyError($"保存设置失败：{exception.Message}");
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
+    }
+
+    private void CancelPendingAutoSave()
+    {
+        _autoSaveCancellation?.Cancel();
+        _autoSaveCancellation = null;
+    }
 
     private void Apply(AppSettings settings)
     {
@@ -219,24 +252,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         };
     }
 
-    private void ClearErrors()
-    {
-        YtDlpPathError = string.Empty;
-        FasterWhisperPathError = string.Empty;
-        IsStatusOpen = false;
-    }
+    private void NotifyInfo(string message) => NotificationRequested?.Invoke(message, false);
 
-    private void ShowInfo(string message)
-    {
-        StatusMessage = message;
-        IsStatusError = false;
-        IsStatusOpen = true;
-    }
-
-    private void ShowError(string message)
-    {
-        StatusMessage = message;
-        IsStatusError = true;
-        IsStatusOpen = true;
-    }
+    private void NotifyError(string message) => NotificationRequested?.Invoke(message, true);
 }

@@ -4,6 +4,7 @@ using DioriteManager.Core.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Animation;
 
 namespace DioriteManager.App.Views;
 
@@ -27,6 +28,7 @@ public sealed partial class MainPage : Page
     private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
         ApplySidebarVisualStates(useTransitions: false);
+        UpdateSettingsContentWidth();
 
         if (_initializationScheduled)
         {
@@ -60,6 +62,67 @@ public sealed partial class MainPage : Page
             e.PropertyName == nameof(MainPageViewModel.IsPlaylistListExpanded))
         {
             ApplySidebarVisualStates(useTransitions: true);
+        }
+
+        if ((e.PropertyName == nameof(MainPageViewModel.IsStatusOpen) && ViewModel.IsStatusOpen) ||
+            (e.PropertyName == nameof(MainPageViewModel.StatusMessage) && ViewModel.IsStatusOpen))
+        {
+            PlayToastEntranceAnimation();
+        }
+
+        if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) && ViewModel.IsSettingsSectionVisible)
+        {
+            DispatcherQueue.TryEnqueue(UpdateSettingsContentWidth);
+        }
+    }
+
+    private void PlayToastEntranceAnimation()
+    {
+        ToastNotification.Opacity = 0;
+        ToastTranslate.X = 22;
+
+        var storyboard = new Storyboard();
+        var fade = new DoubleAnimation
+        {
+            From = 0,
+            To = 1,
+            Duration = new Duration(TimeSpan.FromMilliseconds(160)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Storyboard.SetTarget(fade, ToastNotification);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+
+        var slide = new DoubleAnimation
+        {
+            From = 22,
+            To = 0,
+            Duration = new Duration(TimeSpan.FromMilliseconds(220)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Storyboard.SetTarget(slide, ToastTranslate);
+        Storyboard.SetTargetProperty(slide, "X");
+
+        storyboard.Children.Add(fade);
+        storyboard.Children.Add(slide);
+        storyboard.Begin();
+    }
+
+    private void OnSettingsScrollViewerSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateSettingsContentWidth();
+    }
+
+    private void UpdateSettingsContentWidth()
+    {
+        var width = SettingsScrollViewer.ViewportWidth;
+        if (width <= 0)
+        {
+            width = SettingsScrollViewer.ActualWidth;
+        }
+
+        if (width > 0)
+        {
+            SettingsContent.Width = width;
         }
     }
 

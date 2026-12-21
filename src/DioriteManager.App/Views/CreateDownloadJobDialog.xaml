@@ -31,16 +31,9 @@
       <CheckBox
         Content="下载缩略图"
         IsChecked="{x:Bind ViewModel.DownloadThumbnail, Mode=TwoWay}" />
-      <StackPanel Spacing="2">
-        <CheckBox
-          Content="下载说明"
-          IsChecked="{x:Bind ViewModel.DownloadDescription, Mode=TwoWay}" />
-        <TextBlock
-          Text="视频原始说明；由播放列表模板生成的简介不在此列。"
-          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-          Style="{StaticResource CaptionTextBlockStyle}"
-          TextWrapping="Wrap" />
-      </StackPanel>
+      <CheckBox
+        Content="下载说明"
+        IsChecked="{x:Bind ViewModel.DownloadDescription, Mode=TwoWay}" />
 
       <Border
         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -147,11 +140,6 @@
         </StackPanel>
       </Border>
 
-      <TextBlock
-        Text="转录、翻译字幕等后续将在这里追加……"
-        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-        Style="{StaticResource BodyTextBlockStyle}"
-        TextWrapping="Wrap" />
     </StackPanel>
   </ScrollViewer>
 </ContentDialog>

@@ -331,19 +331,11 @@
     </Border>
 
     <!-- Main Content Area -->
-    <Grid Grid.Column="1" Padding="24,16,24,20" RowSpacing="12">
+    <Grid Grid.Column="1" Padding="24,16,24,20">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
-
-      <!-- Global status / error InfoBar -->
-      <InfoBar
-        Grid.Row="0"
-        IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
-        Severity="{x:Bind ViewModel.IsStatusError, Mode=OneWay, Converter={StaticResource BoolToInfoBarSeverityConverter}}"
-        Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-        CloseButtonCommand="{x:Bind ViewModel.DismissStatusCommand}" />
 
       <!-- Loading state -->
       <StackPanel
@@ -757,7 +749,7 @@
           <StackPanel Spacing="6">
             <TextBlock Text="任务日志浏览器尚未接入" Style="{StaticResource BodyStrongTextBlockStyle}" />
             <TextBlock
-              Text="下载任务现在会在后台执行，每个任务的完整日志保存在应用数据目录的 logs\jobs 下；后续将在此处展示任务历史、日志、退出代码和错误摘要。"
+              Text="下载任务的完整日志保存在应用数据目录的 logs\jobs 文件夹下。"
               TextWrapping="Wrap"
               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
               Style="{StaticResource BodyTextBlockStyle}" />
@@ -767,22 +759,20 @@
 
       <!-- Settings View -->
       <ScrollViewer
+        x:Name="SettingsScrollViewer"
         Grid.Row="1"
         HorizontalContentAlignment="Left"
         HorizontalScrollBarVisibility="Disabled"
         VerticalScrollBarVisibility="Auto"
+        SizeChanged="OnSettingsScrollViewerSizeChanged"
         Visibility="{x:Bind ViewModel.IsSettingsSectionVisible, Mode=OneWay}">
         <StackPanel
+          x:Name="SettingsContent"
           Spacing="18"
-          Width="620"
           HorizontalAlignment="Left"
-          Margin="0,0,24,24">
+          Margin="0,0,0,24"
+          Padding="0,0,16,0">
           <TextBlock Text="设置" Style="{StaticResource TitleLargeTextBlockStyle}" />
-          <InfoBar
-            IsOpen="{x:Bind ViewModel.Settings.IsStatusOpen, Mode=TwoWay}"
-            Severity="{x:Bind ViewModel.Settings.IsStatusError, Mode=OneWay, Converter={StaticResource BoolToInfoBarSeverityConverter}}"
-            Message="{x:Bind ViewModel.Settings.StatusMessage, Mode=OneWay}"
-            CloseButtonCommand="{x:Bind ViewModel.Settings.DismissStatusCommand}" />
 
           <StackPanel Spacing="10">
             <TextBlock Text="外部工具" Style="{StaticResource SubtitleTextBlockStyle}" />
@@ -795,7 +785,7 @@
               <StackPanel Spacing="4">
                 <Grid ColumnSpacing="12">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="190" />
+                    <ColumnDefinition Width="220" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
@@ -832,7 +822,7 @@
               <StackPanel Spacing="4">
                 <Grid ColumnSpacing="12">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="190" />
+                    <ColumnDefinition Width="220" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
@@ -859,31 +849,7 @@
                   Style="{StaticResource CaptionTextBlockStyle}" />
               </StackPanel>
             </Border>
-
-            <Grid ColumnSpacing="12">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock
-                Text="均为可选。若留空，则默认通过 PATH 调用。"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                VerticalAlignment="Center"
-                TextWrapping="Wrap"
-                Style="{StaticResource CaptionTextBlockStyle}" />
-              <Button
-                Grid.Column="1"
-                Content="保存设置"
-                Command="{x:Bind ViewModel.Settings.SaveCommand}"
-                Style="{StaticResource AccentButtonStyle}"
-                AutomationProperties.Name="保存设置" />
-            </Grid>
           </StackPanel>
-
-          <TextBlock
-            Text="其他的设置后续在这里添加……"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Style="{StaticResource BodyTextBlockStyle}" />
 
           <StackPanel Spacing="10">
             <TextBlock Text="个性化" Style="{StaticResource SubtitleTextBlockStyle}" />
@@ -913,18 +879,39 @@
             </Border>
           </StackPanel>
 
-          <StackPanel Spacing="4">
+          <StackPanel Spacing="2">
             <TextBlock Text="关于" Style="{StaticResource SubtitleTextBlockStyle}" />
             <TextBlock
               Text="{x:Bind ViewModel.Settings.AboutVersionText}"
-              Style="{StaticResource BodyStrongTextBlockStyle}" />
+              Style="{StaticResource BodyTextBlockStyle}" />
             <TextBlock
               Text="{x:Bind ViewModel.Settings.AboutAuthorText}"
-              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-              Style="{StaticResource CaptionTextBlockStyle}" />
+              Style="{StaticResource BodyTextBlockStyle}" />
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </Grid>
+
+    <!-- Floating transient notification, anchored top-right above both columns -->
+    <InfoBar
+      x:Name="ToastNotification"
+      Grid.Column="0"
+      Grid.ColumnSpan="2"
+      Canvas.ZIndex="100"
+      HorizontalAlignment="Right"
+      VerticalAlignment="Top"
+      Width="420"
+      Margin="0,16,24,0"
+      IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
+      Severity="{x:Bind ViewModel.IsStatusError, Mode=OneWay, Converter={StaticResource BoolToInfoBarSeverityConverter}}"
+      Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+      CloseButtonCommand="{x:Bind ViewModel.DismissStatusCommand}"
+      AutomationProperties.LiveSetting="Polite"
+      Opacity="0"
+      RenderTransformOrigin="1,0">
+      <InfoBar.RenderTransform>
+        <TranslateTransform x:Name="ToastTranslate" X="24" />
+      </InfoBar.RenderTransform>
+    </InfoBar>
   </Grid>
 </Page>

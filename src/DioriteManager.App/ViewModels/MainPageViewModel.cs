@@ -35,6 +35,7 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     private bool _isInitialized;
     private CancellationTokenSource? _syncCancellation;
+    private CancellationTokenSource? _statusDismissal;
 
     public SettingsViewModel Settings { get; }
 
@@ -188,6 +189,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         _folderLauncher = folderLauncher;
         _databaseInitializer = databaseInitializer;
         Settings = settings;
+        Settings.NotificationRequested += OnSettingsNotificationRequested;
         _downloadJobService.PlaylistChanged += OnDownloadJobsPlaylistChanged;
     }
 
@@ -466,16 +468,51 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public void ShowInfo(string message)
     {
-        StatusMessage = message;
-        IsStatusError = false;
-        IsStatusOpen = true;
+        ShowStatus(message, isError: false);
     }
 
     public void ShowError(string message)
     {
+        ShowStatus(message, isError: true);
+    }
+
+    private void ShowStatus(string message, bool isError)
+    {
         StatusMessage = message;
-        IsStatusError = true;
+        IsStatusError = isError;
         IsStatusOpen = true;
+
+        _statusDismissal?.Cancel();
+        var dismissal = new CancellationTokenSource();
+        _statusDismissal = dismissal;
+        _ = DismissStatusAfterDelayAsync(
+            dismissal,
+            isError ? TimeSpan.FromSeconds(6) : TimeSpan.FromSeconds(4));
+    }
+
+    private async Task DismissStatusAfterDelayAsync(CancellationTokenSource dismissal, TimeSpan delay)
+    {
+        try
+        {
+            await Task.Delay(delay, dismissal.Token);
+            if (!dismissal.IsCancellationRequested)
+            {
+                IsStatusOpen = false;
+            }
+        }
+        catch (OperationCanceledException) when (dismissal.IsCancellationRequested)
+        {
+            // Replaced by a newer notification or dismissed by the user.
+        }
+        finally
+        {
+            if (ReferenceEquals(_statusDismissal, dismissal))
+            {
+                _statusDismissal = null;
+            }
+
+            dismissal.Dispose();
+        }
     }
 
     [RelayCommand]
@@ -505,7 +542,20 @@ public sealed partial class MainPageViewModel : ObservableObject
     [RelayCommand]
     private void DismissStatus()
     {
+        _statusDismissal?.Cancel();
         IsStatusOpen = false;
+    }
+
+    private void OnSettingsNotificationRequested(string message, bool isError)
+    {
+        if (isError)
+        {
+            ShowError(message);
+        }
+        else
+        {
+            ShowInfo(message);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanSyncCurrentPlaylist))]

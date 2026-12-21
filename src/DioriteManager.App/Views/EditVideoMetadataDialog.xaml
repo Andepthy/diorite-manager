@@ -53,15 +53,5 @@
         TextWrapping="Wrap" />
     </StackPanel>
 
-    <TextBlock
-      Text="二位代码：默认按顺序递增，如果中间有自定义代码，则后续顺延。"
-      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-      Style="{StaticResource CaptionTextBlockStyle}"
-      TextWrapping="Wrap" />
-    <TextBlock
-      Text="“{custom}”占位符可选，由用户手动设置，用于视频简介模板。"
-      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-      Style="{StaticResource CaptionTextBlockStyle}"
-      TextWrapping="Wrap" />
   </StackPanel>
 </ContentDialog>
