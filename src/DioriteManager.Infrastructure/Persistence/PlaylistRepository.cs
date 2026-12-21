@@ -1,5 +1,6 @@
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Videos;
 using Microsoft.EntityFrameworkCore;
 
 namespace DioriteManager.Infrastructure.Persistence;
@@ -109,5 +110,132 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
         dbContext.Playlists.Remove(existing);
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    public async Task<PlaylistSyncStoreResult> ApplySyncAsync(
+        Guid playlistId,
+        string platform,
+        IReadOnlyList<PlaylistSyncEntry> entries,
+        string? thumbnailPath,
+        DateTimeOffset syncedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentException.ThrowIfNullOrWhiteSpace(platform);
+
+        await using var dbContext = await contextFactory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
+        await using var transaction = await dbContext.Database
+            .BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var playlist = await dbContext.Playlists
+            .Include(p => p.Items)
+                .ThenInclude(i => i.Video)
+            .FirstOrDefaultAsync(p => p.Id == playlistId, cancellationToken)
+            .ConfigureAwait(false);
+        if (playlist is null)
+        {
+            return new PlaylistSyncStoreResult(false, 0, 0);
+        }
+
+        var existingItemCount = playlist.Items.Count;
+        var nextPosition = playlist.Items.Count == 0 ? 1 : playlist.Items.Max(item => item.Position) + 1;
+        var existingVideoIds = playlist.Items.Select(item => item.VideoId).ToHashSet();
+
+        var externalIds = entries
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.ExternalId))
+            .Select(entry => entry.ExternalId.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var videosByExternalId = (await dbContext.Videos
+                .Where(video => video.Platform == platform && externalIds.Contains(video.ExternalId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToDictionary(video => video.ExternalId, StringComparer.Ordinal);
+
+        var addedCount = 0;
+        var processedExternalIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            var externalId = entry.ExternalId?.Trim();
+            if (string.IsNullOrWhiteSpace(externalId) || !processedExternalIds.Add(externalId))
+            {
+                continue;
+            }
+
+            if (!videosByExternalId.TryGetValue(externalId, out var video))
+            {
+                video = new Video
+                {
+                    Id = Guid.NewGuid(),
+                    Platform = platform,
+                    ExternalId = externalId,
+                    Title = string.IsNullOrWhiteSpace(entry.Title) ? "(未知标题)" : entry.Title.Trim(),
+                    Duration = entry.Duration,
+                    Url = entry.Url,
+                    ThumbnailUrl = entry.ThumbnailUrl,
+                    MetadataUpdatedAtUtc = syncedAtUtc
+                };
+                dbContext.Videos.Add(video);
+                videosByExternalId[externalId] = video;
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(entry.Title))
+                {
+                    video.Title = entry.Title.Trim();
+                }
+
+                if (entry.Duration.HasValue)
+                {
+                    video.Duration = entry.Duration;
+                }
+
+                if (!string.IsNullOrWhiteSpace(entry.Url))
+                {
+                    video.Url = entry.Url;
+                }
+
+                if (!string.IsNullOrWhiteSpace(entry.ThumbnailUrl))
+                {
+                    video.ThumbnailUrl = entry.ThumbnailUrl;
+                }
+
+                video.MetadataUpdatedAtUtc = syncedAtUtc;
+            }
+
+            if (!existingVideoIds.Add(video.Id))
+            {
+                continue;
+            }
+
+            dbContext.PlaylistItems.Add(new PlaylistItem
+            {
+                Id = Guid.NewGuid(),
+                PlaylistId = playlistId,
+                VideoId = video.Id,
+                Code = nextPosition.ToString("D2"),
+                Position = nextPosition,
+                Status = PlaylistItemStatus.NotDownloaded,
+                AddedAtUtc = syncedAtUtc
+            });
+            nextPosition++;
+            addedCount++;
+        }
+
+        if (!string.IsNullOrWhiteSpace(thumbnailPath))
+        {
+            playlist.ThumbnailPath = thumbnailPath;
+        }
+
+        playlist.LastSyncedAtUtc = syncedAtUtc;
+        playlist.UpdatedAtUtc = syncedAtUtc;
+
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        return new PlaylistSyncStoreResult(true, addedCount, existingItemCount + addedCount);
     }
 }

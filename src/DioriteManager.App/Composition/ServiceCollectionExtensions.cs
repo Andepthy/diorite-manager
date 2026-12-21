@@ -2,6 +2,8 @@ using DioriteManager.App.Services;
 using DioriteManager.App.ViewModels;
 using DioriteManager.Application.Abstractions;
 using DioriteManager.Application.Playlists;
+using DioriteManager.Application.Settings;
+using DioriteManager.Application.Synchronization;
 using DioriteManager.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -19,8 +21,12 @@ public static class ServiceCollectionExtensions
         services.AddDioriteInfrastructure();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPlaylistService, PlaylistService>();
+        services.AddSingleton<IPlaylistSyncService, PlaylistSyncService>();
         services.AddSingleton<IFolderPickerService, WinUIFolderPickerService>();
         services.AddSingleton<IFolderLauncher, WinUIFolderLauncher>();
+        services.AddSingleton<IFilePickerService, WinUIFilePickerService>();
+        services.AddSingleton<IThemeApplier, WinUIThemeApplier>();
+        services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<MainPageViewModel>();
 
         return services.BuildServiceProvider();

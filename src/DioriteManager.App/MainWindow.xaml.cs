@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using DioriteManager.App.Views;
+using DioriteManager.Application.Settings;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -29,6 +30,16 @@ public sealed partial class MainWindow : Window
         ConfigureMinimumWindowSize();
 
         RootFrame.Navigate(typeof(MainPage));
+    }
+
+    public void ApplyTheme(AppThemePreference preference)
+    {
+        RootLayout.RequestedTheme = preference switch
+        {
+            AppThemePreference.Light => ElementTheme.Light,
+            AppThemePreference.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
     }
 
     private void ConfigureMinimumWindowSize()

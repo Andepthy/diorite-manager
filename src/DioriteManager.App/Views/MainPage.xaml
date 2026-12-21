@@ -52,12 +52,17 @@
             <FontIcon Glyph="&#xE700;" FontSize="14" />
           </Button>
 
-          <TextBlock
+          <Button
             Grid.Column="1"
-            Text="播放列表"
-            VerticalAlignment="Center"
-            Margin="4,0,0,0"
-            Style="{StaticResource BodyStrongTextBlockStyle}" />
+            Style="{StaticResource SubtleButtonStyle}"
+            HorizontalAlignment="Left"
+            HorizontalContentAlignment="Left"
+            Padding="6,4"
+            Margin="2,0,0,0"
+            Command="{x:Bind ViewModel.NavigateToPlaylistsCommand}"
+            AutomationProperties.Name="显示播放列表">
+            <TextBlock Text="播放列表" Style="{StaticResource BodyStrongTextBlockStyle}" />
+          </Button>
 
           <Button
             Grid.Column="2"
@@ -87,6 +92,8 @@
           ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}"
           SelectedItem="{x:Bind ViewModel.SelectedPlaylistItem, Mode=TwoWay}"
           SelectionMode="Single"
+          IsItemClickEnabled="True"
+          ItemClick="OnPlaylistItemClick"
           Padding="0,2,0,0"
           AutomationProperties.Name="播放列表集合">
           <ListView.ItemTemplate>
@@ -269,7 +276,7 @@
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
 
-          <!-- Thumbnail card placeholder -->
+          <!-- Playlist thumbnail fetched during sync; placeholder shown until available -->
           <Border
             Width="188"
             Height="106"
@@ -277,16 +284,26 @@
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1">
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-              <FontIcon
-                Glyph="&#xE8B2;"
-                FontSize="28"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-              <TextBlock
-                Text="播放列表缩略图"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-            </StackPanel>
+            <Grid>
+              <Image
+                Source="{x:Bind ViewModel.CurrentPlaylistThumbnail, Mode=OneWay}"
+                Stretch="UniformToFill"
+                AutomationProperties.Name="播放列表缩略图" />
+              <StackPanel
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="6"
+                Visibility="{x:Bind ViewModel.ShowThumbnailPlaceholder, Mode=OneWay}">
+                <FontIcon
+                  Glyph="&#xE8B2;"
+                  FontSize="28"
+                  Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <TextBlock
+                  Text="播放列表缩略图"
+                  Style="{StaticResource CaptionTextBlockStyle}"
+                  Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+              </StackPanel>
+            </Grid>
           </Border>
 
           <!-- Title, metadata, and actions -->
@@ -320,14 +337,26 @@
 
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button
-                  IsEnabled="False"
-                  ToolTipService.ToolTip="YouTube 播放列表同步将在下一阶段接入"
+                  Command="{x:Bind ViewModel.SyncCurrentPlaylistCommand}"
+                  ToolTipService.ToolTip="{x:Bind ViewModel.SyncButtonToolTip, Mode=OneWay}"
                   AutomationProperties.Name="同步播放列表">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE895;" FontSize="14" />
                     <TextBlock Text="同步" />
                   </StackPanel>
                 </Button>
+                <ProgressRing
+                  Width="22"
+                  Height="22"
+                  VerticalAlignment="Center"
+                  IsActive="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
+                  Visibility="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
+                  AutomationProperties.Name="正在同步播放列表" />
+                <Button
+                  Content="取消"
+                  Command="{x:Bind ViewModel.CancelSyncCommand}"
+                  Visibility="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
+                  AutomationProperties.Name="取消同步" />
 
                 <Button
                   Command="{x:Bind ViewModel.OpenWorkingDirectoryCommand}"
@@ -543,7 +572,7 @@
                 Style="{StaticResource BodyStrongTextBlockStyle}"
                 HorizontalAlignment="Center" />
               <TextBlock
-                Text="后续阶段接入 YouTube 同步后，视频列表和任务进度将显示在这里。"
+                Text="点击上方“同步”，从 YouTube 播放列表获取视频信息。"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Style="{StaticResource CaptionTextBlockStyle}"
                 TextAlignment="Center" />
@@ -569,7 +598,7 @@
           <StackPanel Spacing="6">
             <TextBlock Text="任务与应用日志尚未接入" Style="{StaticResource BodyStrongTextBlockStyle}" />
             <TextBlock
-              Text="后续接入任务队列与 ProcessRunner 后，每个任务的独立日志、退出代码和错误摘要将在此处展示。"
+              Text="任务队列与持久化日志仍待接入；后续每个任务的独立日志、退出代码和错误摘要将在此处展示。"
               TextWrapping="Wrap"
               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
               Style="{StaticResource BodyTextBlockStyle}" />
@@ -577,47 +606,166 @@
         </Border>
       </StackPanel>
 
-      <!-- Settings View placeholder -->
-      <StackPanel
+      <!-- Settings View -->
+      <ScrollViewer
         Grid.Row="2"
-        Spacing="16"
-        MaxWidth="720"
-        HorizontalAlignment="Left"
+        HorizontalContentAlignment="Left"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto"
         Visibility="{x:Bind ViewModel.IsSettingsSectionVisible, Mode=OneWay}">
-        <TextBlock Text="设置" Style="{StaticResource TitleLargeTextBlockStyle}" />
-        <Border
-          Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-          BorderThickness="1"
-          CornerRadius="8"
-          Padding="20">
-          <StackPanel Spacing="12">
-            <StackPanel Spacing="2">
-              <TextBlock Text="本地数据库路径" Style="{StaticResource BodyStrongTextBlockStyle}" />
+        <StackPanel
+          Spacing="18"
+          Width="620"
+          HorizontalAlignment="Left"
+          Margin="0,0,24,24">
+          <TextBlock Text="设置" Style="{StaticResource TitleLargeTextBlockStyle}" />
+          <InfoBar
+            IsOpen="{x:Bind ViewModel.Settings.IsStatusOpen, Mode=TwoWay}"
+            Severity="{x:Bind ViewModel.Settings.IsStatusError, Mode=OneWay, Converter={StaticResource BoolToInfoBarSeverityConverter}}"
+            Message="{x:Bind ViewModel.Settings.StatusMessage, Mode=OneWay}"
+            CloseButtonCommand="{x:Bind ViewModel.Settings.DismissStatusCommand}" />
+
+          <StackPanel Spacing="10">
+            <TextBlock Text="外部工具" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <Border
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="14">
+              <StackPanel Spacing="4">
+                <Grid ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="190" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE896;" FontSize="16" />
+                    <TextBlock Text="yt-dlp 位置" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <TextBox
+                    Grid.Column="1"
+                    Text="{x:Bind ViewModel.Settings.YtDlpPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    PlaceholderText="留空则从 PATH 调用"
+                    AutomationProperties.Name="yt-dlp 位置" />
+                  <Button
+                    Grid.Column="2"
+                    Content="浏览..."
+                    Command="{x:Bind ViewModel.Settings.BrowseYtDlpCommand}"
+                    AutomationProperties.Name="浏览 yt-dlp 位置" />
+                </Grid>
+                <TextBlock
+                  Text="{x:Bind ViewModel.Settings.YtDlpPathError, Mode=OneWay}"
+                  Visibility="{x:Bind ViewModel.Settings.HasYtDlpPathError, Mode=OneWay}"
+                  Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                  TextWrapping="Wrap"
+                  Style="{StaticResource CaptionTextBlockStyle}" />
+              </StackPanel>
+            </Border>
+
+            <Border
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="14">
+              <StackPanel Spacing="4">
+                <Grid ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="190" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE8D2;" FontSize="16" />
+                    <TextBlock Text="faster-whisper-xxl 位置" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <TextBox
+                    Grid.Column="1"
+                    Text="{x:Bind ViewModel.Settings.FasterWhisperPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    PlaceholderText="留空则从 PATH 调用"
+                    AutomationProperties.Name="faster-whisper-xxl 位置" />
+                  <Button
+                    Grid.Column="2"
+                    Content="浏览..."
+                    Command="{x:Bind ViewModel.Settings.BrowseFasterWhisperCommand}"
+                    AutomationProperties.Name="浏览 faster-whisper-xxl 位置" />
+                </Grid>
+                <TextBlock
+                  Text="{x:Bind ViewModel.Settings.FasterWhisperPathError, Mode=OneWay}"
+                  Visibility="{x:Bind ViewModel.Settings.HasFasterWhisperPathError, Mode=OneWay}"
+                  Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                  TextWrapping="Wrap"
+                  Style="{StaticResource CaptionTextBlockStyle}" />
+              </StackPanel>
+            </Border>
+
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
               <TextBlock
-                Text="{x:Bind ViewModel.DatabasePathDisplay, Mode=OneWay}"
-                IsTextSelectionEnabled="True"
+                Text="均为可选。若留空，则默认通过 PATH 调用。"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource BodyTextBlockStyle}" />
-            </StackPanel>
-            <StackPanel Spacing="2">
-              <TextBlock Text="系统兼容性" Style="{StaticResource BodyStrongTextBlockStyle}" />
-              <TextBlock
-                Text="{x:Bind ViewModel.PlatformCompatibilityDisplay, Mode=OneWay}"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource BodyTextBlockStyle}" />
-            </StackPanel>
-            <StackPanel Spacing="2">
-              <TextBlock Text="外部工具配置" Style="{StaticResource BodyStrongTextBlockStyle}" />
-              <TextBlock
-                Text="yt-dlp、faster-whisper、FFmpeg 与 Python 路径配置将在后续阶段添加。"
+                VerticalAlignment="Center"
                 TextWrapping="Wrap"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource BodyTextBlockStyle}" />
-            </StackPanel>
+                Style="{StaticResource CaptionTextBlockStyle}" />
+              <Button
+                Grid.Column="1"
+                Content="保存设置"
+                Command="{x:Bind ViewModel.Settings.SaveCommand}"
+                Style="{StaticResource AccentButtonStyle}"
+                AutomationProperties.Name="保存设置" />
+            </Grid>
           </StackPanel>
-        </Border>
-      </StackPanel>
+
+          <TextBlock
+            Text="其他的设置后续在这里添加……"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Style="{StaticResource BodyTextBlockStyle}" />
+
+          <StackPanel Spacing="10">
+            <TextBlock Text="个性化" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <Border
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="14">
+              <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <FontIcon Glyph="&#xE790;" FontSize="16" />
+                  <TextBlock Text="颜色模式" VerticalAlignment="Center" />
+                </StackPanel>
+                <ComboBox
+                  Grid.Column="1"
+                  MinWidth="180"
+                  ItemsSource="{x:Bind ViewModel.Settings.ThemeOptions}"
+                  DisplayMemberPath="Label"
+                  SelectedIndex="{x:Bind ViewModel.Settings.SelectedThemeIndex, Mode=TwoWay}"
+                  AutomationProperties.Name="颜色模式" />
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="关于" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock
+              Text="{x:Bind ViewModel.Settings.AboutVersionText}"
+              Style="{StaticResource BodyStrongTextBlockStyle}" />
+            <TextBlock
+              Text="{x:Bind ViewModel.Settings.AboutAuthorText}"
+              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+              Style="{StaticResource CaptionTextBlockStyle}" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
     </Grid>
   </Grid>
 </Page>

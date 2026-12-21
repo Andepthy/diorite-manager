@@ -1,5 +1,13 @@
 using DioriteManager.Core.Abstractions;
+using DioriteManager.Application.Processes;
+using DioriteManager.Application.Settings;
+using DioriteManager.Application.Synchronization;
+using DioriteManager.Application.Thumbnails;
+using DioriteManager.Infrastructure.Processes;
 using DioriteManager.Infrastructure.Persistence;
+using DioriteManager.Infrastructure.Settings;
+using DioriteManager.Infrastructure.Thumbnails;
+using DioriteManager.Infrastructure.Tools;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +28,12 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddSingleton(options);
 
+        var databaseDirectory = Path.GetDirectoryName(options.DatabasePath);
+        var appDataDirectory = databaseDirectory is null
+            ? null
+            : Directory.GetParent(databaseDirectory)?.FullName;
+        appDataDirectory ??= DatabaseOptions.GetDefaultAppDataDirectory();
+
         var connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = options.DatabasePath,
@@ -34,6 +48,14 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddSingleton<DatabaseInitializer>();
         services.AddSingleton<IPlaylistRepository, PlaylistRepository>();
+        services.AddSingleton<IAppSettingsService>(_ =>
+            new JsonAppSettingsService(Path.Combine(appDataDirectory, "appsettings.json")));
+        services.AddSingleton<IProcessRunner, ProcessRunner>();
+        services.AddSingleton<IYtDlpAdapter, YtDlpAdapter>();
+        services.AddSingleton<IThumbnailDownloader>(_ =>
+            new HttpThumbnailDownloader(
+                new HttpClient { Timeout = TimeSpan.FromSeconds(20) },
+                Path.Combine(appDataDirectory, "cache", "thumbnails")));
 
         return services;
     }

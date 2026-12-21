@@ -152,4 +152,105 @@ public sealed class PlaylistRepositoryTests : IDisposable
         Assert.Null(await repository.GetByIdWithItemsAsync(playlist.Id));
         Assert.True(File.Exists(markerFile));
     }
+
+    [Fact]
+    public async Task ApplySyncAsync_AppendsOnlyNewEntriesAndPreservesExistingData()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IPlaylistRepository>();
+        var now = new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
+        var playlist = new Playlist
+        {
+            Id = Guid.NewGuid(),
+            Name = "Sync playlist",
+            SourceUrl = "https://www.youtube.com/playlist?list=PLSYNC",
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        await repository.AddAsync(playlist);
+
+        var existingVideo = new Video
+        {
+            Id = Guid.NewGuid(),
+            Platform = Video.DefaultPlatform,
+            ExternalId = "vid-001",
+            Title = "Original title",
+            Duration = TimeSpan.FromHours(1)
+        };
+        var factory = _provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Videos.Add(existingVideo);
+            db.PlaylistItems.Add(new PlaylistItem
+            {
+                Id = Guid.NewGuid(),
+                PlaylistId = playlist.Id,
+                VideoId = existingVideo.Id,
+                Code = "01",
+                Position = 1,
+                Status = PlaylistItemStatus.Completed,
+                AddedAtUtc = now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var entries = new[]
+        {
+            new PlaylistSyncEntry("vid-001", "Updated title", null, "https://example.test/1", null),
+            new PlaylistSyncEntry("vid-002", "Second", TimeSpan.FromSeconds(90), "https://example.test/2", "https://example.test/t2.jpg"),
+            new PlaylistSyncEntry("vid-002", "Duplicate second", TimeSpan.FromSeconds(91), null, null),
+            new PlaylistSyncEntry("vid-003", "Third", TimeSpan.FromSeconds(120), "https://example.test/3", null)
+        };
+        var syncedAt = now.AddMinutes(10);
+        var thumbnailPath = Path.Combine(_tempDirectory, "thumb.jpg");
+
+        var first = await repository.ApplySyncAsync(
+            playlist.Id,
+            Video.DefaultPlatform,
+            entries,
+            thumbnailPath,
+            syncedAt);
+
+        Assert.True(first.PlaylistFound);
+        Assert.Equal(2, first.AddedCount);
+        Assert.Equal(3, first.TotalItemCount);
+        var loaded = await repository.GetByIdWithItemsAsync(playlist.Id);
+        Assert.NotNull(loaded);
+        Assert.Equal(["01", "02", "03"], loaded!.Items.Select(item => item.Code).ToArray());
+        Assert.Equal(PlaylistItemStatus.Completed, loaded.Items.ElementAt(0).Status);
+        Assert.Equal(thumbnailPath, loaded.ThumbnailPath);
+        Assert.Equal(syncedAt, loaded.LastSyncedAtUtc);
+        var updatedExisting = loaded.Items.Single(item => item.VideoId == existingVideo.Id).Video!;
+        Assert.Equal("Updated title", updatedExisting.Title);
+        Assert.Equal(TimeSpan.FromHours(1), updatedExisting.Duration);
+        Assert.Equal(syncedAt, updatedExisting.MetadataUpdatedAtUtc);
+        Assert.Equal(TimeSpan.FromSeconds(90), loaded.Items.ElementAt(1).Video!.Duration);
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(3, await db.Videos.CountAsync());
+        }
+
+        var second = await repository.ApplySyncAsync(
+            playlist.Id,
+            Video.DefaultPlatform,
+            entries,
+            null,
+            syncedAt.AddMinutes(1));
+
+        Assert.True(second.PlaylistFound);
+        Assert.Equal(0, second.AddedCount);
+        Assert.Equal(3, second.TotalItemCount);
+        var afterSecondSync = await repository.GetByIdWithItemsAsync(playlist.Id);
+        Assert.Equal(thumbnailPath, afterSecondSync!.ThumbnailPath);
+        Assert.Equal(syncedAt.AddMinutes(1), afterSecondSync.LastSyncedAtUtc);
+
+        var missing = await repository.ApplySyncAsync(
+            Guid.NewGuid(),
+            Video.DefaultPlatform,
+            [],
+            null,
+            syncedAt);
+        Assert.False(missing.PlaylistFound);
+    }
 }

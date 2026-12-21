@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\DioriteManager.Infrastructure\DioriteManager.Infrastructure.csproj" />
+    <ProjectReference Include="..\DioriteManager.FakeProcess\DioriteManager.FakeProcess.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

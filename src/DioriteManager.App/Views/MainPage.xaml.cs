@@ -49,12 +49,18 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private void OnPlaylistItemClick(object sender, ItemClickEventArgs e)
+    {
+        ViewModel.NavigateToPlaylistsCommand.Execute(null);
+    }
+
     private async void OnCreatePlaylistClick(object sender, RoutedEventArgs e)
     {
         var editorVm = ViewModel.CreateEditorViewModel();
         var dialog = new CreateEditPlaylistDialog(editorVm)
         {
-            XamlRoot = XamlRoot
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
         };
 
         var result = await dialog.ShowAsync();
@@ -112,7 +118,8 @@ public sealed partial class MainPage : Page
         var editorVm = ViewModel.CreateEditorViewModel(detail);
         var dialog = new CreateEditPlaylistDialog(editorVm)
         {
-            XamlRoot = XamlRoot
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
         };
 
         var result = await dialog.ShowAsync();
@@ -128,11 +135,13 @@ public sealed partial class MainPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Title = "删除播放列表",
             Content = $"确定要从数据库中删除播放列表“{playlistName}”吗？\n此操作仅移除数据库记录，不会删除磁盘上的视频或字幕文件。",
             PrimaryButtonText = "删除",
             CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close
+            DefaultButton = ContentDialogButton.Close,
+            CornerRadius = new CornerRadius(10)
         };
 
         var result = await dialog.ShowAsync();

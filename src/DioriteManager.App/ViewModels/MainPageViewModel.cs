@@ -3,7 +3,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Abstractions;
 using DioriteManager.Application.Playlists;
+using DioriteManager.Application.Synchronization;
 using DioriteManager.Infrastructure.Persistence;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace DioriteManager.App.ViewModels;
 
@@ -22,10 +25,13 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IPlaylistService _playlistService;
     private readonly IFolderPickerService _folderPickerService;
     private readonly IFolderLauncher _folderLauncher;
+    private readonly IPlaylistSyncService _playlistSyncService;
     private readonly DatabaseInitializer _databaseInitializer;
-    private readonly DatabaseOptions _databaseOptions;
 
     private bool _isInitialized;
+    private CancellationTokenSource? _syncCancellation;
+
+    public SettingsViewModel Settings { get; }
 
     public ObservableCollection<PlaylistListItemViewModel> Playlists { get; } = [];
 
@@ -57,6 +63,9 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool IsStatusOpen { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSyncing { get; set; }
 
     public bool IsPlaylistsSectionVisible => ActiveSection == AppSection.Playlists;
     public bool IsSidebarCollapsed => !IsSidebarOpen;
@@ -105,22 +114,71 @@ public sealed partial class MainPageViewModel : ObservableObject
             ? $"打开字幕文件夹：{CurrentPlaylist!.SubtitleDirectory}"
             : "尚未配置字幕文件夹，可在“编辑播放列表”中设置";
 
-    public string DatabasePathDisplay => _databaseOptions.DatabasePath;
+    public bool CanSyncCurrentPlaylist =>
+        CurrentPlaylist is not null &&
+        !IsSyncing &&
+        !string.IsNullOrWhiteSpace(CurrentPlaylist.SourceUrl);
 
-    public string PlatformCompatibilityDisplay => "Windows 10 (2004 / 19041+) 与 Windows 11";
+    public bool CanCancelSync => IsSyncing;
+
+    public string SyncButtonToolTip
+    {
+        get
+        {
+            if (CurrentPlaylist is null)
+            {
+                return string.Empty;
+            }
+
+            if (string.IsNullOrWhiteSpace(CurrentPlaylist.SourceUrl))
+            {
+                return "请先编辑播放列表并填写 YouTube URL";
+            }
+
+            return IsSyncing ? "正在同步播放列表…" : "从 YouTube 播放列表获取视频信息（yt-dlp）";
+        }
+    }
+
+    public ImageSource? CurrentPlaylistThumbnail
+    {
+        get
+        {
+            var path = CurrentPlaylist?.ThumbnailPath;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                var image = new BitmapImage { CreateOptions = BitmapCreateOptions.IgnoreImageCache };
+                image.UriSource = new Uri(path, UriKind.Absolute);
+                return image;
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Debug.WriteLine($"Unable to load playlist thumbnail: {exception}");
+                return null;
+            }
+        }
+    }
+
+    public bool ShowThumbnailPlaceholder => CurrentPlaylistThumbnail is null;
 
     public MainPageViewModel(
         IPlaylistService playlistService,
+        IPlaylistSyncService playlistSyncService,
         IFolderPickerService folderPickerService,
         IFolderLauncher folderLauncher,
         DatabaseInitializer databaseInitializer,
-        DatabaseOptions databaseOptions)
+        SettingsViewModel settings)
     {
         _playlistService = playlistService;
+        _playlistSyncService = playlistSyncService;
         _folderPickerService = folderPickerService;
         _folderLauncher = folderLauncher;
         _databaseInitializer = databaseInitializer;
-        _databaseOptions = databaseOptions;
+        Settings = settings;
     }
 
     partial void OnActiveSectionChanged(AppSection value)
@@ -142,6 +200,15 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSidebarCollapsed));
     }
 
+    partial void OnIsSyncingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanSyncCurrentPlaylist));
+        OnPropertyChanged(nameof(CanCancelSync));
+        OnPropertyChanged(nameof(SyncButtonToolTip));
+        SyncCurrentPlaylistCommand.NotifyCanExecuteChanged();
+        CancelSyncCommand.NotifyCanExecuteChanged();
+    }
+
     partial void OnCurrentPlaylistChanged(PlaylistDetailDto? value)
     {
         OnPropertyChanged(nameof(ShowPlaylistDetailState));
@@ -152,8 +219,13 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(CanOpenSubtitleDirectory));
         OnPropertyChanged(nameof(WorkingDirectoryToolTip));
         OnPropertyChanged(nameof(SubtitleDirectoryToolTip));
+        OnPropertyChanged(nameof(CurrentPlaylistThumbnail));
+        OnPropertyChanged(nameof(ShowThumbnailPlaceholder));
+        OnPropertyChanged(nameof(CanSyncCurrentPlaylist));
+        OnPropertyChanged(nameof(SyncButtonToolTip));
         OpenWorkingDirectoryCommand.NotifyCanExecuteChanged();
         OpenSubtitleDirectoryCommand.NotifyCanExecuteChanged();
+        SyncCurrentPlaylistCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedPlaylistItemChanged(PlaylistListItemViewModel? value)
@@ -178,6 +250,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         {
             await _databaseInitializer.InitializeAsync(cancellationToken);
             await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
+            await Settings.LoadAsync(cancellationToken);
             _isInitialized = true;
         }
         catch (Exception ex)
@@ -292,6 +365,12 @@ public sealed partial class MainPageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void NavigateToPlaylists()
+    {
+        ActiveSection = AppSection.Playlists;
+    }
+
+    [RelayCommand]
     private void NavigateToSettings()
     {
         ActiveSection = AppSection.Settings;
@@ -301,6 +380,62 @@ public sealed partial class MainPageViewModel : ObservableObject
     private void DismissStatus()
     {
         IsStatusOpen = false;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSyncCurrentPlaylist))]
+    private async Task SyncCurrentPlaylistAsync()
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        _syncCancellation = cancellation;
+        IsSyncing = true;
+        try
+        {
+            var result = await _playlistSyncService.SyncPlaylistAsync(playlist.Id, cancellation.Token);
+            if (!result.IsSuccess)
+            {
+                ShowError(result.ErrorMessage ?? "同步播放列表失败。");
+                return;
+            }
+
+            await RefreshPlaylistsAsync(playlist.Id);
+            var message = result.AddedCount > 0
+                ? $"同步完成，新增 {result.AddedCount} 个视频，共 {result.TotalItemCount} 个视频。"
+                : $"同步完成，没有新增视频，共 {result.TotalItemCount} 个视频。";
+            if (!string.IsNullOrWhiteSpace(result.WarningMessage))
+            {
+                message = $"{message} {result.WarningMessage}";
+            }
+
+            ShowInfo(message);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            ShowInfo("已取消同步。");
+        }
+        catch (Exception exception)
+        {
+            ShowError($"同步播放列表失败：{exception.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_syncCancellation, cancellation))
+            {
+                _syncCancellation = null;
+            }
+
+            IsSyncing = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancelSync))]
+    private void CancelSync()
+    {
+        _syncCancellation?.Cancel();
     }
 
     [RelayCommand(CanExecute = nameof(CanOpenWorkingDirectory))]

@@ -66,6 +66,17 @@ public class PlaylistServiceTests
             var removed = _items.RemoveAll(p => p.Id == id) > 0;
             return Task.FromResult(removed);
         }
+
+        public Task<PlaylistSyncStoreResult> ApplySyncAsync(
+            Guid playlistId,
+            string platform,
+            IReadOnlyList<PlaylistSyncEntry> entries,
+            string? thumbnailPath,
+            DateTimeOffset syncedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     [Fact]

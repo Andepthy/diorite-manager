@@ -29,4 +29,12 @@ public interface IPlaylistRepository
     Task UpdateAsync(Playlist playlist, CancellationToken cancellationToken = default);
 
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<PlaylistSyncStoreResult> ApplySyncAsync(
+        Guid playlistId,
+        string platform,
+        IReadOnlyList<PlaylistSyncEntry> entries,
+        string? thumbnailPath,
+        DateTimeOffset syncedAtUtc,
+        CancellationToken cancellationToken = default);
 }

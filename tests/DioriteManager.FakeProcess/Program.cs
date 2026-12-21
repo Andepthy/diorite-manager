@@ -1,0 +1,119 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+const string playlistFixture = """
+{
+  "_type": "playlist",
+  "id": "PLFAKE",
+  "title": "概念图验证列表",
+  "thumbnails": [
+    { "url": "http://127.0.0.1:61123/thumb.png" }
+  ],
+  "entries": [
+    {
+      "_type": "url",
+      "id": "video-one",
+      "title": "第一集：从第一棵树开始",
+      "duration": 14574,
+      "url": "https://www.youtube.com/watch?v=video-one"
+    },
+    {
+      "_type": "url",
+      "id": "video-two",
+      "title": "第二集：超长标题用于检查表格的截断与提示 | Minecraft Hardcore",
+      "duration": 14207,
+      "url": "https://www.youtube.com/watch?v=video-two"
+    },
+    {
+      "_type": "url",
+      "id": "video-three",
+      "title": "第三集：漏斗视界事件",
+      "duration": 18379,
+      "url": "https://www.youtube.com/watch?v=video-three"
+    }
+  ]
+}
+""";
+
+Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+if (args.Contains("--dump-single-json", StringComparer.Ordinal))
+{
+    Console.Out.Write(playlistFixture);
+    return 0;
+}
+
+if (args.Length == 0)
+{
+    Console.Error.WriteLine("A fake-process mode is required.");
+    return 2;
+}
+
+try
+{
+    switch (args[0])
+    {
+        case "echoargs":
+            Console.Out.WriteLine(JsonSerializer.Serialize(args.Skip(1).ToArray()));
+            return 0;
+
+        case "streams":
+            var count = args.Length > 1 ? int.Parse(args[1]) : 1000;
+            var stdoutTask = Task.Run(() =>
+            {
+                for (var index = 0; index < count; index++)
+                {
+                    Console.Out.WriteLine($"OUT {index:D5} {new string('o', 48)}");
+                }
+            });
+            var stderrTask = Task.Run(() =>
+            {
+                for (var index = 0; index < count; index++)
+                {
+                    Console.Error.WriteLine($"ERR {index:D5} {new string('e', 48)}");
+                }
+            });
+            await Task.WhenAll(stdoutTask, stderrTask);
+            return 0;
+
+        case "exit":
+            var exitCode = args.Length > 1 ? int.Parse(args[1]) : 1;
+            Console.Out.WriteLine("before exit");
+            Console.Error.WriteLine("simulated stderr failure");
+            return exitCode;
+
+        case "sleep":
+            await Task.Delay(args.Length > 1 ? int.Parse(args[1]) : 1000);
+            return 0;
+
+        case "spawn-child-sleep":
+            var child = Process.Start(new ProcessStartInfo
+            {
+                FileName = Environment.ProcessPath!,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                ArgumentList = { "sleep", "60000" }
+            }) ?? throw new InvalidOperationException("Child process could not be started.");
+            Console.Out.WriteLine(child.Id);
+            Console.Out.Flush();
+            await Task.Delay(60000);
+            return 0;
+
+        case "noisy":
+            var length = args.Length > 1 ? int.Parse(args[1]) : 100000;
+            Console.Out.Write(new string('x', length));
+            return 0;
+
+        case "crash":
+            throw new InvalidOperationException("simulated unhandled exception");
+
+        default:
+            Console.Error.WriteLine($"Unknown fake-process mode: {args[0]}");
+            return 2;
+    }
+}
+catch (Exception exception)
+{
+    Console.Error.WriteLine(exception);
+    return 99;
+}
