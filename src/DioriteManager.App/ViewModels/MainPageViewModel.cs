@@ -71,6 +71,8 @@ public sealed partial class MainPageViewModel : ObservableObject
     public bool IsSidebarCollapsed => !IsSidebarOpen;
     public bool IsLogsSectionVisible => ActiveSection == AppSection.Logs;
     public bool IsSettingsSectionVisible => ActiveSection == AppSection.Settings;
+    public string SidebarToggleToolTip => IsSidebarOpen ? "折叠侧边栏" : "展开侧边栏";
+    public string PlaylistListToggleLabel => IsPlaylistListExpanded ? "收起播放列表" : "展开播放列表";
 
     public bool ShowEmptyPlaylistsState =>
         ActiveSection == AppSection.Playlists && !IsLoading && Playlists.Count == 0;
@@ -198,6 +200,12 @@ public sealed partial class MainPageViewModel : ObservableObject
     partial void OnIsSidebarOpenChanged(bool value)
     {
         OnPropertyChanged(nameof(IsSidebarCollapsed));
+        OnPropertyChanged(nameof(SidebarToggleToolTip));
+    }
+
+    partial void OnIsPlaylistListExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PlaylistListToggleLabel));
     }
 
     partial void OnIsSyncingChanged(bool value)

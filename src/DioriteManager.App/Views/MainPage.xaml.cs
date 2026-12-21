@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using DioriteManager.App.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -19,10 +20,13 @@ public sealed partial class MainPage : Page
     {
         ViewModel = App.Services.GetRequiredService<MainPageViewModel>();
         InitializeComponent();
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
 
     private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
+        ApplySidebarVisualStates(useTransitions: false);
+
         if (_initializationScheduled)
         {
             return;
@@ -47,6 +51,27 @@ public sealed partial class MainPage : Page
             _initializationScheduled = false;
             ViewModel.ShowError("无法调度本地数据初始化，请重新打开应用后再试。");
         }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainPageViewModel.IsSidebarOpen) ||
+            e.PropertyName == nameof(MainPageViewModel.IsPlaylistListExpanded))
+        {
+            ApplySidebarVisualStates(useTransitions: true);
+        }
+    }
+
+    private void ApplySidebarVisualStates(bool useTransitions)
+    {
+        VisualStateManager.GoToState(
+            this,
+            ViewModel.IsSidebarOpen ? "SidebarExpanded" : "SidebarCollapsed",
+            useTransitions);
+        VisualStateManager.GoToState(
+            this,
+            ViewModel.IsPlaylistListExpanded ? "PlaylistListExpanded" : "PlaylistListCollapsed",
+            useTransitions);
     }
 
     private void OnPlaylistItemClick(object sender, ItemClickEventArgs e)
