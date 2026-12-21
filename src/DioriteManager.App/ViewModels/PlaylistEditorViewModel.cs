@@ -90,6 +90,34 @@ public sealed partial class PlaylistEditorViewModel : ObservableObject
     partial void OnSourceUrlErrorChanged(string value) => OnPropertyChanged(nameof(HasSourceUrlError));
     partial void OnGeneralErrorChanged(string value) => OnPropertyChanged(nameof(HasGeneralError));
 
+    partial void OnNameChanged(string value)
+    {
+        NameError = string.Empty;
+        ClearGeneralError();
+    }
+
+    partial void OnWorkingDirectoryChanged(string value)
+    {
+        WorkingDirectoryError = string.Empty;
+        ClearGeneralError();
+    }
+
+    partial void OnSubtitleDirectoryChanged(string value)
+    {
+        SubtitleDirectoryError = string.Empty;
+        ClearGeneralError();
+    }
+
+    partial void OnSourceUrlChanged(string value)
+    {
+        SourceUrlError = string.Empty;
+        ClearGeneralError();
+    }
+
+    partial void OnDescriptionTemplateChanged(string value) => ClearGeneralError();
+
+    partial void OnTranslationPromptTemplateChanged(string value) => ClearGeneralError();
+
     [RelayCommand]
     private async Task BrowseWorkingDirectoryAsync()
     {
@@ -158,6 +186,14 @@ public sealed partial class PlaylistEditorViewModel : ObservableObject
         SubtitleDirectoryError = string.Empty;
         SourceUrlError = string.Empty;
         GeneralError = string.Empty;
+    }
+
+    private void ClearGeneralError()
+    {
+        if (!string.IsNullOrEmpty(GeneralError))
+        {
+            GeneralError = string.Empty;
+        }
     }
 
     private void ApplyErrors(PlaylistOperationResult<PlaylistDetailDto> result)

@@ -9,6 +9,7 @@
 *.userosscache
 *.sln.docstates
 artifacts/
+.artifacts/
 
 # Build logs
 [Ll]og/

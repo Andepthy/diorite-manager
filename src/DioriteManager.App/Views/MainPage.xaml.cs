@@ -11,6 +11,8 @@ namespace DioriteManager.App.Views;
 /// </summary>
 public sealed partial class MainPage : Page
 {
+    private bool _initializationScheduled;
+
     public MainPageViewModel ViewModel { get; }
 
     public MainPage()
@@ -19,9 +21,32 @@ public sealed partial class MainPage : Page
         InitializeComponent();
     }
 
-    private async void OnPageLoaded(object sender, RoutedEventArgs e)
+    private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
-        await ViewModel.InitializeAsync();
+        if (_initializationScheduled)
+        {
+            return;
+        }
+
+        _initializationScheduled = true;
+
+        // Let the first layout/render pass finish before the first database operation.
+        // Starting EF migration directly inside Loaded can race WinUI's initial composition.
+        if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+        {
+            try
+            {
+                await ViewModel.InitializeAsync();
+            }
+            finally
+            {
+                _initializationScheduled = false;
+            }
+        }))
+        {
+            _initializationScheduled = false;
+            ViewModel.ShowError("无法调度本地数据初始化，请重新打开应用后再试。");
+        }
     }
 
     private async void OnCreatePlaylistClick(object sender, RoutedEventArgs e)

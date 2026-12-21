@@ -13,6 +13,7 @@
 - 已统一项目命名、解决方案、程序集名、命名空间与文档为 `DioriteManager` 前缀。
 - 已配置最低支持 Windows 10（`10.0.19041.0` / 2004 及以上），并兼容 Windows 11（Mica 效果在不支持的系统上自动降级）。
 - 已完成 MVP 第一阶段基础能力：核心领域模型（`Playlist` / `Video` / `PlaylistItem`）、EF Core SQLite（WAL 模式 + 初始迁移 `InitialCreate`）、`PlaylistService` CRUD 与校验、Fluent Design 主界面壳与新建/编辑播放列表对话框。
+- 已完成实际窗口回归：空状态、空名称校验、创建 / 编辑 / 删除、字段修正后旧错误消失、重启后的 SQLite 持久化，以及最小窗口尺寸下的对话框与列表布局。
 - 尚未接入：YouTube 播放列表同步、yt-dlp 下载、任务队列与日志写入、faster-whisper 转录、LLM 翻译。
 
 ## 项目结构
@@ -63,8 +64,10 @@ dotnet tool restore
 dotnet ef migrations add <MigrationName> --project src/DioriteManager.Infrastructure/DioriteManager.Infrastructure.csproj --startup-project src/DioriteManager.Infrastructure/DioriteManager.Infrastructure.csproj --output-dir Persistence/Migrations
 ```
 
-使用 `winapp` CLI 启动调试运行：
+使用 `winapp` CLI 启动调试运行（请显式指定 `x64`，避免解决方案项目在未指定平台时生成缺少运行时文件的布局）：
 
 ```powershell
-winapp run src/DioriteManager.App/DioriteManager.App.csproj
+winapp run src/DioriteManager.App/DioriteManager.App.csproj -p:Platform=x64 --no-restore
 ```
+
+数据库与日志默认位于 `%LOCALAPPDATA%\DioriteManager`。

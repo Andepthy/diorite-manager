@@ -138,7 +138,10 @@
 
         <!-- Footer navigation (Logs & Settings) -->
         <StackPanel Grid.Row="2" Spacing="2" Padding="0,8,0,0">
-          <MenuFlyoutSeparator Margin="4,0,4,6" />
+          <Border
+            Height="1"
+            Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+            Margin="4,0,4,6" />
           <Button
             HorizontalAlignment="Stretch"
             HorizontalContentAlignment="Left"

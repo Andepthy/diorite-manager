@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using DioriteManager.App.Views;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
@@ -24,7 +26,31 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
 
         AppWindow.SetIcon("Assets/AppIcon.ico");
+        ConfigureMinimumWindowSize();
 
         RootFrame.Navigate(typeof(MainPage));
     }
+
+    private void ConfigureMinimumWindowSize()
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter presenter)
+        {
+            return;
+        }
+
+        var dpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if (dpi == 0)
+        {
+            return;
+        }
+
+        // PreferredMinimumWidth/Height use physical pixels. Keep a layout-safe minimum
+        // of 960 x 640 effective pixels across display scaling factors.
+        var scale = dpi / 96d;
+        presenter.PreferredMinimumWidth = (int)Math.Round(960 * scale);
+        presenter.PreferredMinimumHeight = (int)Math.Round(640 * scale);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hwnd);
 }
