@@ -95,30 +95,34 @@
           Visibility="{x:Bind ViewModel.IsSidebarOpen, Mode=OneWay}">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Playlists header row matching concept layout -->
-        <Grid Grid.Row="0" Padding="4,4,2,4" ColumnSpacing="4">
+        <!-- Hamburger menu sits on its own row, as in the concept -->
+        <Button
+          Grid.Row="0"
+          HorizontalAlignment="Left"
+          Style="{StaticResource SubtleButtonStyle}"
+          Padding="6"
+          Margin="4,2,0,0"
+          Command="{x:Bind ViewModel.ToggleSidebarCommand}"
+          ToolTipService.ToolTip="{x:Bind ViewModel.SidebarToggleToolTip, Mode=OneWay}"
+          AutomationProperties.Name="{x:Bind ViewModel.SidebarToggleToolTip, Mode=OneWay}">
+          <FontIcon Glyph="&#xE700;" FontSize="14" />
+        </Button>
+
+        <!-- Playlist header row matching concept layout -->
+        <Grid Grid.Row="1" Padding="4,0,2,4" ColumnSpacing="4">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
 
           <Button
-            Style="{StaticResource SubtleButtonStyle}"
-            Padding="6"
-            Command="{x:Bind ViewModel.ToggleSidebarCommand}"
-            ToolTipService.ToolTip="{x:Bind ViewModel.SidebarToggleToolTip, Mode=OneWay}"
-            AutomationProperties.Name="{x:Bind ViewModel.SidebarToggleToolTip, Mode=OneWay}">
-            <FontIcon Glyph="&#xE700;" FontSize="14" />
-          </Button>
-
-          <Button
-            Grid.Column="1"
+            Grid.Column="0"
             Style="{StaticResource SubtleButtonStyle}"
             HorizontalAlignment="Left"
             HorizontalContentAlignment="Left"
@@ -136,7 +140,7 @@
           </Button>
 
           <Button
-            Grid.Column="2"
+            Grid.Column="1"
             Style="{StaticResource SubtleButtonStyle}"
             Padding="6"
             Click="OnCreatePlaylistClick"
@@ -146,7 +150,7 @@
           </Button>
 
           <Button
-            Grid.Column="3"
+            Grid.Column="2"
             Style="{StaticResource SubtleButtonStyle}"
             Padding="6"
             Command="{x:Bind ViewModel.TogglePlaylistListExpandedCommand}"
@@ -162,7 +166,7 @@
 
         <!-- Playlist entries -->
         <ListView
-          Grid.Row="1"
+          Grid.Row="2"
           Visibility="{x:Bind ViewModel.IsPlaylistListExpanded, Mode=OneWay}"
           ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}"
           SelectedItem="{x:Bind ViewModel.SelectedPlaylistItem, Mode=TwoWay}"
@@ -219,7 +223,7 @@
         </ListView>
 
         <!-- Footer navigation (Logs & Settings) -->
-        <StackPanel Grid.Row="2" Spacing="2" Padding="0,8,0,0">
+        <StackPanel Grid.Row="3" Spacing="2" Padding="0,8,0,0">
           <Border
             Height="1"
             Background="{ThemeResource DividerStrokeColorDefaultBrush}"
