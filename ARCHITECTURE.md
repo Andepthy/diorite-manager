@@ -153,6 +153,45 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 后台线程产生的事件应通过线程安全的消息 / 事件通道交给 ViewModel，并使用 WinUI Dispatcher 在 UI 线程更新绑定属性。不得让后台工作者直接修改 UI 控件。
 
+### 4.4 主窗口布局与交互约定（当前实现）
+
+- 左侧侧边栏可展开 / 收起：展开宽 252 DIP；收起为 56 DIP 图标栏，保留汉堡菜单、播放列表、日志、设置四个图标，主内容随宽度变化重排。展开态汉堡按钮独占第一行，播放列表标题、新建和展开 / 折叠按钮在第二行，与概念图一致。
+- 侧边栏宽度变化和播放列表折叠箭头由 `VisualStateManager` + `Storyboard` 驱动：宽度过渡约 220ms，箭头在 `0°` / `180°` 之间旋转约 180ms；按钮提示和 `AutomationProperties.Name` 随展开 / 折叠状态更新。
+- 播放列表标题区右上角提供编辑和删除按钮，不再显示无用的“添加视频（+）”按钮，也不使用“更多”菜单隐藏编辑 / 删除入口。编辑 / 删除仍可从侧边栏条目菜单进入。
+- 设置页的 `ScrollViewer` 内容宽度跟随可用视口，不使用固定宽度；窗口尺寸变化时重新计算内容宽度，使字段、浏览按钮和卡片左右边缘对齐。设置页应在最小、默认和宽窗口三种宽度下回归。
+- 设置无需单独的保存操作：文本字段和颜色模式修改由 `SettingsViewModel` 校验；合法配置在约 450ms 防抖后自动保存到 `appsettings.json`，颜色模式在选中时立即应用。无效路径只在字段下方显示错误，不覆盖已保存配置；同时到达的写入通过串行化 gate 处理。
+- 成功 / 错误反馈使用应用内 `InfoBar` 浮层，锚定窗口右上角，带淡入 / 右滑入动画；成功约 4 秒、错误约 6 秒后自动关闭，也可手动关闭。设置通知和业务通知共用同一通道。这是应用内临时通知，不是 Windows 系统 Toast / AppNotification，不应用于后台或跨应用提醒。
+- 不在实际界面中展示概念图的设计注释或“后续添加”占位文案；尚未实现的功能不应做成点击无反馈的按钮。
+
+### 4.5 视频行操作与对话框（当前实现）
+
+视频表列为代码、标题、时长、状态、ETA 和行操作菜单。状态列支持“未下载”“排队中”“下载中 (45.5%)”“已完成”“失败”等；下载中时保留一位小数的百分比，ETA 由活动任务提供。`PlaylistItemStatus` 已预留“转录中 / 翻译中 / 已取消 / 已中断”，但当前下载链路只会产生 `NotDownloaded`、`Queued`、`Downloading`、`Completed`、`Failed`、`Interrupted` 子集；未接入转录 / 翻译前不得伪造对应进度。
+
+行操作菜单的概念项及当前落点：
+
+| 菜单项 | 子项 / 行为 | 当前状态 |
+|---|---|---|
+| 创建任务 | 打开创建任务对话框 | 已实现 |
+| 打开… | 视频 / 视频原始说明 / 英文字幕 / 中文字幕 | 规划项，当前不显示 |
+| 复制… | 视频 URL / 视频标题 / 视频原始说明 / 由模板生成的简介 / 章节时间戳 | 规划项，当前不显示 |
+| 编辑元数据 | 自定义代码、`{custom}` 占位符 | 已实现 |
+| 更改状态为… | 已完成 / 未下载 | 已实现；存在活动任务时拒绝 |
+| 重新获取数据 | 重新抓取单个视频的完整元数据 | 规划项，当前不显示 |
+| 移除 | 移除播放列表条目 | 已实现；仅删数据库条目，需确认，活动任务期间拒绝；不删磁盘文件 |
+
+**编辑元数据**：自定义代码可留空恢复自动编号；非空时最多 2 个字符，不允许空白或控制字符，且不得与其他自定义代码重复。`{custom}` 占位符可留空，最长 256 个字符，用于后续简介模板替换。确认后立即刷新表格。
+
+**创建任务**（选项持久化在 `DownloadJob.Options`）：
+
+- 下载内容：`DownloadVideo`（默认 true）、`DownloadThumbnail`（默认 true）、`DownloadDescription`（默认 true）。这里的“说明”是视频原始说明，不是由播放列表模板生成的简介。
+- 视频流：`IncludeVideoStream`（默认 true）；codec 可选 `av01` / `vp9` / `avc1`（默认 `av01`）；质量可选 `1080p60` / `1440p60` / `2160p60`（默认 `1080p60`）。
+- 音频流：`IncludeAudioStream`（默认 true）；codec 可选 `opus` / `mp4a`（默认 `opus`）；质量可选 `medium` / `low`（默认 `medium`）。
+- 验证：三项下载内容至少勾选一项；勾选下载视频时至少启用视频流或音频流。关闭“下载视频”时，流开关与 codec / 质量选项禁用。
+- 同一 `PlaylistItem` 同时只允许一个活动任务。对话框的“创建”按钮先持久化任务，再进入队列，不直接启动进程。
+- 概念图中的“转录、翻译字幕等后续扩展”不显示在实际对话框中；任务类型扩展见第 6 节。
+
+模板相关字段与占位符约定见 5.5。
+
 ## 5. 核心领域模型
 
 初始实体建议如下；字段可随实际功能调整，但不得在未评估数据迁移影响前随意重命名或删除持久化字段。
@@ -188,12 +227,16 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 表示 Video 在某个 Playlist 中的成员关系。
 
-可能字段：
+当前字段：
 
 - `Id`、`PlaylistId`、`VideoId`。
+- `Code`：显示在表格第一列的代码。自动代码从 `01` 开始按两位数字递增；非空自定义代码最多 2 个字符。`IsCodeCustom = true` 的条目保留自定义代码，自动编号会跳过已被自定义代码占用的数字；数字型自定义代码之后的自动代码从该数字之后继续顺延。重复自定义代码必须拒绝。
+- `IsCodeCustom`：标识代码是否由用户手动设置；留空自定义代码会把该条目恢复为自动编号。
+- `CustomPlaceholder`：可选的 `{custom}` 占位符值，最长 256 个字符，按播放列表条目独立保存。
 - `Position`：播放列表中的位置。
+- `Status`：当前条目的高层状态（未下载、排队中、下载中、已完成、失败等）。
+- `DownloadProgressPercent` / `EtaText`：活动下载任务镜像到条目的进度快照和 ETA 文本；任务离开 Running 时清空。
 - `AddedAtUtc`。
-- 播放列表维度的备注或覆盖信息（确实需要时再加入）。
 
 同一视频可以出现在多个播放列表中。不要为了重复出现而复制 Video 的基础资料。
 
@@ -201,22 +244,26 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 `Job` 表示一次用户请求的处理工作，例如“下载这个视频”或“执行完整字幕流程”。`JobStep` 表示其中一个具体步骤，例如下载、转录、翻译或导出。
 
-Job 可能字段：
+当前 MVP 已落地的表是 `DownloadJobs`（实体 `DownloadJob`，迁移 `AddDownloadJobsAndVideoMetadata`），一张表同时承载下载任务定义和当前状态：
 
-- `Id`、`PlaylistItemId` 或 `VideoId`（视任务目标而定）。
-- `Kind`：Download / Transcription / Translation / Script / Workflow 等。
-- `Status`、`Progress`、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
-- `LogPath`、`ErrorCode`、`ErrorSummary`。
-- `AttemptNumber` 或与 JobAttempt 的关联。
+- `Id`、`PlaylistId`、`PlaylistItemId`、`VideoId`。
+- `Status`：`Pending` / `Queued` / `Running` / `CancelRequested` / `Completed` / `Failed` / `Cancelled` / `Interrupted`。
+- `Options`（EF owned columns）：`DownloadVideo`、`DownloadThumbnail`、`DownloadDescription`、`IncludeVideoStream`、`VideoCodec`、`VideoQuality`、`IncludeAudioStream`、`AudioCodec`、`AudioQuality`。枚举和取值见 4.5。
+- `ProgressPercent`、`EtaText`、`ErrorSummary`、`LogPath`。
+- `AttemptNumber`（当前固定为 1）、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
 
-JobStep 可能字段：
+`DownloadJob` 对 `PlaylistItem` 使用级联删除，对 `Video` 使用 Restrict；删除播放列表条目会一并删除其任务记录（磁盘上的完整日志文件不自动删除）。
+
+`JobStep`、独立 `JobAttempt`、任务步骤表、通用 `Kind` 和重试历史尚未建表。需要增加转录、翻译或脚本步骤时，可以再补 `JobStep` / 尝试记录；不要把尚未实现的重试历史写成已完成。
+
+未来 JobStep 可包含：
 
 - `Id`、`JobId`、`StepType`、`Sequence`。
 - `Status`、`Progress`、开始 / 结束时间。
 - `InputPath`、`OutputPath` 或结构化输入 / 输出引用。
 - `ToolName`、`ExitCode`、`ErrorSummary`。
 
-重试时保留原始尝试记录，不要静默覆盖失败尝试。第一版可以采用 Job + JobAttempt / JobStep 的简化模型，不必设计通用 DAG 引擎。
+重试实现时必须保留原始尝试记录，不要静默覆盖失败尝试。第一版可以采用 Job + JobAttempt / JobStep 的简化模型，不必设计通用 DAG 引擎。
 
 ### 5.5 Templates
 
@@ -226,6 +273,17 @@ JobStep 可能字段：
 - `PromptTemplate`：字幕翻译或文本处理使用的 LLM 提示词。
 
 模板需要名称、正文、用途、创建和更新时间。用户模板不应被应用升级覆盖。
+
+当前实际保存位置是 `Playlist.DescriptionTemplate` 与 `Playlist.TranslationPromptTemplate` 两个字段，尚无独立 `TextTemplate` / `PromptTemplate` 表。
+
+当前已约定的视频简介模板占位符：
+
+- `{title}`：视频标题。
+- `{url}`：视频 URL。
+- `{date}`：视频发布日期。
+- `{custom}`：用户在“编辑元数据”中为条目手动指定的字段，保存在 `PlaylistItem.CustomPlaceholder`。
+
+目前只实现了模板文本保存、字段持久化与 `{custom}` 值保存；模板渲染、占位符替换、“由模板生成的简介”复制以及 `{date}` / 章节数据的抓取仍是后续工作。设计上的“视频原始说明”与“由模板生成的简介”必须保持为两种不同内容。
 
 ## 6. 任务调度设计
 
@@ -239,6 +297,8 @@ JobStep 可能字段：
 - `Worker`：执行一种任务类型或一类适配器。
 - `ProcessRunner`：执行外部进程并产生输出事件。
 - `JobRepository`：持久化状态变化。
+
+当前 MVP 落点（2026-12-21）：`Application.Jobs.DownloadJobService` 同时承担下载任务的创建、入队、worker 调度和完成回写；`Infrastructure.Persistence.JobRepository` 实现 `IJobRepository`，`Infrastructure.Downloads.YtDlpDownloader` 和 `Infrastructure.Logging.FileJobLogWriter` 分别负责下载与文件日志。目前只有一个下载类别：使用容量 64 的有界 `Channel<Guid>` 和 2 个 worker 循环，与下表的 yt-dlp 下载默认值一致；后续增加转录、翻译、脚本等类别时，应各自拥有独立的队列 / worker，不能共享一个会被占满的队列。
 
 不同任务类型使用独立的有界队列或等价的非阻塞分发策略，避免某一类任务的并发槽位被占满时阻塞其他类别任务。
 
@@ -286,6 +346,8 @@ stateDiagram-v2
 
 所有状态转换必须经过统一的领域规则或 JobService 校验，不能由 UI 随意直接设置。
 
+当前下载实现的实际流转为 `Queued → Running → Completed | Failed`，启动恢复会把遗留的 `Running` / `CancelRequested` 改为 `Interrupted`。`Pending`、`CancelRequested`、`Cancelled` 已在状态枚举和迁移中预留，但取消 / 重试 UI 与对应服务路径尚未接入；`AttemptNumber` 目前固定为 1，没有独立重试历史。
+
 ### 6.3 任务恢复
 
 应用启动时：
@@ -297,6 +359,8 @@ stateDiagram-v2
 5. 由用户选择重试 / 重新运行；未来可以按工具能力增加自动恢复策略。
 
 第一版任务 Worker 与 UI 同属应用进程，因此应用退出时不能承诺任务继续运行。应用关闭策略（提示用户、请求取消或最小化到托盘）属于待产品决策。
+
+当前已实现的启动恢复：`DownloadJobService.InitializeAsync` 在启动 worker 前调用 `MarkInterruptedAsync`，把遗留的 `Running` / `CancelRequested` 任务标记为 `Interrupted` 并清空条目进度；遗留的 `Queued` 任务不会删除，会被重新写入当前进程的队列。剩余的第 3–5 步（输出文件检查、用户确认恢复、重试）尚未实现。
 
 ### 6.4 进度事件
 
@@ -313,6 +377,8 @@ stateDiagram-v2
 进度事件至少包含 `JobId`、时间戳、阶段、可选百分比和可选说明。未知进度应使用 `null`，不要伪造百分比。UI 可以显示 indeterminate progress。
 
 原始 stdout / stderr 应写入任务日志。UI 只展示最新若干行或经过节流的摘要，避免高频输出拖慢界面。
+
+当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情，不直接从后台线程改控件。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析。通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线与 JobStep 事件尚未实现。
 
 ## 7. 外部进程管理
 
@@ -331,6 +397,8 @@ stateDiagram-v2
 9. 由 Adapter 判断退出代码和输出文件是否满足成功条件。
 10. 向 JobService 报告结果，由 JobService 更新数据库状态。
 
+当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析；`YtDlpDownloader` 使用 `--newline --progress` 等参数解析进度。下载成功除检查退出码 0 外，还要求在工作文件夹中找到以 ` [<videoId>]` 结尾的输出文件（视频、缩略图或 `.description`），找不到时任务失败。下载超时为 6 小时，取消或超时会终止进程树。
+
 ### 7.2 防止常见故障
 
 - stdout 与 stderr 必须同时读取，防止管道死锁。
@@ -344,15 +412,15 @@ stateDiagram-v2
 
 ### 7.3 工具配置
 
-设置页应能配置：
+当前设置页已实现：
 
-- yt-dlp 可执行文件路径；
-- faster-whisper 启动命令 / 可执行文件路径；
-- ffmpeg / ffprobe 路径（如需要）；
-- Python 解释器路径（如用户使用 Python 脚本）；
-- 默认工作目录、下载目录和字幕目录。
+- yt-dlp 可执行文件路径（非空时必须为绝对路径且文件存在；留空时从 PATH 查找 `yt-dlp.exe` / `yt-dlp`）；
+- faster-whisper-xxl 可执行文件路径（当前只校验并保存，尚未调用转录）；
+- 颜色模式（系统默认 / 浅色 / 深色）与关于信息。
 
-提供“浏览”“检测”“显示版本”“测试运行”等操作。不要假设所有用户都安装在同一个目录。
+设置通过“浏览”选择可执行文件，修改后自动保存。默认工作目录 / 字幕目录是播放列表字段，不在全局设置中。未来直接集成 Python 或用户脚本时再增加对应解释器 / 路径设置，并提供“检测”“显示版本”“测试运行”等操作。
+
+FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参数包含 `--convert-thumbnails png`）等后处理由 yt-dlp 及其发行版自身可用的 FFmpeg 能力完成；Diorite Manager 不直接启动或配置 `ffmpeg` / `ffprobe`。只有未来由应用自身直接进行媒体探测或转换时，才新增 `FfmpegAdapter` 和单独的工具路径设置。不要假设所有用户都安装在同一个目录。
 
 ## 8. 数据库与文件一致性
 
@@ -364,6 +432,8 @@ stateDiagram-v2
 - 文件写入优先采用临时文件 + 完成后原子替换（在目标文件系统支持时）。
 - 删除文件前先确认引用关系和用户设置；数据库记录删除与物理文件删除应有明确策略。
 - 提供数据库备份功能；备份应使用 SQLite 兼容的安全备份方式，不能在数据库活动写入时简单复制主 DB 文件并假定备份完整。
+
+当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败或中断时会清理条目上的进度快照。
 
 ## 9. LLM 与字幕流水线
 
@@ -411,6 +481,8 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 
 日志不能记录 API 密钥、授权令牌或用户不希望记录的敏感信息。日志写入失败时也不能递归触发无限异常。
 
+当前下载日志由 `FileJobLogWriter` 写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}.log`（打包运行时使用应用本地重定向目录）。已写入的内容包括 Job ID、工具名、Started、Video ID、工作目录、选项摘要、退出码、耗时、找到的输出文件数、stdout / stderr、Finished、Status 与错误摘要；数据库 `DownloadJobs.LogPath` 保存路径。当前在任务开始和结束时写入日志，不是 stdout 每一行的实时落盘；日志文件不会在删除播放列表 / 任务时自动删除。
+
 ## 12. 测试策略
 
 ### 单元测试
@@ -418,6 +490,10 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 - 任务状态转换是否合法；
 - 重试是否保留历史尝试；
 - 播放列表去重和顺序更新；
+- 播放列表二位代码的自动编号、数字自定义代码后的顺延、重复自定义代码与长度校验；
+- 任务仓库的队列状态、进度 / ETA 镜像、活动任务去重和启动恢复；
+- 下载选项到 yt-dlp 参数的选择、进度行解析、输出文件发现；
+- 任务 worker 的完成、失败、进度落库和日志写入；
 - 进度解析器对边界输入的处理；
 - 字幕时间轴和结构验证；
 - 配置验证和参数构造。
@@ -436,23 +512,27 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 - 创建子进程后被终止；
 - 输出文件缺失或损坏。
 
+当前测试专用的 `tests/DioriteManager.FakeProcess` 提供 `--dump-single-json` 播放列表夹具、`--progress` 下载模式（进度行 + 创建视频 / 缩略图 / `.description` 输出）、并发 stdout / stderr、非零退出、崩溃、超时子进程等模式；`YtDlpDownloaderTests` 与 `ProcessRunnerTests` 直接执行该替身程序。
+
 CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工具的端到端测试应作为开发者本机手动 / 可选测试。
 
 ### UI 测试
 
-重点验证应用启动、导航、列表更新、任务状态显示、错误提示和高频进度更新时 UI 仍可响应。WinUI 自动化测试可后续加入，不应阻塞第一阶段核心架构建立。
+重点验证应用启动、导航、列表更新、任务状态显示、错误提示和高频进度更新时 UI 仍可响应。当前已做的人工实际窗口回归包括：最小 / 默认 / 宽窗口下设置页自适应；设置自动保存、无效路径不写入、主题即时切换；右上角通知自动消失；自定义代码顺延；假 yt-dlp 任务从“下载中 (45.5%) / ETA”到“已完成”；最小窗口下创建任务对话框滚动。WinUI 自动化测试可后续加入，不应阻塞第一阶段核心架构建立。
 
 ## 13. MVP 范围建议
 
-第一版只实现：
+第一版范围及截至 2026-12-21 的落地状态：
 
-1. 主窗口、侧边栏和播放列表 CRUD；
-2. YouTube 播放列表导入 / 同步；
-3. 视频列表和基础元数据；
-4. yt-dlp 下载任务；
-5. 任务中心、状态、进度和日志；
-6. SQLite 持久化与启动后的中断任务识别；
-7. 文本模板保存和一键复制。
+1. 主窗口、侧边栏和播放列表 CRUD —— 已完成（含展开 / 收起侧栏、菜单入口、自适应设置和临时通知）。
+2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
+3. 视频列表和基础元数据 —— 已完成（行操作菜单、自定义代码、`{custom}`、手动状态、移除）。
+4. yt-dlp 下载任务 —— 已完成最小链路（选项、任务持久化、有界队列、进度、输出检查、每任务文件日志）。
+5. 任务中心、状态、进度和日志 —— 部分完成：行内状态 / 进度 / ETA 与文件日志已实现；专用任务中心 / 日志浏览页面、取消与重试 UI 尚未接入。
+6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路（`Running` / `CancelRequested` → `Interrupted`，`Queued` 重新入队）；输出校验、用户确认恢复和重试历史未实现。
+7. 文本模板保存和一键复制 —— 部分完成：模板文本与 `{custom}` 值已保存；模板渲染、占位符替换和一键复制尚未接入。
+
+新版概念图中明确但当前的规划项：视频行的“打开… / 复制… / 重新获取数据”，以及完整的转录 / 翻译步骤。它们不得显示成可点击但没有实际行为的入口。
 
 第二阶段加入 faster-whisper 与字幕预览；随后再做自定义脚本、LLM 翻译和更复杂的工作流。
 
@@ -471,3 +551,6 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-007 | 外部程序通过 Adapter + ProcessRunner 执行 | 统一进程生命周期、日志和错误处理 | Accepted |
 | ADR-008 | 任务首版仅在应用进程内运行 | 降低 MVP 复杂度；后续再评估后台服务 | Accepted for MVP |
 | ADR-009 | MSIX / unpackaged 部署方式 | 需要实测外部工具集成和安装体验 | Open |
+| ADR-010 | 应用内通知使用顶层 `InfoBar` 浮层 + ViewModel 定时关闭 | 当前通知是应用内即时反馈，不需要注册系统级后台通知；复用 WinUI 原生控件，不新增依赖 | Accepted for MVP |
+| ADR-011 | 设置变更自动校验并保存，无单独保存按钮 | 主题立即生效，路径 / 主题修改免去额外步骤；450ms 防抖和串行写入避免频繁写入与竞争 | Accepted |
+| ADR-012 | yt-dlp 的合流、缩略图 PNG 转换由 yt-dlp 自身后处理完成 | 应用只传递 yt-dlp 参数，不重复实现媒体处理，也不直接配置 FFmpeg 路径；工具自身的运行依赖由工具负责 | Accepted for MVP |

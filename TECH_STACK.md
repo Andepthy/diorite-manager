@@ -36,7 +36,9 @@
 | 后台通信 | `System.Threading.Channels` | 任务队列与后台工作者之间的异步通信 |
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
-| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 应用日志；每个任务另有独立运行日志 |
+| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务已有独立运行日志（`logs/jobs/{jobId}.log`）；通用应用的日志管道与日志浏览器为后续项 |
+| 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
+| 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后自动写入 `appsettings.json`；主题立即应用，无保存按钮 |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
 | 单元测试 | xUnit | 核心逻辑、状态机和任务调度测试 |
 | 开发环境 | VS Code + .NET SDK | 日常开发，不强制使用 Visual Studio IDE |
@@ -96,10 +98,11 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 播放列表 | SQLite | 名称、来源 URL、创建时间、最近同步时间等 |
 | 视频基础资料 | SQLite | YouTube video ID 应作为稳定外部标识之一 |
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
-| 下载 / 转录 / 翻译任务 | SQLite | 状态、开始结束时间、进度快照、退出代码、错误摘要等 |
-| 任务步骤与尝试记录 | SQLite | 可追踪一个工作流中的每个阶段及重试 |
-| 文本模板 / 提示词模板 | SQLite | 支持在应用内编辑、命名和选择 |
-| 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录 |
+| 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
+| 下载任务 | SQLite | `DownloadJobs` 保存选项（下载内容、流开关、codec、质量）、状态、进度 / ETA、错误摘要、日志路径与起止时间 |
+| 任务步骤与尝试记录 | SQLite | 规划中；当前仅有 `DownloadJob` 与固定为 1 的 `AttemptNumber`，尚未建 JobStep / 历史尝试表 |
+| 文本模板 / 提示词模板 | SQLite | 当前为 Playlist 上的模板文本字段与 `{custom}` 条目字段；独立模板库为规划项 |
+| 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
 | 完整任务日志 | 文件系统 | 每个任务单独日志文件；数据库只存路径和摘要 |
@@ -112,23 +115,30 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 ├── database/
 │   └── diorite-manager.db
 ├── logs/
-│   └── app.log
+│   ├── app-error.log
+│   └── jobs/
+│       └── {jobId:N}.log
 └── cache/
+    └── thumbnails/
 ```
 
 用户指定的工作目录应独立于应用数据目录，例如 `D:\DioriteManager\`，并由用户在设置中配置。
+
+当前工作集：下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；进度数据库写入节流约 250ms。完整 stdout / stderr 记录在每任务日志文件中，数据库只保存路径和摘要。
 
 ## 5. 外部工具集成约定
 
 主应用通过统一的进程执行抽象调用外部工具。初期至少预留以下 Adapter：
 
-- `YtDlpAdapter`：解析播放列表、获取视频信息、下载视频。
+- `YtDlpAdapter` / `YtDlpDownloader`：分别解析播放列表信息 / 下载视频并解析进度与输出文件。
 - `FasterWhisperAdapter`：调用本机 faster-whisper CLI 或用户指定的启动脚本。
 - `FfmpegAdapter`：可选的媒体探测、音视频转换和处理。
 - `ScriptAdapter`：执行用户明确配置并信任的 PowerShell / Python / BAT 脚本。
 - `LlmTranslationProvider`：调用配置的 LLM API 翻译字幕。
 
 每个 Adapter 负责把具体工具的参数、输出格式、进度格式和退出代码转换成应用内部统一的事件和结果；UI 不应直接解析 yt-dlp 或 faster-whisper 的原始输出。
+
+当前只有 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON）与 `YtDlpDownloader`（下载参数、进度行、输出文件检查）落地；其余 Adapter 是预留。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
 
 进程执行必须遵循：
 
@@ -140,6 +150,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 6. 对可配置工具提供路径检查、版本检查和“测试工具”功能。
 7. 不假定所有工具都提供相同格式的进度；每个 Adapter 单独实现并测试解析逻辑。
 8. 不把超大输出或完整字幕正文直接写入 UI 绑定属性；使用日志文件和适当的分页 / 摘要。
+9. 需要实时进度时，通过 `ProcessRunner` 的逐行回调重载向 Adapter 提供输出行；完整 stdout / stderr 仍受长度上限约束，供日志和结果检查使用。
 
 ## 6. 明确不引入的技术
 
