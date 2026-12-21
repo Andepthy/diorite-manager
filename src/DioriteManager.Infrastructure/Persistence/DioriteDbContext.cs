@@ -1,4 +1,5 @@
 using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Videos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -16,6 +17,8 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
     public DbSet<Video> Videos => Set<Video>();
 
     public DbSet<PlaylistItem> PlaylistItems => Set<PlaylistItem>();
+
+    public DbSet<DownloadJob> DownloadJobs => Set<DownloadJob>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -89,6 +92,8 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
                 .IsRequired()
                 .HasMaxLength(32);
 
+            entity.Property(i => i.CustomPlaceholder).HasMaxLength(256);
+            entity.Property(i => i.EtaText).HasMaxLength(64);
             entity.Property(i => i.AddedAtUtc).HasConversion(dateTimeOffsetConverter);
 
             entity.HasOne(i => i.Playlist)
@@ -107,6 +112,45 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
 
             entity.HasIndex(i => new { i.PlaylistId, i.Position })
                 .HasDatabaseName("IX_PlaylistItems_PlaylistId_Position");
+        });
+
+        modelBuilder.Entity<DownloadJob>(entity =>
+        {
+            entity.ToTable("DownloadJobs");
+            entity.HasKey(j => j.Id);
+
+            entity.Property(j => j.Status).HasConversion<int>();
+            entity.Property(j => j.EtaText).HasMaxLength(64);
+            entity.Property(j => j.ErrorSummary).HasMaxLength(2048);
+            entity.Property(j => j.LogPath).HasMaxLength(PlaylistValidation.MaxPathLength);
+
+            entity.Property(j => j.CreatedAtUtc).HasConversion(dateTimeOffsetConverter);
+            entity.Property(j => j.StartedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
+            entity.Property(j => j.FinishedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
+
+            entity.OwnsOne(j => j.Options, options =>
+            {
+                options.Property(o => o.VideoCodec).HasConversion<int>();
+                options.Property(o => o.VideoQuality).HasConversion<int>();
+                options.Property(o => o.AudioCodec).HasConversion<int>();
+                options.Property(o => o.AudioQuality).HasConversion<int>();
+            });
+
+            entity.HasOne<PlaylistItem>()
+                .WithMany()
+                .HasForeignKey(j => j.PlaylistItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne<Video>()
+                .WithMany()
+                .HasForeignKey(j => j.VideoId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(j => new { j.PlaylistId, j.CreatedAtUtc })
+                .HasDatabaseName("IX_DownloadJobs_PlaylistId_CreatedAtUtc");
+
+            entity.HasIndex(j => j.Status)
+                .HasDatabaseName("IX_DownloadJobs_Status");
         });
     }
 }

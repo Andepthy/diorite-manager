@@ -1,3 +1,4 @@
+using System.Globalization;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Core.Playlists;
 
@@ -11,16 +12,23 @@ public sealed class PlaylistVideoRowViewModel
     public string DurationText { get; }
     public string StatusText { get; }
     public string EtaText { get; }
+    public string CustomCode { get; }
+    public string CustomPlaceholder { get; }
 
     public PlaylistVideoRowViewModel(PlaylistVideoItemDto dto)
     {
         ItemId = dto.ItemId;
+        VideoId = dto.VideoId;
         Code = string.IsNullOrWhiteSpace(dto.Code) ? "--" : dto.Code;
         Title = dto.Title;
         DurationText = FormatDuration(dto.Duration);
-        StatusText = FormatStatus(dto.Status);
+        StatusText = FormatStatus(dto.Status, dto.DownloadProgressPercent);
         EtaText = string.IsNullOrWhiteSpace(dto.EtaText) ? string.Empty : dto.EtaText;
+        CustomCode = dto.IsCodeCustom ? dto.Code : string.Empty;
+        CustomPlaceholder = dto.CustomPlaceholder ?? string.Empty;
     }
+
+    public Guid VideoId { get; }
 
     private static string FormatDuration(TimeSpan? duration)
     {
@@ -35,10 +43,12 @@ public sealed class PlaylistVideoRowViewModel
             : $"{d.Minutes}:{d.Seconds:D2}";
     }
 
-    private static string FormatStatus(PlaylistItemStatus status) => status switch
+    private static string FormatStatus(PlaylistItemStatus status, double? downloadProgress) => status switch
     {
         PlaylistItemStatus.NotDownloaded => "未下载",
         PlaylistItemStatus.Queued => "排队中",
+        PlaylistItemStatus.Downloading when downloadProgress.HasValue =>
+            $"下载中 ({downloadProgress.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)",
         PlaylistItemStatus.Downloading => "下载中",
         PlaylistItemStatus.Transcribing => "转录中",
         PlaylistItemStatus.Translating => "翻译中",

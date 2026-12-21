@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+  x:Class="DioriteManager.App.Views.EditVideoMetadataDialog"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  Title="编辑元数据"
+  PrimaryButtonText="确定"
+  CloseButtonText="取消"
+  DefaultButton="Primary"
+  CornerRadius="10"
+  PrimaryButtonClick="OnPrimaryButtonClick"
+  mc:Ignorable="d">
+  <StackPanel Spacing="12" MinWidth="400" Padding="0,4,4,0">
+    <InfoBar
+      IsOpen="{x:Bind ViewModel.HasGeneralError, Mode=OneWay}"
+      IsClosable="False"
+      Severity="Error"
+      Message="{x:Bind ViewModel.GeneralError, Mode=OneWay}" />
+
+    <TextBlock
+      Text="{x:Bind ViewModel.VideoTitle}"
+      Style="{StaticResource BodyStrongTextBlockStyle}"
+      TextTrimming="CharacterEllipsis" />
+
+    <StackPanel Spacing="4">
+      <TextBox
+        Header="自定义代码"
+        PlaceholderText="留空则自动编号"
+        MaxLength="2"
+        Text="{x:Bind ViewModel.CustomCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+        AutomationProperties.Name="自定义代码" />
+      <TextBlock
+        Text="{x:Bind ViewModel.CustomCodeError, Mode=OneWay}"
+        Visibility="{x:Bind ViewModel.HasCustomCodeError, Mode=OneWay}"
+        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+        Style="{StaticResource CaptionTextBlockStyle}"
+        TextWrapping="Wrap" />
+    </StackPanel>
+
+    <StackPanel Spacing="4">
+      <TextBox
+        Header="{}{custom} 占位符"
+        PlaceholderText="例如：2026-12-07"
+        Text="{x:Bind ViewModel.CustomPlaceholder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+        AutomationProperties.Name="custom 占位符" />
+      <TextBlock
+        Text="{x:Bind ViewModel.CustomPlaceholderError, Mode=OneWay}"
+        Visibility="{x:Bind ViewModel.HasCustomPlaceholderError, Mode=OneWay}"
+        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+        Style="{StaticResource CaptionTextBlockStyle}"
+        TextWrapping="Wrap" />
+    </StackPanel>
+
+    <TextBlock
+      Text="二位代码：默认按顺序递增，如果中间有自定义代码，则后续顺延。"
+      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+      Style="{StaticResource CaptionTextBlockStyle}"
+      TextWrapping="Wrap" />
+    <TextBlock
+      Text="“{custom}”占位符可选，由用户手动设置，用于视频简介模板。"
+      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+      Style="{StaticResource CaptionTextBlockStyle}"
+      TextWrapping="Wrap" />
+  </StackPanel>
+</ContentDialog>

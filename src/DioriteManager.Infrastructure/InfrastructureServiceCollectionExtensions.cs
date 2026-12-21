@@ -1,9 +1,13 @@
 using DioriteManager.Core.Abstractions;
+using DioriteManager.Application.Downloads;
+using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
 using DioriteManager.Application.Synchronization;
 using DioriteManager.Application.Thumbnails;
 using DioriteManager.Infrastructure.Processes;
+using DioriteManager.Infrastructure.Downloads;
+using DioriteManager.Infrastructure.Logging;
 using DioriteManager.Infrastructure.Persistence;
 using DioriteManager.Infrastructure.Settings;
 using DioriteManager.Infrastructure.Thumbnails;
@@ -48,10 +52,13 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddSingleton<DatabaseInitializer>();
         services.AddSingleton<IPlaylistRepository, PlaylistRepository>();
+        services.AddSingleton<IJobRepository, JobRepository>();
         services.AddSingleton<IAppSettingsService>(_ =>
             new JsonAppSettingsService(Path.Combine(appDataDirectory, "appsettings.json")));
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton<IYtDlpAdapter, YtDlpAdapter>();
+        services.AddSingleton<IYtDlpDownloader, YtDlpDownloader>();
+        services.AddSingleton<IJobLogWriter>(_ => new FileJobLogWriter(appDataDirectory));
         services.AddSingleton<IThumbnailDownloader>(_ =>
             new HttpThumbnailDownloader(
                 new HttpClient { Timeout = TimeSpan.FromSeconds(20) },

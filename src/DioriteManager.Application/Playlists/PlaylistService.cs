@@ -121,6 +121,115 @@ public sealed class PlaylistService : IPlaylistService
             : PlaylistOperationResult<bool>.Failure("未找到要删除的播放列表。");
     }
 
+    public async Task<PlaylistOperationResult<PlaylistDetailDto>> UpdateVideoMetadataAsync(
+        Guid playlistId,
+        Guid itemId,
+        string? customCode,
+        string? customPlaceholder,
+        CancellationToken cancellationToken = default)
+    {
+        var errors = new Dictionary<string, string>();
+        var normalizedCode = PlaylistCodePolicy.NormalizeCustomCode(customCode);
+        if (PlaylistCodePolicy.ValidateCustomCode(normalizedCode) is { } codeError)
+        {
+            errors["CustomCode"] = codeError;
+        }
+
+        var normalizedPlaceholder = string.IsNullOrWhiteSpace(customPlaceholder) ? null : customPlaceholder.Trim();
+        if (normalizedPlaceholder is { Length: > 256 })
+        {
+            errors["CustomPlaceholder"] = "{custom} 占位符不能超过 256 个字符。";
+        }
+
+        if (errors.Count > 0)
+        {
+            return PlaylistOperationResult<PlaylistDetailDto>.ValidationFailure(errors);
+        }
+
+        var playlist = await _repository.GetByIdWithItemsAsync(playlistId, cancellationToken).ConfigureAwait(false);
+        var item = playlist?.Items.FirstOrDefault(candidate => candidate.Id == itemId);
+        if (playlist is null || item is null)
+        {
+            return PlaylistOperationResult<PlaylistDetailDto>.Failure("未找到要编辑的视频。");
+        }
+
+        if (normalizedCode is not null && playlist.Items.Any(candidate =>
+                candidate.Id != itemId &&
+                candidate.IsCodeCustom &&
+                string.Equals(candidate.Code, normalizedCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            errors["CustomCode"] = $"自定义代码“{normalizedCode}”已被其他视频使用。";
+            return PlaylistOperationResult<PlaylistDetailDto>.ValidationFailure(errors);
+        }
+
+        var updated = await _repository.UpdateItemMetadataAsync(
+            playlistId,
+            itemId,
+            normalizedCode,
+            normalizedPlaceholder,
+            _timeProvider.GetUtcNow(),
+            cancellationToken).ConfigureAwait(false);
+        if (!updated)
+        {
+            return PlaylistOperationResult<PlaylistDetailDto>.Failure("保存视频元数据失败：视频不存在或自定义代码重复。");
+        }
+
+        return await ReloadDetailAsync(playlistId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<PlaylistOperationResult<PlaylistDetailDto>> SetVideoStatusAsync(
+        Guid playlistId,
+        Guid itemId,
+        PlaylistItemStatus status,
+        CancellationToken cancellationToken = default)
+    {
+        if (status is not (PlaylistItemStatus.Completed or PlaylistItemStatus.NotDownloaded))
+        {
+            return PlaylistOperationResult<PlaylistDetailDto>.Failure("仅支持手动将状态设置为已完成或未下载。");
+        }
+
+        var updated = await _repository.UpdateItemStatusAsync(
+            playlistId,
+            itemId,
+            status,
+            _timeProvider.GetUtcNow(),
+            cancellationToken).ConfigureAwait(false);
+        if (!updated)
+        {
+            return PlaylistOperationResult<PlaylistDetailDto>.Failure("无法更改状态：视频不存在，或该视频有进行中的任务。");
+        }
+
+        return await ReloadDetailAsync(playlistId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<PlaylistOperationResult<PlaylistDetailDto>> RemoveVideoAsync(
+        Guid playlistId,
+        Guid itemId,
+        CancellationToken cancellationToken = default)
+    {
+        var removed = await _repository.RemoveItemAsync(
+            playlistId,
+            itemId,
+            _timeProvider.GetUtcNow(),
+            cancellationToken).ConfigureAwait(false);
+        if (!removed)
+        {
+            return PlaylistOperationResult<PlaylistDetailDto>.Failure("无法移除视频：视频不存在，或该视频有进行中的任务。");
+        }
+
+        return await ReloadDetailAsync(playlistId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PlaylistOperationResult<PlaylistDetailDto>> ReloadDetailAsync(
+        Guid playlistId,
+        CancellationToken cancellationToken)
+    {
+        var refreshed = await _repository.GetByIdWithItemsAsync(playlistId, cancellationToken).ConfigureAwait(false);
+        return refreshed is null
+            ? PlaylistOperationResult<PlaylistDetailDto>.Failure("播放列表已不存在。")
+            : PlaylistOperationResult<PlaylistDetailDto>.Success(MapToDetail(refreshed));
+    }
+
     private static Dictionary<string, string> ValidateInput(PlaylistInput input)
     {
         var errors = new Dictionary<string, string>();
@@ -169,8 +278,11 @@ public sealed class PlaylistService : IPlaylistService
                 i.Video?.Title ?? "(未知标题)",
                 i.Video?.Duration,
                 i.Status,
-                null,
-                i.Position))
+                i.EtaText,
+                i.Position,
+                i.IsCodeCustom,
+                i.CustomPlaceholder,
+                i.DownloadProgressPercent))
             .ToList();
 
         return new PlaylistDetailDto(

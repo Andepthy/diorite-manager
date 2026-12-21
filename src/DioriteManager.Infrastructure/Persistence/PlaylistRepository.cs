@@ -143,6 +143,7 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
         var existingItemCount = playlist.Items.Count;
         var nextPosition = playlist.Items.Count == 0 ? 1 : playlist.Items.Max(item => item.Position) + 1;
         var existingVideoIds = playlist.Items.Select(item => item.VideoId).ToHashSet();
+        var orderedItems = playlist.Items.OrderBy(item => item.Position).ToList();
 
         var externalIds = entries
             .Where(entry => !string.IsNullOrWhiteSpace(entry.ExternalId))
@@ -211,19 +212,23 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
                 continue;
             }
 
-            dbContext.PlaylistItems.Add(new PlaylistItem
+            var newItem = new PlaylistItem
             {
                 Id = Guid.NewGuid(),
                 PlaylistId = playlistId,
                 VideoId = video.Id,
-                Code = nextPosition.ToString("D2"),
+                Code = string.Empty,
                 Position = nextPosition,
                 Status = PlaylistItemStatus.NotDownloaded,
                 AddedAtUtc = syncedAtUtc
-            });
+            };
+            dbContext.PlaylistItems.Add(newItem);
+            orderedItems.Add(newItem);
             nextPosition++;
             addedCount++;
         }
+
+        PlaylistCodePolicy.ReassignAutoCodes(orderedItems);
 
         if (!string.IsNullOrWhiteSpace(thumbnailPath))
         {
@@ -237,5 +242,127 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return new PlaylistSyncStoreResult(true, addedCount, existingItemCount + addedCount);
+    }
+
+    public async Task<bool> UpdateItemMetadataAsync(
+        Guid playlistId,
+        Guid itemId,
+        string? customCode,
+        string? customPlaceholder,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var playlist = await dbContext.Playlists
+            .Include(candidate => candidate.Items)
+            .FirstOrDefaultAsync(candidate => candidate.Id == playlistId, cancellationToken)
+            .ConfigureAwait(false);
+        var item = playlist?.Items.FirstOrDefault(candidate => candidate.Id == itemId);
+        if (playlist is null || item is null)
+        {
+            return false;
+        }
+
+        var normalizedCode = PlaylistCodePolicy.NormalizeCustomCode(customCode);
+        if (normalizedCode is not null)
+        {
+            var duplicate = playlist.Items.Any(candidate =>
+                candidate.Id != item.Id &&
+                candidate.IsCodeCustom &&
+                string.Equals(candidate.Code, normalizedCode, StringComparison.OrdinalIgnoreCase));
+            if (duplicate)
+            {
+                return false;
+            }
+        }
+
+        item.IsCodeCustom = normalizedCode is not null;
+        item.Code = normalizedCode ?? string.Empty;
+        item.CustomPlaceholder = string.IsNullOrWhiteSpace(customPlaceholder) ? null : customPlaceholder.Trim();
+        PlaylistCodePolicy.ReassignAutoCodes(playlist.Items.OrderBy(candidate => candidate.Position).ToList());
+        playlist.UpdatedAtUtc = updatedAtUtc;
+
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> UpdateItemStatusAsync(
+        Guid playlistId,
+        Guid itemId,
+        PlaylistItemStatus status,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var playlist = await dbContext.Playlists
+            .FirstOrDefaultAsync(candidate => candidate.Id == playlistId, cancellationToken)
+            .ConfigureAwait(false);
+        var item = await dbContext.PlaylistItems
+            .FirstOrDefaultAsync(
+                candidate => candidate.Id == itemId && candidate.PlaylistId == playlistId,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (playlist is null || item is null)
+        {
+            return false;
+        }
+
+        var hasActiveJob = await dbContext.DownloadJobs.AnyAsync(
+            job => job.PlaylistItemId == itemId &&
+                   (job.Status == Core.Jobs.DownloadJobStatus.Pending ||
+                    job.Status == Core.Jobs.DownloadJobStatus.Queued ||
+                    job.Status == Core.Jobs.DownloadJobStatus.Running ||
+                    job.Status == Core.Jobs.DownloadJobStatus.CancelRequested),
+            cancellationToken).ConfigureAwait(false);
+        if (hasActiveJob)
+        {
+            return false;
+        }
+
+        item.Status = status;
+        item.DownloadProgressPercent = null;
+        item.EtaText = null;
+        playlist.UpdatedAtUtc = updatedAtUtc;
+
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> RemoveItemAsync(
+        Guid playlistId,
+        Guid itemId,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var playlist = await dbContext.Playlists
+            .Include(candidate => candidate.Items)
+            .FirstOrDefaultAsync(candidate => candidate.Id == playlistId, cancellationToken)
+            .ConfigureAwait(false);
+        var item = playlist?.Items.FirstOrDefault(candidate => candidate.Id == itemId);
+        if (playlist is null || item is null)
+        {
+            return false;
+        }
+
+        var hasActiveJob = await dbContext.DownloadJobs.AnyAsync(
+            job => job.PlaylistItemId == itemId &&
+                   (job.Status == Core.Jobs.DownloadJobStatus.Pending ||
+                    job.Status == Core.Jobs.DownloadJobStatus.Queued ||
+                    job.Status == Core.Jobs.DownloadJobStatus.Running ||
+                    job.Status == Core.Jobs.DownloadJobStatus.CancelRequested),
+            cancellationToken).ConfigureAwait(false);
+        if (hasActiveJob)
+        {
+            return false;
+        }
+
+        playlist.Items.Remove(item);
+        dbContext.PlaylistItems.Remove(item);
+        PlaylistCodePolicy.ReassignAutoCodes(playlist.Items.OrderBy(candidate => candidate.Position).ToList());
+        playlist.UpdatedAtUtc = updatedAtUtc;
+
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
     }
 }

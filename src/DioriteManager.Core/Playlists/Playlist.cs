@@ -45,9 +45,19 @@ public sealed class PlaylistItem
 
     public string Code { get; set; } = string.Empty;
 
+    /// <summary>True when <see cref="Code"/> was entered by the user and must not be renumbered.</summary>
+    public bool IsCodeCustom { get; set; }
+
+    /// <summary>Optional value substituted for the {custom} placeholder in description templates.</summary>
+    public string? CustomPlaceholder { get; set; }
+
     public int Position { get; set; }
 
     public PlaylistItemStatus Status { get; set; } = PlaylistItemStatus.NotDownloaded;
+
+    public double? DownloadProgressPercent { get; set; }
+
+    public string? EtaText { get; set; }
 
     public DateTimeOffset AddedAtUtc { get; set; }
 

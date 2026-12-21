@@ -101,15 +101,22 @@
       </StackPanel>
 
       <!-- Optional Description Template -->
-      <TextBox
-        Header="视频简介模板（可选）"
-        PlaceholderText="可保存该系列常用的简介文本模板"
-        AcceptsReturn="True"
-        TextWrapping="Wrap"
-        MinHeight="84"
-        MaxHeight="160"
-        Text="{x:Bind ViewModel.DescriptionTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-        AutomationProperties.Name="视频简介模板" />
+      <StackPanel Spacing="4">
+        <TextBox
+          Header="视频简介模板（可选）"
+          PlaceholderText="可保存该系列常用的简介文本模板"
+          AcceptsReturn="True"
+          TextWrapping="Wrap"
+          MinHeight="84"
+          MaxHeight="160"
+          Text="{x:Bind ViewModel.DescriptionTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+          AutomationProperties.Name="视频简介模板" />
+        <TextBlock
+          Text="预设占位符：{title} 视频标题；{url} 视频 URL；{date} 视频发布日期；{custom} 用户手动指定字段。"
+          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+          Style="{StaticResource CaptionTextBlockStyle}"
+          TextWrapping="Wrap" />
+      </StackPanel>
 
       <!-- Optional LLM Translation Prompt -->
       <TextBox

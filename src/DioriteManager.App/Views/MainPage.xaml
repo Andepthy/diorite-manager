@@ -524,17 +524,6 @@
                   Height="36"
                   Padding="0"
                   CornerRadius="18"
-                  IsEnabled="False"
-                  ToolTipService.ToolTip="添加视频（将在下一阶段接入）"
-                  AutomationProperties.Name="添加视频">
-                  <FontIcon Glyph="&#xE710;" FontSize="14" />
-                </Button>
-
-                <Button
-                  Width="36"
-                  Height="36"
-                  Padding="0"
-                  CornerRadius="18"
                   Click="OnEditCurrentPlaylistClick"
                   ToolTipService.ToolTip="编辑播放列表"
                   AutomationProperties.Name="编辑播放列表">
@@ -546,28 +535,10 @@
                   Height="36"
                   Padding="0"
                   CornerRadius="18"
-                  ToolTipService.ToolTip="更多操作"
-                  AutomationProperties.Name="更多播放列表操作">
-                  <FontIcon Glyph="&#xE712;" FontSize="14" />
-                  <Button.Flyout>
-                    <MenuFlyout>
-                      <MenuFlyoutItem
-                        Text="编辑播放列表"
-                        Click="OnEditCurrentPlaylistClick">
-                        <MenuFlyoutItem.Icon>
-                          <FontIcon Glyph="&#xE70F;" />
-                        </MenuFlyoutItem.Icon>
-                      </MenuFlyoutItem>
-                      <MenuFlyoutSeparator />
-                      <MenuFlyoutItem
-                        Text="删除播放列表"
-                        Click="OnDeleteCurrentPlaylistClick">
-                        <MenuFlyoutItem.Icon>
-                          <FontIcon Glyph="&#xE74D;" />
-                        </MenuFlyoutItem.Icon>
-                      </MenuFlyoutItem>
-                    </MenuFlyout>
-                  </Button.Flyout>
+                  Click="OnDeleteCurrentPlaylistClick"
+                  ToolTipService.ToolTip="删除播放列表"
+                  AutomationProperties.Name="删除播放列表">
+                  <FontIcon Glyph="&#xE74D;" FontSize="14" />
                 </Button>
               </StackPanel>
             </Grid>
@@ -685,9 +656,58 @@
                       Grid.Column="5"
                       Style="{StaticResource SubtleButtonStyle}"
                       Padding="6"
-                      IsEnabled="False"
                       AutomationProperties.Name="视频更多操作">
                       <FontIcon Glyph="&#xE712;" FontSize="14" />
+                      <Button.Flyout>
+                        <MenuFlyout>
+                          <MenuFlyoutItem
+                            Text="创建任务"
+                            Tag="{x:Bind}"
+                            Click="OnCreateDownloadTaskMenuClick">
+                            <MenuFlyoutItem.Icon>
+                              <FontIcon Glyph="&#xE710;" />
+                            </MenuFlyoutItem.Icon>
+                          </MenuFlyoutItem>
+                          <MenuFlyoutItem
+                            Text="编辑元数据"
+                            Tag="{x:Bind}"
+                            Click="OnEditVideoMetadataMenuClick">
+                            <MenuFlyoutItem.Icon>
+                              <FontIcon Glyph="&#xE70F;" />
+                            </MenuFlyoutItem.Icon>
+                          </MenuFlyoutItem>
+                          <MenuFlyoutSubItem Text="更改状态为...">
+                            <MenuFlyoutSubItem.Icon>
+                              <FontIcon Glyph="&#xE8AB;" />
+                            </MenuFlyoutSubItem.Icon>
+                            <MenuFlyoutItem
+                              Text="已完成"
+                              Tag="{x:Bind}"
+                              Click="OnMarkVideoCompletedMenuClick">
+                              <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE73E;" />
+                              </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                              Text="未下载"
+                              Tag="{x:Bind}"
+                              Click="OnMarkVideoNotDownloadedMenuClick">
+                              <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE769;" />
+                              </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                          </MenuFlyoutSubItem>
+                          <MenuFlyoutSeparator />
+                          <MenuFlyoutItem
+                            Text="移除"
+                            Tag="{x:Bind}"
+                            Click="OnRemoveVideoMenuClick">
+                            <MenuFlyoutItem.Icon>
+                              <FontIcon Glyph="&#xE74D;" />
+                            </MenuFlyoutItem.Icon>
+                          </MenuFlyoutItem>
+                        </MenuFlyout>
+                      </Button.Flyout>
                     </Button>
                   </Grid>
                 </DataTemplate>
@@ -735,9 +755,9 @@
           CornerRadius="8"
           Padding="20">
           <StackPanel Spacing="6">
-            <TextBlock Text="任务与应用日志尚未接入" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            <TextBlock Text="任务日志浏览器尚未接入" Style="{StaticResource BodyStrongTextBlockStyle}" />
             <TextBlock
-              Text="任务队列与持久化日志仍待接入；后续每个任务的独立日志、退出代码和错误摘要将在此处展示。"
+              Text="下载任务现在会在后台执行，每个任务的完整日志保存在应用数据目录的 logs\jobs 下；后续将在此处展示任务历史、日志、退出代码和错误摘要。"
               TextWrapping="Wrap"
               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
               Style="{StaticResource BodyTextBlockStyle}" />

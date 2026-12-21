@@ -43,6 +43,52 @@ if (args.Contains("--dump-single-json", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Contains("--progress", StringComparer.Ordinal))
+{
+    var downloadUrl = args[^1];
+    var videoId = "fake-video";
+    if (Uri.TryCreate(downloadUrl, UriKind.Absolute, out var downloadUri))
+    {
+        foreach (var pair in downloadUri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (pair.StartsWith("v=", StringComparison.Ordinal))
+            {
+                videoId = Uri.UnescapeDataString(pair[2..]);
+            }
+        }
+    }
+
+    Console.Error.WriteLine("[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:30");
+    Console.Error.Flush();
+    await Task.Delay(900);
+    Console.Error.WriteLine("[download] 100% of 1.00MiB in 00:01");
+    Console.Error.Flush();
+
+    var outputDirectory = Environment.CurrentDirectory;
+    if (!args.Contains("--skip-download", StringComparer.Ordinal))
+    {
+        await File.WriteAllTextAsync(
+            Path.Combine(outputDirectory, $"Fixture [{videoId}].mp4"),
+            "simulated video output");
+    }
+
+    if (args.Contains("--write-thumbnail", StringComparer.Ordinal))
+    {
+        await File.WriteAllTextAsync(
+            Path.Combine(outputDirectory, $"Fixture [{videoId}].png"),
+            "simulated thumbnail output");
+    }
+
+    if (args.Contains("--write-description", StringComparer.Ordinal))
+    {
+        await File.WriteAllTextAsync(
+            Path.Combine(outputDirectory, $"Fixture [{videoId}].description"),
+            "simulated original description");
+    }
+
+    return 0;
+}
+
 if (args.Length == 0)
 {
     Console.Error.WriteLine("A fake-process mode is required.");

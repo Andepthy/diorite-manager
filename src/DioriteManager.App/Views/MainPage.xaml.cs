@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using DioriteManager.App.ViewModels;
+using DioriteManager.Core.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -129,6 +130,92 @@ public sealed partial class MainPage : Page
         if (sender is MenuFlyoutItem { Tag: PlaylistListItemViewModel item })
         {
             await ConfirmAndDeleteAsync(item.Id, item.Name);
+        }
+    }
+
+    private async void OnCreateDownloadTaskMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        var editor = ViewModel.CreateDownloadJobEditor(item);
+        var dialog = new CreateDownloadJobDialog(editor)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary && editor.CreatedJobId.HasValue)
+        {
+            await ViewModel.RefreshCurrentPlaylistAsync();
+            ViewModel.ShowInfo($"已创建下载任务（{item.Title}）。");
+        }
+    }
+
+    private async void OnEditVideoMetadataMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        var editor = ViewModel.CreateVideoMetadataEditor(item);
+        var dialog = new EditVideoMetadataDialog(editor)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary && editor.SavedDetail is { } updated)
+        {
+            ViewModel.ApplyPlaylistDetail(updated);
+            ViewModel.ShowInfo("已保存视频元数据。");
+        }
+    }
+
+    private async void OnMarkVideoCompletedMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            await ViewModel.SetVideoStatusAsync(item, PlaylistItemStatus.Completed);
+        }
+    }
+
+    private async void OnMarkVideoNotDownloadedMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            await ViewModel.SetVideoStatusAsync(item, PlaylistItemStatus.NotDownloaded);
+        }
+    }
+
+    private async void OnRemoveVideoMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = "移除视频",
+            Content = $"确定从播放列表中移除“{item.Title}”吗？\n只会移除播放列表条目，不会删除磁盘上的视频或字幕文件。",
+            PrimaryButtonText = "移除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+            CornerRadius = new CornerRadius(10)
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary)
+        {
+            await ViewModel.RemoveVideoAsync(item);
         }
     }
 

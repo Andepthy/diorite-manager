@@ -6,6 +6,14 @@ public enum ProcessRunStatus
     TimedOut = 1
 }
 
+public enum ProcessOutputChannel
+{
+    StandardOutput = 0,
+    StandardError = 1
+}
+
+public sealed record ProcessOutputLine(ProcessOutputChannel Channel, string Text);
+
 public sealed record ProcessRunRequest(
     string FileName,
     IReadOnlyList<string> Arguments,
@@ -31,4 +39,14 @@ public interface IProcessRunner
     /// throws <see cref="OperationCanceledException"/>.
     /// </summary>
     Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Same as <see cref="RunAsync(ProcessRunRequest, CancellationToken)"/> while also
+    /// reporting lines from both streams as they arrive. Callbacks from stdout and stderr
+    /// can run concurrently and must be thread-safe.
+    /// </summary>
+    Task<ProcessRunResult> RunAsync(
+        ProcessRunRequest request,
+        Action<ProcessOutputLine>? onOutputLine,
+        CancellationToken cancellationToken = default);
 }

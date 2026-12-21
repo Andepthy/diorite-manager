@@ -154,5 +154,14 @@ public sealed class YtDlpAdapterTests : IDisposable
             LastRequest = request;
             return Task.FromResult(result);
         }
+
+        public Task<ProcessRunResult> RunAsync(
+            ProcessRunRequest request,
+            Action<ProcessOutputLine>? onOutputLine,
+            CancellationToken cancellationToken = default)
+        {
+            LastRequest = request;
+            return Task.FromResult(result);
+        }
     }
 }

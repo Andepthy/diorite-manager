@@ -11,8 +11,18 @@ namespace DioriteManager.Infrastructure.Processes;
 /// </summary>
 public sealed class ProcessRunner : IProcessRunner
 {
+    private const int MaxReportedLineLength = 8192;
+
     public async Task<ProcessRunResult> RunAsync(
         ProcessRunRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await RunAsync(request, onOutputLine: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ProcessRunResult> RunAsync(
+        ProcessRunRequest request,
+        Action<ProcessOutputLine>? onOutputLine,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -85,8 +95,18 @@ public sealed class ProcessRunner : IProcessRunner
                 exception);
         }
 
-        var outputTask = ReadLimitedAsync(process.StandardOutput, request.MaxOutputCharacters);
-        var errorTask = ReadLimitedAsync(process.StandardError, request.MaxErrorCharacters);
+        var outputTask = ReadLimitedAsync(
+            process.StandardOutput,
+            request.MaxOutputCharacters,
+            onOutputLine is null
+                ? null
+                : line => onOutputLine(new ProcessOutputLine(ProcessOutputChannel.StandardOutput, line)));
+        var errorTask = ReadLimitedAsync(
+            process.StandardError,
+            request.MaxErrorCharacters,
+            onOutputLine is null
+                ? null
+                : line => onOutputLine(new ProcessOutputLine(ProcessOutputChannel.StandardError, line)));
         using var timeoutSource = request.Timeout is null ? null : new CancellationTokenSource();
         if (timeoutSource is not null)
         {
@@ -138,11 +158,16 @@ public sealed class ProcessRunner : IProcessRunner
             error.Truncated);
     }
 
-    private static async Task<StreamReadResult> ReadLimitedAsync(StreamReader reader, int limit)
+    private static async Task<StreamReadResult> ReadLimitedAsync(
+        StreamReader reader,
+        int limit,
+        Action<string>? onLine = null)
     {
         var builder = new StringBuilder(Math.Min(limit, 4096));
         var buffer = new char[4096];
         var truncated = false;
+        var lineBuilder = new StringBuilder();
+        var lineTruncated = false;
 
         while (true)
         {
@@ -166,6 +191,41 @@ public sealed class ProcessRunner : IProcessRunner
             {
                 truncated = true;
             }
+
+            if (onLine is null)
+            {
+                continue;
+            }
+
+            for (var index = 0; index < read; index++)
+            {
+                var character = buffer[index];
+                if (character is '\r' or '\n')
+                {
+                    if (lineBuilder.Length > 0 || lineTruncated)
+                    {
+                        onLine(lineBuilder.ToString());
+                        lineBuilder.Clear();
+                        lineTruncated = false;
+                    }
+
+                    continue;
+                }
+
+                if (lineBuilder.Length < MaxReportedLineLength)
+                {
+                    lineBuilder.Append(character);
+                }
+                else
+                {
+                    lineTruncated = true;
+                }
+            }
+        }
+
+        if (onLine is not null && (lineBuilder.Length > 0 || lineTruncated))
+        {
+            onLine(lineBuilder.ToString());
         }
 
         return new StreamReadResult(builder.ToString(), truncated);

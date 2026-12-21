@@ -18,7 +18,10 @@ public sealed record PlaylistVideoItemDto(
     TimeSpan? Duration,
     PlaylistItemStatus Status,
     string? EtaText,
-    int Position);
+    int Position,
+    bool IsCodeCustom = false,
+    string? CustomPlaceholder = null,
+    double? DownloadProgressPercent = null);
 
 public sealed record PlaylistDetailDto(
     Guid Id,

@@ -1,0 +1,134 @@
+using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Videos;
+
+namespace DioriteManager.Core.Jobs;
+
+public enum DownloadJobStatus
+{
+    Pending = 0,
+    Queued = 1,
+    Running = 2,
+    CancelRequested = 3,
+    Completed = 4,
+    Failed = 5,
+    Cancelled = 6,
+    Interrupted = 7
+}
+
+public enum DownloadVideoCodec
+{
+    Av01 = 0,
+    Vp9 = 1,
+    Avc1 = 2
+}
+
+public enum DownloadVideoQuality
+{
+    FullHd1080p60 = 0,
+    QuadHd1440p60 = 1,
+    UltraHd2160p60 = 2
+}
+
+public enum DownloadAudioCodec
+{
+    Opus = 0,
+    Mp4a = 1
+}
+
+public enum DownloadAudioQuality
+{
+    Medium = 0,
+    Low = 1
+}
+
+/// <summary>
+/// Persisted options for one download task, matching the "创建任务" dialog.
+/// </summary>
+public sealed class DownloadJobOptions
+{
+    public bool DownloadVideo { get; set; } = true;
+
+    public bool DownloadThumbnail { get; set; } = true;
+
+    public bool DownloadDescription { get; set; } = true;
+
+    public bool IncludeVideoStream { get; set; } = true;
+
+    public DownloadVideoCodec VideoCodec { get; set; } = DownloadVideoCodec.Av01;
+
+    public DownloadVideoQuality VideoQuality { get; set; } = DownloadVideoQuality.FullHd1080p60;
+
+    public bool IncludeAudioStream { get; set; } = true;
+
+    public DownloadAudioCodec AudioCodec { get; set; } = DownloadAudioCodec.Opus;
+
+    public DownloadAudioQuality AudioQuality { get; set; } = DownloadAudioQuality.Medium;
+}
+
+public static class DownloadJobValidation
+{
+    public static string? Validate(DownloadJobOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!options.DownloadVideo && !options.DownloadThumbnail && !options.DownloadDescription)
+        {
+            return "至少选择一项要下载的内容。";
+        }
+
+        if (options.DownloadVideo && !options.IncludeVideoStream && !options.IncludeAudioStream)
+        {
+            return "下载视频时至少需要选择视频流或音频流。";
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
+/// One persisted user-requested download task. Steps such as transcription can be
+/// added later without changing the task identity or status history.
+/// </summary>
+public sealed class DownloadJob
+{
+    public Guid Id { get; set; }
+
+    public Guid PlaylistId { get; set; }
+
+    public Guid PlaylistItemId { get; set; }
+
+    public Guid VideoId { get; set; }
+
+    public DownloadJobStatus Status { get; set; } = DownloadJobStatus.Queued;
+
+    public DownloadJobOptions Options { get; set; } = new();
+
+    public double? ProgressPercent { get; set; }
+
+    public string? EtaText { get; set; }
+
+    public string? ErrorSummary { get; set; }
+
+    public string? LogPath { get; set; }
+
+    public int AttemptNumber { get; set; } = 1;
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public DateTimeOffset? StartedAtUtc { get; set; }
+
+    public DateTimeOffset? FinishedAtUtc { get; set; }
+}
+
+public sealed record DownloadJobContext(
+    DownloadJob Job,
+    Playlist Playlist,
+    PlaylistItem Item,
+    Video Video);
+
+public sealed record DownloadJobCreateResult(bool IsSuccess, Guid JobId, string? ErrorMessage)
+{
+    public static DownloadJobCreateResult Success(Guid jobId) => new(true, jobId, null);
+
+    public static DownloadJobCreateResult Failure(string errorMessage) => new(false, Guid.Empty, errorMessage);
+}

@@ -77,6 +77,27 @@ public class PlaylistServiceTests
         {
             throw new NotSupportedException();
         }
+
+        public Task<bool> UpdateItemMetadataAsync(
+            Guid playlistId,
+            Guid itemId,
+            string? customCode,
+            string? customPlaceholder,
+            DateTimeOffset updatedAtUtc,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<bool> UpdateItemStatusAsync(
+            Guid playlistId,
+            Guid itemId,
+            PlaylistItemStatus status,
+            DateTimeOffset updatedAtUtc,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<bool> RemoveItemAsync(
+            Guid playlistId,
+            Guid itemId,
+            DateTimeOffset updatedAtUtc,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     [Fact]

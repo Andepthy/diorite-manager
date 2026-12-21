@@ -37,4 +37,25 @@ public interface IPlaylistRepository
         string? thumbnailPath,
         DateTimeOffset syncedAtUtc,
         CancellationToken cancellationToken = default);
+
+    Task<bool> UpdateItemMetadataAsync(
+        Guid playlistId,
+        Guid itemId,
+        string? customCode,
+        string? customPlaceholder,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> UpdateItemStatusAsync(
+        Guid playlistId,
+        Guid itemId,
+        PlaylistItemStatus status,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> RemoveItemAsync(
+        Guid playlistId,
+        Guid itemId,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default);
 }

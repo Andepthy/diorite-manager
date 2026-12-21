@@ -2,9 +2,12 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Abstractions;
+using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Application.Synchronization;
+using DioriteManager.Core.Playlists;
 using DioriteManager.Infrastructure.Persistence;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 
@@ -26,7 +29,9 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IFolderPickerService _folderPickerService;
     private readonly IFolderLauncher _folderLauncher;
     private readonly IPlaylistSyncService _playlistSyncService;
+    private readonly IDownloadJobService _downloadJobService;
     private readonly DatabaseInitializer _databaseInitializer;
+    private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
     private bool _isInitialized;
     private CancellationTokenSource? _syncCancellation;
@@ -170,6 +175,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     public MainPageViewModel(
         IPlaylistService playlistService,
         IPlaylistSyncService playlistSyncService,
+        IDownloadJobService downloadJobService,
         IFolderPickerService folderPickerService,
         IFolderLauncher folderLauncher,
         DatabaseInitializer databaseInitializer,
@@ -177,10 +183,12 @@ public sealed partial class MainPageViewModel : ObservableObject
     {
         _playlistService = playlistService;
         _playlistSyncService = playlistSyncService;
+        _downloadJobService = downloadJobService;
         _folderPickerService = folderPickerService;
         _folderLauncher = folderLauncher;
         _databaseInitializer = databaseInitializer;
         Settings = settings;
+        _downloadJobService.PlaylistChanged += OnDownloadJobsPlaylistChanged;
     }
 
     partial void OnActiveSectionChanged(AppSection value)
@@ -254,12 +262,14 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
 
         IsLoading = true;
+        var databaseInitialized = false;
         try
         {
             await _databaseInitializer.InitializeAsync(cancellationToken);
             await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
             await Settings.LoadAsync(cancellationToken);
             _isInitialized = true;
+            databaseInitialized = true;
         }
         catch (Exception ex)
         {
@@ -269,11 +279,119 @@ public sealed partial class MainPageViewModel : ObservableObject
         {
             IsLoading = false;
         }
+
+        if (!databaseInitialized)
+        {
+            return;
+        }
+
+        try
+        {
+            await _downloadJobService.InitializeAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            ShowError($"初始化下载任务失败：{ex.Message}");
+        }
     }
 
     public PlaylistEditorViewModel CreateEditorViewModel(PlaylistDetailDto? existing = null)
     {
         return new PlaylistEditorViewModel(_playlistService, _folderPickerService, existing);
+    }
+
+    public DownloadJobEditorViewModel CreateDownloadJobEditor(PlaylistVideoRowViewModel item)
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            throw new InvalidOperationException("没有选中的播放列表。");
+        }
+
+        return new DownloadJobEditorViewModel(_downloadJobService, playlist.Id, item.ItemId, item.Title);
+    }
+
+    public EditVideoMetadataViewModel CreateVideoMetadataEditor(PlaylistVideoRowViewModel item)
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            throw new InvalidOperationException("没有选中的播放列表。");
+        }
+
+        return new EditVideoMetadataViewModel(
+            _playlistService,
+            playlist.Id,
+            item.ItemId,
+            item.Title,
+            item.CustomCode,
+            item.CustomPlaceholder);
+    }
+
+    public async Task RefreshCurrentPlaylistAsync()
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadPlaylistDetailAsync(playlist.Id);
+        }
+        catch (Exception ex)
+        {
+            ShowError($"刷新播放列表失败：{ex.Message}");
+        }
+    }
+
+    public async Task SetVideoStatusAsync(PlaylistVideoRowViewModel item, PlaylistItemStatus status)
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await _playlistService.SetVideoStatusAsync(playlist.Id, item.ItemId, status);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                ShowError(result.ErrorMessage ?? "更改视频状态失败。");
+                return;
+            }
+
+            ApplyPlaylistDetail(result.Value);
+            ShowInfo($"已将“{item.Title}”的状态更改为{(status == PlaylistItemStatus.Completed ? "已完成" : "未下载")}。");
+        }
+        catch (Exception ex)
+        {
+            ShowError($"更改视频状态失败：{ex.Message}");
+        }
+    }
+
+    public async Task RemoveVideoAsync(PlaylistVideoRowViewModel item)
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await _playlistService.RemoveVideoAsync(playlist.Id, item.ItemId);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                ShowError(result.ErrorMessage ?? "移除视频失败。");
+                return;
+            }
+
+            ApplyPlaylistDetail(result.Value);
+            await RefreshPlaylistsAsync(playlist.Id);
+            ShowInfo($"已从播放列表移除“{item.Title}”（未删除磁盘文件）。");
+        }
+        catch (Exception ex)
+        {
+            ShowError($"移除视频失败：{ex.Message}");
+        }
     }
 
     public async Task RefreshPlaylistsAsync(Guid? selectedId, CancellationToken cancellationToken = default)
@@ -499,6 +617,11 @@ public sealed partial class MainPageViewModel : ObservableObject
     private async Task LoadPlaylistDetailAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var detail = await _playlistService.GetPlaylistDetailAsync(id, cancellationToken);
+        ApplyPlaylistDetail(detail);
+    }
+
+    public void ApplyPlaylistDetail(PlaylistDetailDto? detail)
+    {
         CurrentPlaylist = detail;
         CurrentVideos.Clear();
 
@@ -511,6 +634,35 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(ShowNoVideosState));
+    }
+
+    private void OnDownloadJobsPlaylistChanged(Guid playlistId)
+    {
+        var dispatcher = _dispatcherQueue;
+        if (dispatcher is null)
+        {
+            return;
+        }
+
+        if (!dispatcher.TryEnqueue(async () =>
+            {
+                if (CurrentPlaylist?.Id != playlistId)
+                {
+                    return;
+                }
+
+                try
+                {
+                    await LoadPlaylistDetailAsync(playlistId);
+                }
+                catch (Exception ex)
+                {
+                    ShowError($"刷新下载任务状态失败：{ex.Message}");
+                }
+            }))
+        {
+            System.Diagnostics.Debug.WriteLine($"Unable to enqueue task refresh for playlist {playlistId}.");
+        }
     }
 
     private static string FormatRelativeSyncTime(DateTimeOffset timestampUtc)

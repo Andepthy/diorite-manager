@@ -96,6 +96,23 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_ReportsOutputLinesFromBothStreamsToCallback()
+    {
+        var lines = new System.Collections.Concurrent.ConcurrentBag<ProcessOutputLine>();
+        var result = await _runner.RunAsync(
+            new ProcessRunRequest(
+                FakeProcessLocator.ExecutablePath,
+                ["streams", "40"],
+                Timeout: TimeSpan.FromSeconds(20)),
+            line => lines.Add(line));
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(40, lines.Count(line => line.Channel == ProcessOutputChannel.StandardOutput));
+        Assert.Equal(40, lines.Count(line => line.Channel == ProcessOutputChannel.StandardError));
+        Assert.Contains(lines, line => line.Channel == ProcessOutputChannel.StandardError && line.Text.Contains("ERR 00000"));
+    }
+
+    [Fact]
     public async Task RunAsync_TruncatesOversizeOutputButStillDrainsProcess()
     {
         var result = await _runner.RunAsync(new ProcessRunRequest(

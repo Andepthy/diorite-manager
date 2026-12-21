@@ -1,0 +1,232 @@
+using DioriteManager.Core.Abstractions;
+using DioriteManager.Core.Jobs;
+using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Videos;
+using DioriteManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DioriteManager.Infrastructure.Tests;
+
+public sealed class JobRepositoryTests : IDisposable
+{
+    private readonly string _tempDirectory =
+        Path.Combine(Path.GetTempPath(), $"diorite-job-tests-{Guid.NewGuid():N}");
+
+    private readonly string _databasePath;
+    private readonly ServiceProvider _provider;
+
+    public JobRepositoryTests()
+    {
+        _databasePath = Path.Combine(_tempDirectory, "database", "diorite-manager.db");
+        var services = new ServiceCollection();
+        services.AddDioriteInfrastructure(options => options.DatabasePath = _databasePath);
+        _provider = services.BuildServiceProvider();
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_tempDirectory))
+        {
+            Directory.Delete(_tempDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task JobRepository_PersistsQueueProgressAndCompletionAndMirrorsToItem()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 1);
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            CreatedAtUtc = now
+        };
+        Assert.True(await repository.AddAsync(job));
+        Assert.Equal(seeded.VideoIds[0], job.VideoId);
+        Assert.True(await repository.HasActiveJobAsync(seeded.ItemIds[0]));
+        Assert.Single(await repository.GetQueuedAsync());
+        Assert.Equal(PlaylistItemStatus.Queued, (await GetItemAsync(seeded.ItemIds[0])).Status);
+
+        var context = await repository.GetContextAsync(job.Id);
+        Assert.NotNull(context);
+        Assert.Equal("video-0", context!.Video.ExternalId);
+
+        job.Status = DownloadJobStatus.Running;
+        job.StartedAtUtc = now.AddSeconds(1);
+        job.ProgressPercent = 0;
+        Assert.True(await repository.UpdateAsync(job));
+        Assert.Equal(PlaylistItemStatus.Downloading, (await GetItemAsync(seeded.ItemIds[0])).Status);
+
+        Assert.True(await repository.UpdateProgressAsync(job.Id, 45.5, "8:30", now.AddSeconds(2)));
+        var progressedItem = await GetItemAsync(seeded.ItemIds[0]);
+        Assert.Equal(45.5, progressedItem.DownloadProgressPercent);
+        Assert.Equal("8:30", progressedItem.EtaText);
+        var progressedJob = await repository.GetAsync(job.Id);
+        Assert.Equal(45.5, progressedJob!.ProgressPercent);
+
+        job.Status = DownloadJobStatus.Completed;
+        job.ProgressPercent = 100;
+        job.FinishedAtUtc = now.AddMinutes(1);
+        Assert.True(await repository.UpdateAsync(job));
+        var completedItem = await GetItemAsync(seeded.ItemIds[0]);
+        Assert.Equal(PlaylistItemStatus.Completed, completedItem.Status);
+        Assert.Null(completedItem.DownloadProgressPercent);
+        Assert.Null(completedItem.EtaText);
+        Assert.False(await repository.HasActiveJobAsync(seeded.ItemIds[0]));
+        Assert.Empty(await repository.GetQueuedAsync());
+    }
+
+    [Fact]
+    public async Task JobRepository_PreventsDuplicateActiveJobsAndRecoversOnlyInterruptedStates()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 2);
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+
+        var running = new DownloadJob { Id = Guid.NewGuid(), PlaylistId = seeded.PlaylistId, PlaylistItemId = seeded.ItemIds[0], CreatedAtUtc = now };
+        Assert.True(await repository.AddAsync(running));
+        running.Status = DownloadJobStatus.Running;
+        running.StartedAtUtc = now;
+        await repository.UpdateAsync(running);
+
+        Assert.False(await repository.AddAsync(new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            CreatedAtUtc = now
+        }));
+
+        var queued = new DownloadJob { Id = Guid.NewGuid(), PlaylistId = seeded.PlaylistId, PlaylistItemId = seeded.ItemIds[1], CreatedAtUtc = now.AddSeconds(1) };
+        Assert.True(await repository.AddAsync(queued));
+
+        Assert.Equal(1, await repository.MarkInterruptedAsync(now.AddMinutes(1)));
+
+        var recovered = await repository.GetAsync(running.Id);
+        Assert.Equal(DownloadJobStatus.Interrupted, recovered!.Status);
+        Assert.NotNull(recovered.ErrorSummary);
+        Assert.Equal(PlaylistItemStatus.Interrupted, (await GetItemAsync(seeded.ItemIds[0])).Status);
+        Assert.Equal(DownloadJobStatus.Queued, (await repository.GetAsync(queued.Id))!.Status);
+        Assert.Equal(PlaylistItemStatus.Queued, (await GetItemAsync(seeded.ItemIds[1])).Status);
+        Assert.Single(await repository.GetQueuedAsync());
+    }
+
+    [Fact]
+    public async Task PlaylistRepository_ReassignsCodesAndPersistsCustomPlaceholder()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var seeded = await SeedAsync(itemCount: 4);
+        var playlistRepository = _provider.GetRequiredService<IPlaylistRepository>();
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.True(await playlistRepository.UpdateItemMetadataAsync(
+            seeded.PlaylistId, seeded.ItemIds[1], "05", "2026-12-07", now));
+        var loaded = await playlistRepository.GetByIdWithItemsAsync(seeded.PlaylistId);
+        Assert.Equal(["01", "05", "06", "07"], loaded!.Items.OrderBy(item => item.Position).Select(item => item.Code).ToArray());
+        var edited = loaded.Items.Single(item => item.Id == seeded.ItemIds[1]);
+        Assert.True(edited.IsCodeCustom);
+        Assert.Equal("2026-12-07", edited.CustomPlaceholder);
+
+        Assert.True(await playlistRepository.UpdateItemMetadataAsync(
+            seeded.PlaylistId, seeded.ItemIds[2], "af", null, now.AddMinutes(1)));
+        Assert.False(await playlistRepository.UpdateItemMetadataAsync(
+            seeded.PlaylistId, seeded.ItemIds[3], "af", null, now.AddMinutes(2)));
+
+        Assert.True(await playlistRepository.UpdateItemMetadataAsync(
+            seeded.PlaylistId, seeded.ItemIds[1], null, "  ", now.AddMinutes(3)));
+        loaded = await playlistRepository.GetByIdWithItemsAsync(seeded.PlaylistId);
+        Assert.Equal(["01", "02", "af", "03"], loaded!.Items.OrderBy(item => item.Position).Select(item => item.Code).ToArray());
+        Assert.False(loaded.Items.Single(item => item.Id == seeded.ItemIds[1]).IsCodeCustom);
+        Assert.Null(loaded.Items.Single(item => item.Id == seeded.ItemIds[1]).CustomPlaceholder);
+    }
+
+    [Fact]
+    public async Task PlaylistRepository_StatusAndRemoveRejectActiveJobThenRecalculateCodes()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var seeded = await SeedAsync(itemCount: 3);
+        var playlistRepository = _provider.GetRequiredService<IPlaylistRepository>();
+        var jobRepository = _provider.GetRequiredService<IJobRepository>();
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.True(await playlistRepository.UpdateItemMetadataAsync(
+            seeded.PlaylistId, seeded.ItemIds[1], "af", null, now));
+        Assert.True(await playlistRepository.UpdateItemStatusAsync(
+            seeded.PlaylistId, seeded.ItemIds[0], PlaylistItemStatus.Completed, now));
+        Assert.Equal(PlaylistItemStatus.Completed, (await GetItemAsync(seeded.ItemIds[0])).Status);
+
+        var job = new DownloadJob { Id = Guid.NewGuid(), PlaylistId = seeded.PlaylistId, PlaylistItemId = seeded.ItemIds[0], CreatedAtUtc = now };
+        Assert.True(await jobRepository.AddAsync(job));
+        Assert.False(await playlistRepository.UpdateItemStatusAsync(
+            seeded.PlaylistId, seeded.ItemIds[0], PlaylistItemStatus.NotDownloaded, now));
+        Assert.False(await playlistRepository.RemoveItemAsync(seeded.PlaylistId, seeded.ItemIds[0], now));
+
+        Assert.True(await playlistRepository.RemoveItemAsync(seeded.PlaylistId, seeded.ItemIds[1], now));
+        var loaded = await playlistRepository.GetByIdWithItemsAsync(seeded.PlaylistId);
+        Assert.Equal(2, loaded!.Items.Count);
+        Assert.Equal(["01", "02"], loaded.Items.OrderBy(item => item.Position).Select(item => item.Code).ToArray());
+    }
+
+    private async Task<SeededPlaylist> SeedAsync(int itemCount)
+    {
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+        var playlist = new Playlist
+        {
+            Id = Guid.NewGuid(),
+            Name = $"Jobs {Guid.NewGuid():N}",
+            WorkingDirectory = _tempDirectory,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        var factory = _provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+        await using var db = await factory.CreateDbContextAsync();
+        db.Playlists.Add(playlist);
+        var itemIds = new List<Guid>();
+        var videoIds = new List<Guid>();
+        for (var index = 0; index < itemCount; index++)
+        {
+            var video = new Video
+            {
+                Id = Guid.NewGuid(),
+                ExternalId = $"video-{index}",
+                Title = $"Video {index}",
+                Duration = TimeSpan.FromMinutes(index + 1)
+            };
+            db.Videos.Add(video);
+            db.PlaylistItems.Add(new PlaylistItem
+            {
+                Id = Guid.NewGuid(),
+                PlaylistId = playlist.Id,
+                VideoId = video.Id,
+                Code = (index + 1).ToString("D2"),
+                Position = index + 1,
+                Status = PlaylistItemStatus.NotDownloaded,
+                AddedAtUtc = now
+            });
+            videoIds.Add(video.Id);
+        }
+
+        await db.SaveChangesAsync();
+        await using var query = await factory.CreateDbContextAsync();
+        var items = await query.PlaylistItems.Where(item => item.PlaylistId == playlist.Id).OrderBy(item => item.Position).ToListAsync();
+        return new SeededPlaylist(playlist.Id, items.Select(item => item.Id).ToArray(), videoIds);
+    }
+
+    private async Task<PlaylistItem> GetItemAsync(Guid itemId)
+    {
+        var factory = _provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.PlaylistItems.AsNoTracking().SingleAsync(item => item.Id == itemId);
+    }
+
+    private sealed record SeededPlaylist(Guid PlaylistId, Guid[] ItemIds, List<Guid> VideoIds);
+}

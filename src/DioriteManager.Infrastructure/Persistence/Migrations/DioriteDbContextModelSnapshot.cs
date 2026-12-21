@@ -17,6 +17,66 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("DioriteManager.Core.Jobs.DownloadJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorSummary")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EtaText")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("FinishedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LogPath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PlaylistId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PlaylistItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("ProgressPercent")
+                        .HasColumnType("REAL");
+
+                    b.Property<long?>("StartedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("VideoId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlaylistItemId");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("IX_DownloadJobs_Status");
+
+                    b.HasIndex("VideoId");
+
+                    b.HasIndex("PlaylistId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_DownloadJobs_PlaylistId_CreatedAtUtc");
+
+                    b.ToTable("DownloadJobs", (string)null);
+                });
+
             modelBuilder.Entity("DioriteManager.Core.Playlists.Playlist", b =>
                 {
                     b.Property<Guid>("Id")
@@ -83,6 +143,20 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("CustomPlaceholder")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("DownloadProgressPercent")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("EtaText")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsCodeCustom")
+                        .HasColumnType("INTEGER");
 
                     b.Property<Guid>("PlaylistId")
                         .HasColumnType("TEXT");
@@ -152,6 +226,64 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_Videos_Platform_ExternalId");
 
                     b.ToTable("Videos", (string)null);
+                });
+
+            modelBuilder.Entity("DioriteManager.Core.Jobs.DownloadJob", b =>
+                {
+                    b.HasOne("DioriteManager.Core.Playlists.PlaylistItem", null)
+                        .WithMany()
+                        .HasForeignKey("PlaylistItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DioriteManager.Core.Videos.Video", null)
+                        .WithMany()
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsOne("DioriteManager.Core.Jobs.DownloadJobOptions", "Options", b1 =>
+                        {
+                            b1.Property<Guid>("DownloadJobId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int>("AudioCodec")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<int>("AudioQuality")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<bool>("DownloadDescription")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<bool>("DownloadThumbnail")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<bool>("DownloadVideo")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<bool>("IncludeAudioStream")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<bool>("IncludeVideoStream")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<int>("VideoCodec")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<int>("VideoQuality")
+                                .HasColumnType("INTEGER");
+
+                            b1.HasKey("DownloadJobId");
+
+                            b1.ToTable("DownloadJobs");
+
+                            b1.WithOwner()
+                                .HasForeignKey("DownloadJobId");
+                        });
+
+                    b.Navigation("Options")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DioriteManager.Core.Playlists.PlaylistItem", b =>
