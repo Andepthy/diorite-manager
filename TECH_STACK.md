@@ -3,7 +3,7 @@
 > 项目：Diorite Manager  
 > 文档状态：初始技术决策（Draft for implementation）  
 > 适用范围：Windows 桌面应用，面向本机视频下载、转录、字幕处理与自动化工作流  
-> 最后核对：2026-12-21
+> 最后核对：2026-12-22
 
 ## 1. 产品技术定位
 
@@ -25,6 +25,7 @@
 | 操作系统 | Windows 11 优先 | 第一目标平台 |
 | UI 框架 | WinUI 3 | Fluent Design、Windows 桌面 UI |
 | UI 描述 | XAML | 布局、样式、控件和数据绑定 |
+| 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示，视觉与交互参考 WinUI Gallery |
 | 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
 | 运行时 | .NET 10 LTS | 长期支持的运行时基线 |
 | Windows UI 平台 | Windows App SDK Stable | 提供 WinUI 3；使用稳定通道，不使用 Preview / Experimental API |
@@ -180,6 +181,9 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 ## 8. 官方参考
 
 - [WinUI 3](https://learn.microsoft.com/windows/apps/winui/)
+- [NavigationView](https://learn.microsoft.com/windows/apps/develop/ui/controls/navigationview)
+- [Title bar control](https://learn.microsoft.com/windows/apps/develop/ui/controls/title-bar)
+- [Title bar design](https://learn.microsoft.com/windows/apps/design/basics/titlebar-design)
 - [Windows App SDK release channels](https://learn.microsoft.com/windows/apps/windows-app-sdk/release-channels)
 - [Windows versions and SDK overview](https://learn.microsoft.com/windows/apps/get-started/versioning-overview)
 - [.NET releases and support](https://learn.microsoft.com/dotnet/core/releases-and-support)

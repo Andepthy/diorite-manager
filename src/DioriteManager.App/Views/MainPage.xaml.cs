@@ -1,20 +1,26 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using DioriteManager.App.ViewModels;
 using DioriteManager.Core.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
 
 namespace DioriteManager.App.Views;
 
 /// <summary>
-/// Main application shell page hosting the playlist sidebar and detail content.
+/// Main application shell page hosting the native navigation pane and detail content.
 /// Code-behind is intentionally limited to UI lifecycle and ContentDialog presentation.
 /// </summary>
 public sealed partial class MainPage : Page
 {
+    private const string NewPlaylistNavigationTag = "NewPlaylist";
+    private readonly List<NavigationViewItem> _playlistNavigationItems = [];
+    private bool _isCreatePlaylistDialogOpen;
     private bool _initializationScheduled;
+    private bool _isSynchronizingNavigationSelection;
 
     public MainPageViewModel ViewModel { get; }
 
@@ -23,11 +29,12 @@ public sealed partial class MainPage : Page
         ViewModel = App.Services.GetRequiredService<MainPageViewModel>();
         InitializeComponent();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ViewModel.Playlists.CollectionChanged += OnPlaylistsCollectionChanged;
+        SynchronizePlaylistNavigationItems();
     }
 
     private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
-        ApplySidebarVisualStates(useTransitions: false);
         UpdateSettingsContentWidth();
 
         if (_initializationScheduled)
@@ -58,10 +65,10 @@ public sealed partial class MainPage : Page
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainPageViewModel.IsSidebarOpen) ||
-            e.PropertyName == nameof(MainPageViewModel.IsPlaylistListExpanded))
+        if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) ||
+            e.PropertyName == nameof(MainPageViewModel.SelectedPlaylistItem))
         {
-            ApplySidebarVisualStates(useTransitions: true);
+            SynchronizeNavigationSelection();
         }
 
         if ((e.PropertyName == nameof(MainPageViewModel.IsStatusOpen) && ViewModel.IsStatusOpen) ||
@@ -126,37 +133,184 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void ApplySidebarVisualStates(bool useTransitions)
+    public void ToggleNavigationPane()
     {
-        VisualStateManager.GoToState(
-            this,
-            ViewModel.IsSidebarOpen ? "SidebarExpanded" : "SidebarCollapsed",
-            useTransitions);
-        VisualStateManager.GoToState(
-            this,
-            ViewModel.IsPlaylistListExpanded ? "PlaylistListExpanded" : "PlaylistListCollapsed",
-            useTransitions);
+        ViewModel.IsNavigationPaneOpen = !ViewModel.IsNavigationPaneOpen;
     }
 
-    private void OnPlaylistItemClick(object sender, ItemClickEventArgs e)
+    private void OnPlaylistsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        ViewModel.NavigateToPlaylistsCommand.Execute(null);
+        SynchronizePlaylistNavigationItems();
+    }
+
+    private void SynchronizePlaylistNavigationItems()
+    {
+        _isSynchronizingNavigationSelection = true;
+        try
+        {
+            foreach (var oldItem in _playlistNavigationItems)
+            {
+                PlaylistNavigationGroup.MenuItems.Remove(oldItem);
+            }
+
+            _playlistNavigationItems.Clear();
+            foreach (var playlist in ViewModel.Playlists)
+            {
+                var item = CreatePlaylistNavigationItem(playlist);
+                _playlistNavigationItems.Add(item);
+                PlaylistNavigationGroup.MenuItems.Add(item);
+            }
+
+            UpdateSelectedNavigationItem();
+        }
+        finally
+        {
+            _isSynchronizingNavigationSelection = false;
+        }
+    }
+
+    private NavigationViewItem CreatePlaylistNavigationItem(PlaylistListItemViewModel playlist)
+    {
+        var item = new NavigationViewItem
+        {
+            Content = playlist,
+            ContentTemplate = (DataTemplate)Resources["PlaylistNavigationContentTemplate"],
+            Tag = playlist.Id,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetName(
+            item,
+            playlist.VideoCount > 0
+                ? $"{playlist.Name}，{playlist.VideoCount} 个视频"
+                : playlist.Name);
+        ToolTipService.SetToolTip(item, playlist.Name);
+
+        var editItem = new MenuFlyoutItem
+        {
+            Text = "编辑播放列表",
+            Tag = playlist,
+            Icon = new FontIcon { Glyph = "\uE70F" }
+        };
+        editItem.Click += OnEditPlaylistMenuClick;
+
+        var deleteItem = new MenuFlyoutItem
+        {
+            Text = "删除播放列表",
+            Tag = playlist,
+            Icon = new FontIcon { Glyph = "\uE74D" }
+        };
+        deleteItem.Click += OnDeletePlaylistMenuClick;
+
+        var menu = new MenuFlyout();
+        menu.Items.Add(editItem);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(deleteItem);
+        item.ContextFlyout = menu;
+        return item;
+    }
+
+    private void SynchronizeNavigationSelection()
+    {
+        if (_isSynchronizingNavigationSelection)
+        {
+            return;
+        }
+
+        _isSynchronizingNavigationSelection = true;
+        try
+        {
+            UpdateSelectedNavigationItem();
+        }
+        finally
+        {
+            _isSynchronizingNavigationSelection = false;
+        }
+    }
+
+    private void UpdateSelectedNavigationItem()
+    {
+        object? target = ViewModel.ActiveSection switch
+        {
+            AppSection.Logs => LogsNavigationItem,
+            AppSection.Settings => SettingsNavigationItem,
+            _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
+                .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
+            _ => null
+        };
+
+        if (!ReferenceEquals(AppNavigationView.SelectedItem, target))
+        {
+            AppNavigationView.SelectedItem = target;
+        }
+    }
+
+    private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (_isSynchronizingNavigationSelection ||
+            args.SelectedItemContainer is not NavigationViewItem item)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(item, LogsNavigationItem))
+        {
+            _ = ViewModel.NavigateToLogsCommand.ExecuteAsync(null);
+        }
+        else if (ReferenceEquals(item, SettingsNavigationItem))
+        {
+            ViewModel.NavigateToSettingsCommand.Execute(null);
+        }
+        else if (item.Tag is Guid playlistId)
+        {
+            ViewModel.SelectPlaylist(playlistId);
+        }
+    }
+
+    private async void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer is NavigationViewItem { Tag: string tag } &&
+            tag == NewPlaylistNavigationTag)
+        {
+            await ShowCreatePlaylistDialogAsync();
+        }
     }
 
     private async void OnCreatePlaylistClick(object sender, RoutedEventArgs e)
     {
-        var editorVm = ViewModel.CreateEditorViewModel();
-        var dialog = new CreateEditPlaylistDialog(editorVm)
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme
-        };
+        await ShowCreatePlaylistDialogAsync();
+    }
 
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } created)
+    private async Task ShowCreatePlaylistDialogAsync()
+    {
+        if (_isCreatePlaylistDialogOpen)
         {
-            await ViewModel.RefreshPlaylistsAsync(created.Id);
-            ViewModel.ShowInfo($"已创建播放列表“{created.Name}”。");
+            return;
+        }
+
+        _isCreatePlaylistDialogOpen = true;
+        try
+        {
+            var editorVm = ViewModel.CreateEditorViewModel();
+            var dialog = new CreateEditPlaylistDialog(editorVm)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme
+            };
+
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } created)
+            {
+                await ViewModel.RefreshPlaylistsAsync(created.Id);
+                ViewModel.ShowInfo($"已创建播放列表“{created.Name}”。");
+            }
+        }
+        catch (Exception exception)
+        {
+            ViewModel.ShowError($"打开新建播放列表窗口失败：{exception.Message}");
+        }
+        finally
+        {
+            _isCreatePlaylistDialogOpen = false;
         }
     }
 
@@ -172,9 +326,9 @@ public sealed partial class MainPage : Page
 
     private async void OnEditPlaylistMenuClick(object sender, RoutedEventArgs e)
     {
-        if (sender is MenuFlyoutItem { Tag: Guid id })
+        if (sender is MenuFlyoutItem { Tag: PlaylistListItemViewModel item })
         {
-            await ShowEditDialogAsync(id);
+            await ShowEditDialogAsync(item.Id);
         }
     }
 

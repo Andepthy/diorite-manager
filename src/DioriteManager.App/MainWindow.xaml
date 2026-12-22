@@ -13,10 +13,21 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <TitleBar x:Name="AppTitleBar" Title="Diorite Manager">
+    <TitleBar
+      x:Name="AppTitleBar"
+      Title="Diorite Manager"
+      IsPaneToggleButtonVisible="True"
+      PaneToggleRequested="OnTitleBarPaneToggleRequested">
       <TitleBar.IconSource>
         <ImageIconSource ImageSource="Assets/AppIcon.ico" />
       </TitleBar.IconSource>
+      <TitleBar.Content>
+        <TextBlock
+          Text="本地优先的视频工作流"
+          Style="{StaticResource CaptionTextBlockStyle}"
+          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+          VerticalAlignment="Center" />
+      </TitleBar.Content>
     </TitleBar>
 
     <Frame x:Name="RootFrame" Grid.Row="1" />

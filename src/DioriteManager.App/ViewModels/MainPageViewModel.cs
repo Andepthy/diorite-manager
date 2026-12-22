@@ -54,10 +54,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     public partial bool IsLoadingJobs { get; set; }
 
     [ObservableProperty]
-    public partial bool IsSidebarOpen { get; set; } = true;
-
-    [ObservableProperty]
-    public partial bool IsPlaylistListExpanded { get; set; } = true;
+    public partial bool IsNavigationPaneOpen { get; set; } = true;
 
     [ObservableProperty]
     public partial AppSection ActiveSection { get; set; } = AppSection.Playlists;
@@ -81,11 +78,8 @@ public sealed partial class MainPageViewModel : ObservableObject
     public partial bool IsSyncing { get; set; }
 
     public bool IsPlaylistsSectionVisible => ActiveSection == AppSection.Playlists;
-    public bool IsSidebarCollapsed => !IsSidebarOpen;
     public bool IsLogsSectionVisible => ActiveSection == AppSection.Logs;
     public bool IsSettingsSectionVisible => ActiveSection == AppSection.Settings;
-    public string SidebarToggleToolTip => IsSidebarOpen ? "折叠侧边栏" : "展开侧边栏";
-    public string PlaylistListToggleLabel => IsPlaylistListExpanded ? "收起播放列表" : "展开播放列表";
 
     public bool ShowEmptyPlaylistsState =>
         ActiveSection == AppSection.Playlists && !IsLoading && Playlists.Count == 0;
@@ -223,17 +217,6 @@ public sealed partial class MainPageViewModel : ObservableObject
     partial void OnIsLoadingChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
-    }
-
-    partial void OnIsSidebarOpenChanged(bool value)
-    {
-        OnPropertyChanged(nameof(IsSidebarCollapsed));
-        OnPropertyChanged(nameof(SidebarToggleToolTip));
-    }
-
-    partial void OnIsPlaylistListExpandedChanged(bool value)
-    {
-        OnPropertyChanged(nameof(PlaylistListToggleLabel));
     }
 
     partial void OnIsSyncingChanged(bool value)
@@ -540,12 +523,6 @@ public sealed partial class MainPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ToggleSidebar() => IsSidebarOpen = !IsSidebarOpen;
-
-    [RelayCommand]
-    private void TogglePlaylistListExpanded() => IsPlaylistListExpanded = !IsPlaylistListExpanded;
-
-    [RelayCommand]
     private async Task NavigateToLogsAsync()
     {
         ActiveSection = AppSection.Logs;
@@ -553,15 +530,21 @@ public sealed partial class MainPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void NavigateToPlaylists()
-    {
-        ActiveSection = AppSection.Playlists;
-    }
-
-    [RelayCommand]
     private void NavigateToSettings()
     {
         ActiveSection = AppSection.Settings;
+    }
+
+    public bool SelectPlaylist(Guid id)
+    {
+        var target = Playlists.FirstOrDefault(p => p.Id == id);
+        if (target is null)
+        {
+            return false;
+        }
+
+        SelectedPlaylistItem = target;
+        return true;
     }
 
     [RelayCommand]
