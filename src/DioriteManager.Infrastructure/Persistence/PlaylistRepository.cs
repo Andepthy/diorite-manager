@@ -39,6 +39,7 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
             .AsNoTracking()
             .Include(p => p.Items.OrderBy(i => i.Position))
                 .ThenInclude(i => i.Video)
+                    .ThenInclude(video => video!.Chapters)
             .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -282,6 +283,60 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
         PlaylistCodePolicy.ReassignAutoCodes(playlist.Items.OrderBy(candidate => candidate.Position).ToList());
         playlist.UpdatedAtUtc = updatedAtUtc;
 
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> UpdateVideoDetailsAsync(
+        Guid playlistId,
+        Guid itemId,
+        VideoDetailsUpdate details,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var item = await dbContext.PlaylistItems
+            .Include(candidate => candidate.Video)
+                .ThenInclude(video => video!.Chapters)
+            .FirstOrDefaultAsync(
+                candidate => candidate.Id == itemId && candidate.PlaylistId == playlistId,
+                cancellationToken)
+            .ConfigureAwait(false);
+        var playlist = await dbContext.Playlists
+            .FirstOrDefaultAsync(candidate => candidate.Id == playlistId, cancellationToken)
+            .ConfigureAwait(false);
+        if (item?.Video is null || playlist is null)
+        {
+            return false;
+        }
+
+        var video = item.Video;
+        video.Title = details.Title;
+        video.Duration = details.Duration;
+        video.Url = details.Url;
+        video.Description = details.Description;
+        video.PublishedDate = details.PublishedDate;
+        video.DetailsUpdatedAtUtc = updatedAtUtc;
+        video.MetadataUpdatedAtUtc = updatedAtUtc;
+
+        dbContext.VideoChapters.RemoveRange(video.Chapters);
+        for (var index = 0; index < details.Chapters.Count; index++)
+        {
+            var chapter = details.Chapters[index];
+            dbContext.VideoChapters.Add(new VideoChapter
+            {
+                Id = Guid.NewGuid(),
+                VideoId = video.Id,
+                Position = index,
+                Title = chapter.Title,
+                StartTime = chapter.StartTime,
+                EndTime = chapter.EndTime
+            });
+        }
+
+        playlist.UpdatedAtUtc = updatedAtUtc;
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }

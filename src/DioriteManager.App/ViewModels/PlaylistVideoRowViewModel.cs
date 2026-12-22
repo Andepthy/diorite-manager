@@ -1,10 +1,11 @@
 using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Core.Playlists;
 
 namespace DioriteManager.App.ViewModels;
 
-public sealed class PlaylistVideoRowViewModel
+public sealed partial class PlaylistVideoRowViewModel : ObservableObject
 {
     public Guid ItemId { get; }
     public string Code { get; }
@@ -15,6 +16,13 @@ public sealed class PlaylistVideoRowViewModel
     public string CustomCode { get; }
     public string CustomPlaceholder { get; }
     public string? Url { get; }
+    public string? Description { get; }
+    public DateOnly? PublishedDate { get; }
+    public IReadOnlyList<PlaylistVideoChapterDto> Chapters { get; }
+    public bool HasDetailsMetadata { get; }
+
+    [ObservableProperty]
+    public partial bool IsRefreshingMetadata { get; set; }
 
     public PlaylistVideoRowViewModel(PlaylistVideoItemDto dto)
     {
@@ -28,6 +36,10 @@ public sealed class PlaylistVideoRowViewModel
         CustomCode = dto.IsCodeCustom ? dto.Code : string.Empty;
         CustomPlaceholder = dto.CustomPlaceholder ?? string.Empty;
         Url = dto.Url;
+        Description = dto.Description;
+        PublishedDate = dto.PublishedDate;
+        Chapters = dto.Chapters ?? [];
+        HasDetailsMetadata = dto.DetailsUpdatedAtUtc.HasValue;
     }
 
     public Guid VideoId { get; }

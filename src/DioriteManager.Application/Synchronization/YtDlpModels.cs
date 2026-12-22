@@ -19,3 +19,25 @@ public interface IYtDlpAdapter
         string? configuredExecutablePath,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record YtDlpVideoChapter(
+    string Title,
+    TimeSpan StartTime,
+    TimeSpan? EndTime);
+
+public sealed record YtDlpVideoMetadata(
+    string ExternalId,
+    string Title,
+    TimeSpan? Duration,
+    string? Url,
+    string? Description,
+    DateOnly? PublishedDate,
+    IReadOnlyList<YtDlpVideoChapter> Chapters);
+
+public interface IYtDlpVideoMetadataProbe
+{
+    Task<YtDlpVideoMetadata> GetVideoMetadataAsync(
+        string videoUrl,
+        string? configuredExecutablePath,
+        CancellationToken cancellationToken = default);
+}

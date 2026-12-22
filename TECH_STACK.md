@@ -97,12 +97,12 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 数据 | 存储方式 | 备注 |
 |---|---|---|
 | 播放列表 | SQLite | 名称、来源 URL、创建时间、最近同步时间等 |
-| 视频基础资料 | SQLite | YouTube video ID 应作为稳定外部标识之一 |
+| 视频基础资料 | SQLite | YouTube video ID 为稳定外部标识；按需刷新会保存原始说明、发布日期、完整元数据更新时间和章节（`VideoChapters`） |
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
 | 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
 | 任务步骤与尝试记录 | SQLite | 重试会新增 `DownloadJob` 行，递增 `AttemptNumber` 并用 `RetryOfJobId` 关联旧任务；独立 JobStep / JobAttempt 表为规划项 |
-| 文本模板 / 提示词模板 | SQLite | 当前为 Playlist 上的模板文本字段与 `{custom}` 条目字段；独立模板库为规划项 |
+| 文本模板 / 提示词模板 | SQLite | 当前为 Playlist 上的模板文本字段与 `{custom}` 条目字段；视频简介模板已支持占位符渲染与复制，独立模板库仍为规划项 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
@@ -139,7 +139,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 每个 Adapter 负责把具体工具的参数、输出格式、进度格式和退出代码转换成应用内部统一的事件和结果；UI 不应直接解析 yt-dlp 或 faster-whisper 的原始输出。
 
-当前只有 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON、`--skip-download --dump-single-json --no-playlist` 格式探测）、`YtDlpDownloader`（下载参数、进度行、输出类别检查）与 `DownloadOutputInspector` 落地；其余 Adapter 是预留。创建任务时先解析真实 `formats` 的 codec 家族、分辨率 / fps、码率与容器，再由用户选择并持久化精确 `format_id`，下载用这些 id 组装 `-f <videoId>+<audioId>`。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
+当前只有 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON、可用格式探测、单个视频完整元数据探测）、`YtDlpDownloader`（下载参数、进度行、输出类别检查）与 `DownloadOutputInspector` 落地；其余 Adapter 是预留。`VideoMetadataService` 按需调用元数据探测，保存原始说明、发布日期、章节，并支持视频简介模板渲染。创建任务时先解析真实 `formats` 的 codec 家族、分辨率 / fps、码率与容器，再由用户选择并持久化精确 `format_id`，下载用这些 id 组装 `-f <videoId>+<audioId>`。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
 
 进程执行必须遵循：
 

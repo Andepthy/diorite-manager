@@ -22,7 +22,16 @@ public sealed record PlaylistVideoItemDto(
     bool IsCodeCustom = false,
     string? CustomPlaceholder = null,
     double? DownloadProgressPercent = null,
-    string? Url = null);
+    string? Url = null,
+    string? Description = null,
+    DateOnly? PublishedDate = null,
+    IReadOnlyList<PlaylistVideoChapterDto>? Chapters = null,
+    DateTimeOffset? DetailsUpdatedAtUtc = null);
+
+public sealed record PlaylistVideoChapterDto(
+    string Title,
+    TimeSpan StartTime,
+    TimeSpan? EndTime);
 
 public sealed record PlaylistDetailDto(
     Guid Id,

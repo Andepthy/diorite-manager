@@ -396,10 +396,21 @@
                         Text="{x:Bind DurationText}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         VerticalAlignment="Center" />
-                      <TextBlock
+                      <StackPanel
                         Grid.Column="3"
-                        Text="{x:Bind StatusText}"
-                        VerticalAlignment="Center" />
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                          Text="{x:Bind StatusText}"
+                          VerticalAlignment="Center" />
+                        <ProgressRing
+                          Width="16"
+                          Height="16"
+                          IsActive="{x:Bind IsRefreshingMetadata, Mode=OneWay}"
+                          Visibility="{x:Bind IsRefreshingMetadata, Mode=OneWay}"
+                          AutomationProperties.Name="正在重新获取视频元数据" />
+                      </StackPanel>
                       <TextBlock
                         Grid.Column="4"
                         Text="{x:Bind EtaText}"
@@ -421,6 +432,53 @@
                                 <FontIcon Glyph="&#xE710;" />
                               </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutSubItem
+                              Text="复制..."
+                              AutomationProperties.Name="复制视频内容">
+                              <MenuFlyoutSubItem.Icon>
+                                <FontIcon Glyph="&#xE8C8;" />
+                              </MenuFlyoutSubItem.Icon>
+                              <MenuFlyoutItem
+                                Text="视频 URL"
+                                Tag="{x:Bind}"
+                                Click="OnCopyVideoUrlMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE71B;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                              <MenuFlyoutItem
+                                Text="视频标题"
+                                Tag="{x:Bind}"
+                                Click="OnCopyVideoTitleMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE8D2;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                              <MenuFlyoutItem
+                                Text="视频原始说明"
+                                Tag="{x:Bind}"
+                                Click="OnCopyVideoDescriptionMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE7C3;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                              <MenuFlyoutItem
+                                Text="由模板生成的简介"
+                                Tag="{x:Bind}"
+                                Click="OnCopyGeneratedDescriptionMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE8A5;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                              <MenuFlyoutItem
+                                Text="章节时间戳"
+                                Tag="{x:Bind}"
+                                Click="OnCopyChaptersMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE823;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                            </MenuFlyoutSubItem>
                             <MenuFlyoutItem
                               Text="编辑元数据"
                               Tag="{x:Bind}"
@@ -450,6 +508,14 @@
                                 </MenuFlyoutItem.Icon>
                               </MenuFlyoutItem>
                             </MenuFlyoutSubItem>
+                            <MenuFlyoutItem
+                              Text="重新获取数据"
+                              Tag="{x:Bind}"
+                              Click="OnRefreshVideoMetadataMenuClick">
+                              <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE72C;" />
+                              </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                               Text="移除"

@@ -201,6 +201,12 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("DetailsUpdatedAtUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<TimeSpan?>("Duration")
                         .HasColumnType("TEXT");
 
@@ -215,6 +221,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<string>("Platform")
                         .IsRequired()
                         .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("PublishedDate")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ThumbnailUrl")
@@ -237,6 +246,37 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_Videos_Platform_ExternalId");
 
                     b.ToTable("Videos", (string)null);
+                });
+
+            modelBuilder.Entity("DioriteManager.Core.Videos.VideoChapter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<TimeSpan?>("EndTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<TimeSpan>("StartTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("VideoId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VideoId", "Position")
+                        .HasDatabaseName("IX_VideoChapters_VideoId_Position");
+
+                    b.ToTable("VideoChapters", (string)null);
                 });
 
             modelBuilder.Entity("DioriteManager.Core.Jobs.DownloadJob", b =>
@@ -324,9 +364,23 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Navigation("Video");
                 });
 
+            modelBuilder.Entity("DioriteManager.Core.Videos.VideoChapter", b =>
+                {
+                    b.HasOne("DioriteManager.Core.Videos.Video", null)
+                        .WithMany("Chapters")
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DioriteManager.Core.Playlists.Playlist", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("DioriteManager.Core.Videos.Video", b =>
+                {
+                    b.Navigation("Chapters");
                 });
 #pragma warning restore 612, 618
         }

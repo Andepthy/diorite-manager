@@ -59,6 +59,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<YtDlpAdapter>();
         services.AddSingleton<IYtDlpAdapter>(provider => provider.GetRequiredService<YtDlpAdapter>());
         services.AddSingleton<IYtDlpFormatProbe>(provider => provider.GetRequiredService<YtDlpAdapter>());
+        services.AddSingleton<IYtDlpVideoMetadataProbe>(provider => provider.GetRequiredService<YtDlpAdapter>());
         services.AddSingleton<IYtDlpDownloader, YtDlpDownloader>();
         services.AddSingleton<IJobLogWriter>(_ => new FileJobLogWriter(appDataDirectory));
         services.AddSingleton<IThumbnailDownloader>(_ =>

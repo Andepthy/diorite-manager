@@ -32,6 +32,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IPlaylistSyncService _playlistSyncService;
     private readonly IDownloadJobService _downloadJobService;
     private readonly IDownloadFormatService _downloadFormatService;
+    private readonly IVideoMetadataService _videoMetadataService;
     private readonly DatabaseInitializer _databaseInitializer;
     private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
@@ -182,6 +183,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         IPlaylistSyncService playlistSyncService,
         IDownloadFormatService downloadFormatService,
         IDownloadJobService downloadJobService,
+        IVideoMetadataService videoMetadataService,
         IFolderPickerService folderPickerService,
         IFolderLauncher folderLauncher,
         DatabaseInitializer databaseInitializer,
@@ -191,6 +193,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         _playlistSyncService = playlistSyncService;
         _downloadFormatService = downloadFormatService;
         _downloadJobService = downloadJobService;
+        _videoMetadataService = videoMetadataService;
         _folderPickerService = folderPickerService;
         _folderLauncher = folderLauncher;
         _databaseInitializer = databaseInitializer;
@@ -773,6 +776,46 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(ShowNoVideosState));
+    }
+
+    public VideoDescriptionRenderResult RenderGeneratedDescription(PlaylistVideoRowViewModel item)
+    {
+        return VideoDescriptionTemplateRenderer.Render(
+            CurrentPlaylist?.DescriptionTemplate,
+            item.Title,
+            item.Url,
+            item.PublishedDate,
+            item.CustomPlaceholder);
+    }
+
+    public async Task RefreshVideoMetadataAsync(PlaylistVideoRowViewModel item)
+    {
+        if (CurrentPlaylist is not { } playlist || item.IsRefreshingMetadata)
+        {
+            return;
+        }
+
+        item.IsRefreshingMetadata = true;
+        try
+        {
+            var result = await _videoMetadataService.RefreshVideoMetadataAsync(playlist.Id, item.ItemId);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                ShowError(result.ErrorMessage ?? "重新获取视频数据失败。");
+                return;
+            }
+
+            ApplyPlaylistDetail(result.Value);
+            ShowInfo($"已重新获取“{item.Title}”的视频数据。");
+        }
+        catch (Exception exception)
+        {
+            ShowError($"重新获取视频数据失败：{exception.Message}");
+        }
+        finally
+        {
+            item.IsRefreshingMetadata = false;
+        }
     }
 
     private void OnDownloadJobsPlaylistChanged(Guid playlistId)

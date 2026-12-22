@@ -24,6 +24,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPlaylistService, PlaylistService>();
         services.AddSingleton<IPlaylistSyncService, PlaylistSyncService>();
+        services.AddSingleton<IVideoMetadataService, VideoMetadataService>();
         services.AddSingleton<IDownloadFormatService, DownloadFormatService>();
         services.AddSingleton<IDownloadJobService, DownloadJobService>();
         services.AddSingleton<IFolderPickerService, WinUIFolderPickerService>();

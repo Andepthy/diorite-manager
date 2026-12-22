@@ -86,6 +86,13 @@ public class PlaylistServiceTests
             DateTimeOffset updatedAtUtc,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+        public Task<bool> UpdateVideoDetailsAsync(
+            Guid playlistId,
+            Guid itemId,
+            DioriteManager.Core.Videos.VideoDetailsUpdate details,
+            DateTimeOffset updatedAtUtc,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> UpdateItemStatusAsync(
             Guid playlistId,
             Guid itemId,

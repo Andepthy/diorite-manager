@@ -267,23 +267,37 @@ public sealed class PlaylistService : IPlaylistService
         return errors;
     }
 
-    private static PlaylistDetailDto MapToDetail(Playlist playlist)
+    internal static PlaylistDetailDto MapToDetail(Playlist playlist)
     {
         var items = playlist.Items
             .OrderBy(i => i.Position)
-            .Select(i => new PlaylistVideoItemDto(
-                i.Id,
-                i.VideoId,
-                i.Code,
-                i.Video?.Title ?? "(未知标题)",
-                i.Video?.Duration,
-                i.Status,
-                i.EtaText,
-                i.Position,
-                i.IsCodeCustom,
-                i.CustomPlaceholder,
-                i.DownloadProgressPercent,
-                i.Video?.Url))
+            .Select(i =>
+            {
+                var chapters = i.Video?.Chapters
+                    .OrderBy(chapter => chapter.Position)
+                    .Select(chapter => new PlaylistVideoChapterDto(
+                        chapter.Title,
+                        chapter.StartTime,
+                        chapter.EndTime))
+                    .ToList();
+                return new PlaylistVideoItemDto(
+                    i.Id,
+                    i.VideoId,
+                    i.Code,
+                    i.Video?.Title ?? "(未知标题)",
+                    i.Video?.Duration,
+                    i.Status,
+                    i.EtaText,
+                    i.Position,
+                    i.IsCodeCustom,
+                    i.CustomPlaceholder,
+                    i.DownloadProgressPercent,
+                    i.Video?.Url,
+                    i.Video?.Description,
+                    i.Video?.PublishedDate,
+                    chapters,
+                    i.Video?.DetailsUpdatedAtUtc);
+            })
             .ToList();
 
         return new PlaylistDetailDto(

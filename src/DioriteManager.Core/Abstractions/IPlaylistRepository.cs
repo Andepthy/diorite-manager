@@ -1,4 +1,5 @@
 using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Videos;
 
 namespace DioriteManager.Core.Abstractions;
 
@@ -43,6 +44,13 @@ public interface IPlaylistRepository
         Guid itemId,
         string? customCode,
         string? customPlaceholder,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> UpdateVideoDetailsAsync(
+        Guid playlistId,
+        Guid itemId,
+        VideoDetailsUpdate details,
         DateTimeOffset updatedAtUtc,
         CancellationToken cancellationToken = default);
 

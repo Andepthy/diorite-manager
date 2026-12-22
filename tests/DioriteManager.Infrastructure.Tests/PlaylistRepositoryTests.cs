@@ -253,4 +253,107 @@ public sealed class PlaylistRepositoryTests : IDisposable
             syncedAt);
         Assert.False(missing.PlaylistFound);
     }
+
+    [Fact]
+    public async Task UpdateVideoDetailsAsync_PersistsRawMetadataAndReplacesChapters()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IPlaylistRepository>();
+        var now = new DateTimeOffset(2026, 12, 22, 5, 30, 0, TimeSpan.Zero);
+        var playlist = new Playlist
+        {
+            Id = Guid.NewGuid(),
+            Name = "Metadata playlist",
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        await repository.AddAsync(playlist);
+
+        var video = new Video
+        {
+            Id = Guid.NewGuid(),
+            ExternalId = "details-video",
+            Title = "Before refresh",
+            Url = "https://www.youtube.com/watch?v=details-video"
+        };
+        var item = new PlaylistItem
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = playlist.Id,
+            VideoId = video.Id,
+            Code = "01",
+            Position = 1,
+            AddedAtUtc = now
+        };
+        var factory = _provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Videos.Add(video);
+            db.PlaylistItems.Add(item);
+            await db.SaveChangesAsync();
+        }
+
+        var description = "第一行\r\n第二行 {not-a-placeholder}";
+        var details = new VideoDetailsUpdate(
+            "After refresh",
+            TimeSpan.FromSeconds(95),
+            "https://www.youtube.com/watch?v=details-video",
+            description,
+            new DateOnly(2024, 2, 29),
+            [
+                new VideoChapterUpdate("Opening", TimeSpan.Zero, TimeSpan.FromSeconds(10)),
+                new VideoChapterUpdate("Main", TimeSpan.FromSeconds(10), null)
+            ]);
+        var updatedAt = now.AddMinutes(10);
+
+        Assert.True(await repository.UpdateVideoDetailsAsync(playlist.Id, item.Id, details, updatedAt));
+
+        var loaded = await repository.GetByIdWithItemsAsync(playlist.Id);
+        var loadedVideo = Assert.Single(loaded!.Items).Video!;
+        Assert.Equal("After refresh", loadedVideo.Title);
+        Assert.Equal(TimeSpan.FromSeconds(95), loadedVideo.Duration);
+        Assert.Equal(description, loadedVideo.Description);
+        Assert.Equal(new DateOnly(2024, 2, 29), loadedVideo.PublishedDate);
+        Assert.Equal(updatedAt, loadedVideo.DetailsUpdatedAtUtc);
+        Assert.Equal(updatedAt, loadedVideo.MetadataUpdatedAtUtc);
+        Assert.Equal(updatedAt, loaded.UpdatedAtUtc);
+        Assert.Collection(
+            loadedVideo.Chapters.OrderBy(chapter => chapter.Position),
+            chapter =>
+            {
+                Assert.Equal("Opening", chapter.Title);
+                Assert.Equal(TimeSpan.Zero, chapter.StartTime);
+                Assert.Equal(TimeSpan.FromSeconds(10), chapter.EndTime);
+            },
+            chapter =>
+            {
+                Assert.Equal("Main", chapter.Title);
+                Assert.Equal(TimeSpan.FromSeconds(10), chapter.StartTime);
+                Assert.Null(chapter.EndTime);
+            });
+
+        var replacement = details with
+        {
+            Description = string.Empty,
+            PublishedDate = null,
+            Chapters = [new VideoChapterUpdate("Only chapter", TimeSpan.FromMinutes(3), null)]
+        };
+        var secondUpdatedAt = updatedAt.AddMinutes(1);
+        Assert.True(await repository.UpdateVideoDetailsAsync(playlist.Id, item.Id, replacement, secondUpdatedAt));
+
+        var reloaded = await repository.GetByIdWithItemsAsync(playlist.Id);
+        var reloadedVideo = Assert.Single(reloaded!.Items).Video!;
+        Assert.Equal(string.Empty, reloadedVideo.Description);
+        Assert.Null(reloadedVideo.PublishedDate);
+        var onlyChapter = Assert.Single(reloadedVideo.Chapters);
+        Assert.Equal("Only chapter", onlyChapter.Title);
+        Assert.Equal(TimeSpan.FromMinutes(3), onlyChapter.StartTime);
+        Assert.Equal(secondUpdatedAt, reloadedVideo.DetailsUpdatedAtUtc);
+
+        Assert.False(await repository.UpdateVideoDetailsAsync(
+            Guid.NewGuid(),
+            item.Id,
+            details,
+            secondUpdatedAt.AddMinutes(1)));
+    }
 }

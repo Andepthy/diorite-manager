@@ -16,6 +16,8 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
 
     public DbSet<Video> Videos => Set<Video>();
 
+    public DbSet<VideoChapter> VideoChapters => Set<VideoChapter>();
+
     public DbSet<PlaylistItem> PlaylistItems => Set<PlaylistItem>();
 
     public DbSet<DownloadJob> DownloadJobs => Set<DownloadJob>();
@@ -77,10 +79,26 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.Property(v => v.Url).HasMaxLength(PlaylistValidation.MaxUrlLength);
             entity.Property(v => v.ThumbnailUrl).HasMaxLength(PlaylistValidation.MaxUrlLength);
             entity.Property(v => v.MetadataUpdatedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
+            entity.Property(v => v.DetailsUpdatedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
 
             entity.HasIndex(v => new { v.Platform, v.ExternalId })
                 .IsUnique()
                 .HasDatabaseName("IX_Videos_Platform_ExternalId");
+        });
+
+        modelBuilder.Entity<VideoChapter>(entity =>
+        {
+            entity.ToTable("VideoChapters");
+            entity.HasKey(chapter => chapter.Id);
+            entity.Property(chapter => chapter.Title).IsRequired().HasMaxLength(512);
+
+            entity.HasOne<Video>()
+                .WithMany(video => video.Chapters)
+                .HasForeignKey(chapter => chapter.VideoId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(chapter => new { chapter.VideoId, chapter.Position })
+                .HasDatabaseName("IX_VideoChapters_VideoId_Position");
         });
 
         modelBuilder.Entity<PlaylistItem>(entity =>

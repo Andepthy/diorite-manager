@@ -178,13 +178,17 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 |---|---|---|
 | 创建任务 | 打开创建任务对话框 | 已实现 |
 | 打开… | 视频 / 视频原始说明 / 英文字幕 / 中文字幕 | 规划项，当前不显示 |
-| 复制… | 视频 URL / 视频标题 / 视频原始说明 / 由模板生成的简介 / 章节时间戳 | 规划项，当前不显示 |
+| 复制… | 视频 URL / 视频标题 / 视频原始说明 / 由模板生成的简介 / 章节时间戳 | 已实现；写入系统剪贴板并显示成功 / 缺失数据提示 |
 | 编辑元数据 | 自定义代码、`{custom}` 占位符 | 已实现 |
 | 更改状态为… | 已完成 / 未下载 | 已实现；存在活动任务时拒绝 |
-| 重新获取数据 | 重新抓取单个视频的完整元数据 | 规划项，当前不显示 |
+| 重新获取数据 | 重新抓取单个视频的完整元数据 | 已实现；刷新期间在行状态旁显示不确定进度，失败时显示原因 |
 | 移除 | 移除播放列表条目 | 已实现；仅删数据库条目，需确认，活动任务期间拒绝；不删磁盘文件 |
 
-**编辑元数据**：自定义代码可留空恢复自动编号；非空时最多 2 个字符，不允许空白或控制字符，且不得与其他自定义代码重复。`{custom}` 占位符可留空，最长 256 个字符，用于后续简介模板替换。确认后立即刷新表格。
+**编辑元数据**：自定义代码可留空恢复自动编号；非空时最多 2 个字符，不允许空白或控制字符，且不得与其他自定义代码重复。`{custom}` 占位符可留空，最长 256 个字符，用于简介模板替换。确认后立即刷新表格。
+
+**复制…**：视频 URL 与标题直接取当前记录；原始说明和章节时间戳要求该视频已成功执行过“重新获取数据”，否则提示先去刷新。章节每行按 `[H:]mm:ss 标题` 输出（不足一小时为 `mm:ss`，超过一小时为 `h:mm:ss`）。由模板生成的简介使用当前播放列表的 `DescriptionTemplate`，只识别 `{title}`、`{url}`、`{date}`、`{custom}` 四个小写占位符：`{date}` 采用 `yyyy-MM-dd`，`{custom}` 缺省时替换为空串，未知花括号文本保持原样；替换一次完成，不会把替换值中的占位符再次展开。模板未配置、缺少模板所需的标题 / URL / 发布日期，或渲染结果为空时不修改剪贴板并显示具体原因。设计上的“视频原始说明”和“由模板生成的简介”始终作为两种不同内容。
+
+**重新获取数据**：对所选视频异步调用 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`（统一经 `ProcessRunner`，2 分钟超时并限长输出），解析并更新标题、时长、URL、原始说明、发布日期和章节；发布日期依次取 `upload_date`、`release_date`、UTC `timestamp`，章节来自 `chapters` 数组。成功后更新 `Video.DetailsUpdatedAtUtc` 与 `MetadataUpdatedAtUtc`，以本次返回的章节整体替换旧章节。普通播放列表同步仍使用轻量的 `--flat-playlist`，不会对每个视频额外发起完整探测。
 
 **创建任务**（选项持久化在 `DownloadJob.Options`）：
 
@@ -227,8 +231,12 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `Id`：内部主键。
 - `Platform`：平台标识，初期主要为 YouTube。
 - `ExternalId`：平台视频 ID；对同一平台应唯一。
-- `Title`、`Duration`、`Url`、`ThumbnailUrl` 等元数据。
-- `MetadataUpdatedAtUtc`。
+- `Title`、`Duration`、`Url`、`ThumbnailUrl` 等基础元数据。
+- `Description`：yt-dlp 返回的原始视频说明；未执行过“重新获取数据”时为 `null`。
+- `PublishedDate`：视频发布日期（`DateOnly?`），缺失时为空；`{date}` 以 `yyyy-MM-dd` 输出。
+- `DetailsUpdatedAtUtc`：最近一次成功获取完整元数据的 UTC 时间，用于区分“尚未刷新”和“已刷新但没有说明 / 章节”。
+- `MetadataUpdatedAtUtc`：最近一次元数据写入时间。
+- `Chapters` / `VideoChapters` 表：按 `Position` 保存章节标题、开始时间与可选结束时间；替换刷新结果时旧行会被移除。
 
 不要用标题作为视频唯一标识；标题可能变化，也可能重复。
 
@@ -292,7 +300,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `{date}`：视频发布日期。
 - `{custom}`：用户在“编辑元数据”中为条目手动指定的字段，保存在 `PlaylistItem.CustomPlaceholder`。
 
-目前只实现了模板文本保存、字段持久化与 `{custom}` 值保存；模板渲染、占位符替换、“由模板生成的简介”复制以及 `{date}` / 章节数据的抓取仍是后续工作。设计上的“视频原始说明”与“由模板生成的简介”必须保持为两种不同内容。
+模板文本保存、占位符渲染和“由模板生成的简介”复制已接入：`{date}` 来自按需刷新的 `PublishedDate`，`{custom}` 来自条目的 `CustomPlaceholder`，替换规则与缺失数据处理见 4.5。修改播放列表对话框展示这些可用占位符。独立的 `TextTemplate` / `PromptTemplate` 表和名称 / 用途管理仍是后续工作；章节时间戳作为独立复制项，不新增模板占位符。设计上的“视频原始说明”与“由模板生成的简介”必须保持为两种不同内容。
 
 ## 6. 任务调度设计
 
@@ -410,6 +418,8 @@ stateDiagram-v2
 
 当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析；`YtDlpDownloader` 使用 `--newline --progress` 等参数解析进度。下载参数优先用探测得到的 `VideoFormatId` / `AudioFormatId` 组合 exact `-f` 选择器，只有旧任务缺少格式 id 时才回退旧的 codec / quality 选择器。下载成功除检查退出码 0 外，还通过 `DownloadOutputInspector` 验证每类已勾选输出：视频任务至少有一个媒体文件、缩略图任务有 PNG/JPG/WebP 等图像、说明任务有 `.description`，缺少任一预期类别即失败；候选文件命名以 ` [<videoId>]` 结尾。下载超时为 6 小时，取消或超时会终止进程树。
 
+单视频元数据刷新也复用同一 `ProcessRunner` 与 `YtDlpAdapter`：只读取 JSON，不下载媒体；超时 2 分钟，stdout / stderr 有长度上限并保留错误摘要。`YtDlpAdapter` 同时服务播放列表同步、创建任务的格式探测与完整元数据刷新；业务层分别使用 `IPlaylistSyncService`、`DownloadFormatService` 与 `VideoMetadataService`，避免让 UI 直接解析外部程序输出。
+
 ### 7.2 防止常见故障
 
 - stdout 与 stderr 必须同时读取，防止管道死锁。
@@ -444,7 +454,7 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 - 删除文件前先确认引用关系和用户设置；数据库记录删除与物理文件删除应有明确策略。
 - 提供数据库备份功能；备份应使用 SQLite 兼容的安全备份方式，不能在数据库活动写入时简单复制主 DB 文件并假定备份完整。
 
-当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。迁移 `AddJobRetryAndFormatSelection` 为 `DownloadJobs` 增加 `Options_VideoFormatId`、`Options_AudioFormatId`、`ExitCode`、`RetryOfJobId`、`RecoveryChecked`。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、取消、重试、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败、取消或中断时会清理条目上的进度快照。
+当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。迁移 `AddJobRetryAndFormatSelection` 为 `DownloadJobs` 增加 `Options_VideoFormatId`、`Options_AudioFormatId`、`ExitCode`、`RetryOfJobId`、`RecoveryChecked`。迁移 `AddVideoDetailsAndChapters` 为 `Videos` 增加 `Description`、`PublishedDate`、`DetailsUpdatedAtUtc`，并创建 `VideoChapters` 表（按 `VideoId`、`Position` 关联章节，删除视频时级联删除）。`PlaylistRepository.UpdateVideoDetailsAsync` 在一次 `SaveChanges` 中更新视频字段并移除旧章节、插入新章节；`GetByIdWithItemsAsync` 读取章节供列表详情映射。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、取消、重试、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败、取消或中断时会清理条目上的进度快照。
 
 ## 9. LLM 与字幕流水线
 
@@ -507,6 +517,9 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 - 探测得到的准确 `format_id` 到 `-f` 选择器的组装、旧任务 legacy 回退、进度行解析、输出类别检查；
 - 任务 worker 的完成、失败、进度落库和日志写入，运行中取消、排队中取消、重试递增 AttemptNumber 与旧行保留；
 - 中断恢复的候选输出文件 / 临时文件检查，不把候选文件当作成功；
+- 单视频完整元数据 JSON 的发布日期回退、原始说明 / 章节解析、缺失可选字段与错误响应；
+- 简介模板的单次占位符替换、未知花括号保留、缺失标题 / URL / 发布日期、空 `{custom}` 与空模板 / 空结果；章节时间戳格式化；
+- 视频说明、发布日期、详情更新时间和章节（含二次刷新整体替换）的 SQLite 持久化，以及 `VideoMetadataService` 的 yt-dlp 传参、成功映射、URL 缺失、异常与取消；
 - 进度解析器对边界输入的处理；
 - 字幕时间轴和结构验证；
 - 配置验证和参数构造。
@@ -525,13 +538,13 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 - 创建子进程后被终止；
 - 输出文件缺失或损坏。
 
-当前测试专用的 `tests/DioriteManager.FakeProcess` 提供 `--flat-playlist --dump-single-json` 播放列表夹具、`--skip-download --dump-single-json` 的真实结构格式夹具（含 HLS 重复项、视频 / 音频专用格式）、`--progress` 下载模式（进度行 + 创建视频 / 缩略图 / `.description` 输出）、并发 stdout / stderr、非零退出、崩溃、超时子进程等模式；`YtDlpFormatProbeTests`、`YtDlpDownloaderTests` 与 `ProcessRunnerTests` 直接执行该替身程序。真实 yt-dlp 网络探测和下载参数验证作为人工 / 可选测试，不进入 CI。
+当前测试专用的 `tests/DioriteManager.FakeProcess` 提供 `--flat-playlist --dump-single-json` 播放列表夹具、`--skip-download --dump-single-json` 的真实结构格式夹具（含 HLS 重复项、视频 / 音频专用格式）、`--progress` 下载模式（进度行 + 创建视频 / 缩略图 / `.description` 输出）、并发 stdout / stderr、非零退出、崩溃、超时子进程等模式；`YtDlpFormatProbeTests`、`YtDlpDownloaderTests` 与 `ProcessRunnerTests` 直接执行该替身程序。`YtDlpVideoMetadataTests`、`VideoDescriptionTemplateRendererTests`、`VideoMetadataServiceTests` 及仓库元数据测试使用 JSON 夹具 / 内存替身覆盖不依赖网络的路径。真实 yt-dlp 网络探测和下载参数验证作为人工 / 可选测试，不进入 CI。
 
 CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工具的端到端测试应作为开发者本机手动 / 可选测试。
 
 ### UI 测试
 
-重点验证应用启动、导航、列表更新、任务状态显示、错误提示和高频进度更新时 UI 仍可响应。当前已做的人工实际窗口回归包括：最小 / 默认 / 宽窗口下设置页自适应；设置自动保存、无效路径不写入、主题即时切换；右上角通知自动消失；自定义代码顺延；真实 yt-dlp 在创建任务对话框中返回并显示实际 codec / 质量 / format id，切换 codec 后质量列表随之更新；假 yt-dlp 任务从“下载中 (45.5%) / ETA”到“已完成”；在任务中心取消运行中 / 已排队任务，失败 / 取消任务重试为第 2 次尝试并保留第 1 次；查看完整多行日志；最小窗口下创建任务对话框滚动。主导航壳回归：标题栏按钮展开 / 收起、紧凑状态选中指示、动态播放列表选择与数量、日志 / 设置切换、最小宽度自动紧凑与覆盖层、浅 / 深色标题栏按钮同步，以及新建播放列表对话框入口（取消，不写入数据）。WinUI 自动化测试可后续加入，不应阻塞第一阶段核心架构建立。
+重点验证应用启动、导航、列表更新、任务状态显示、错误提示和高频进度更新时 UI 仍可响应。当前已做的人工实际窗口回归包括：最小 / 默认 / 宽窗口下设置页自适应；设置自动保存、无效路径不写入、主题即时切换；右上角通知自动消失；自定义代码顺延；真实 yt-dlp 在创建任务对话框中返回并显示实际 codec / 质量 / format id，切换 codec 后质量列表随之更新；假 yt-dlp 任务从“下载中 (45.5%) / ETA”到“已完成”；在任务中心取消运行中 / 已排队任务，失败 / 取消任务重试为第 2 次尝试并保留第 1 次；查看完整多行日志；最小窗口下创建任务对话框滚动。主导航壳回归：标题栏按钮展开 / 收起、紧凑状态选中指示、动态播放列表选择与数量、日志 / 设置切换、最小宽度自动紧凑与覆盖层、浅 / 深色标题栏按钮同步，以及新建播放列表对话框入口（取消，不写入数据）。视频元数据与模板回归：通过真实 yt-dlp 刷新单个视频后，原始说明、发布日期、详情更新时间和章节集合持久化；模板渲染的复制结果使用该视频的真实 URL 和发布日期，真实原始说明的剪贴板内容与持久化文本一致；刷新期间行内进度可见，刷新前说明 / 日期缺失、无章节等情况显示明确提示且不会复制半成品。WinUI 自动化测试可后续加入，不应阻塞第一阶段核心架构建立。
 
 ## 13. MVP 范围建议
 
@@ -539,13 +552,13 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 
 1. 主窗口、导航壳和播放列表 CRUD —— 已完成（原生 TitleBar + 可展开 / 收起的 NavigationView、动态播放列表分组、菜单入口、自适应设置和临时通知）。
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
-3. 视频列表和基础元数据 —— 已完成（行操作菜单、自定义代码、`{custom}`、手动状态、移除）。
+3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、按需刷新原始说明 / 发布日期 / 章节、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”仍为规划项）。
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
 5. 任务中心、状态、进度和日志 —— 已完成最小链路：行内状态 / 进度 / ETA、专用任务中心、最近任务列表、状态 / 退出码 / 错误摘要、取消、重试与完整日志查看已实现；更细的日志筛选 / 搜索为后续增强。
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
-7. 文本模板保存和一键复制 —— 部分完成：模板文本与 `{custom}` 值已保存；模板渲染、占位符替换和一键复制尚未接入。
+7. 文本模板保存和一键复制 —— 已完成最小链路：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制；独立模板库 / 命名模板管理仍为后续项。
 
-新版概念图中明确但当前的规划项：视频行的“打开… / 复制… / 重新获取数据”，以及完整的转录 / 翻译步骤。它们不得显示成可点击但没有实际行为的入口。
+新版概念图中明确但当前的规划项：视频行的“打开…”（视频 / 视频原始说明 / 英文字幕 / 中文字幕），以及完整的转录 / 翻译步骤。它们不得显示成可点击但没有实际行为的入口。
 
 第二阶段加入 faster-whisper 与字幕预览；随后再做自定义脚本、LLM 翻译和更复杂的工作流。
 
@@ -570,3 +583,4 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-013 | 创建任务的视频 / 音频流选项由实时 yt-dlp 格式探测结果生成，并持久化精确 format id | 不同视频可供选择的 codec / 质量并不同；探测+精确 `-f` 选择器避免把概念图示例硬编码成不存在的选项，也验证传递的 yt-dlp 参数 | Accepted |
 | ADR-014 | 下载重试通过新的 `DownloadJob` 行保留尝试历史 | `AttemptNumber` 递增 + `RetryOfJobId` 指向旧行即可保留原失败 / 取消记录；避免为当前单一任务类型提前建立独立 JobAttempt 表 | Accepted for MVP |
 | ADR-015 | 主壳使用 WinUI 原生 `TitleBar` + `NavigationView` | 标题栏内建面板开关含 `AnimatedGlobalNavigationButtonVisualSource`，NavigationView 提供一致的展开 / 收起过渡、分层分组、选中指示器、键盘与无障碍行为；复用 Gallery 同款标准控件，移除自绘双侧栏和手写 Storyboard | Accepted |
+| ADR-016 | 播放列表同步保持轻量；完整视频元数据按需经统一 `YtDlpAdapter` 刷新，模板渲染放在 Application 层 | 每个视频描述 / 章节的完整探测耗时且数据量大；只有复制原始说明、日期或章节时才需要。原始 `Description` 与模板输出保持分离，渲染器单次替换并在缺失必填数据时失败，避免写入半成品或二次展开用户数据 | Accepted |

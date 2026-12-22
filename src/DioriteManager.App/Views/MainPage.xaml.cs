@@ -1,12 +1,14 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using DioriteManager.App.ViewModels;
+using DioriteManager.Application.Playlists;
 using DioriteManager.Core.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace DioriteManager.App.Views;
 
@@ -391,6 +393,112 @@ public sealed partial class MainPage : Page
         {
             ViewModel.ApplyPlaylistDetail(updated);
             ViewModel.ShowInfo("已保存视频元数据。");
+        }
+    }
+
+    private void OnCopyVideoUrlMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            CopyVideoText(item.Url, "该视频没有可用的 URL。", "已复制视频 URL。");
+        }
+    }
+
+    private void OnCopyVideoTitleMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        if (string.Equals(item.Title, "(未知标题)", StringComparison.Ordinal))
+        {
+            ViewModel.ShowError("该视频尚未获取有效标题，请先执行“重新获取数据”。");
+            return;
+        }
+
+        CopyVideoText(item.Title, "该视频没有可用的标题。", "已复制视频标题。");
+    }
+
+    private void OnCopyVideoDescriptionMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        if (!item.HasDetailsMetadata)
+        {
+            ViewModel.ShowError("尚未获取该视频的原始说明，请先在视频菜单中执行“重新获取数据”。");
+            return;
+        }
+
+        CopyVideoText(item.Description, "该视频没有可复制的原始说明。", "已复制视频原始说明。");
+    }
+
+    private void OnCopyGeneratedDescriptionMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        var rendered = ViewModel.RenderGeneratedDescription(item);
+        if (!rendered.IsSuccess)
+        {
+            ViewModel.ShowError(rendered.ErrorMessage ?? "无法生成视频简介。");
+            return;
+        }
+
+        CopyVideoText(rendered.Text, "模板生成的简介为空。", "已复制由模板生成的简介。");
+    }
+
+    private void OnCopyChaptersMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        if (!item.HasDetailsMetadata)
+        {
+            ViewModel.ShowError("尚未获取该视频的章节信息，请先在视频菜单中执行“重新获取数据”。");
+            return;
+        }
+
+        CopyVideoText(
+            item.Chapters.Count == 0 ? null : VideoChapterTextFormatter.Format(item.Chapters),
+            "该视频没有章节目录。",
+            "已复制章节时间戳。");
+    }
+
+    private async void OnRefreshVideoMetadataMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            await ViewModel.RefreshVideoMetadataAsync(item);
+        }
+    }
+
+    private void CopyVideoText(string? text, string emptyMessage, string successMessage)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ViewModel.ShowError(emptyMessage);
+            return;
+        }
+
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(text);
+            Clipboard.SetContent(package);
+            Clipboard.Flush();
+            ViewModel.ShowInfo(successMessage);
+        }
+        catch (Exception exception)
+        {
+            ViewModel.ShowError($"复制到剪贴板失败：{exception.Message}");
         }
     }
 
