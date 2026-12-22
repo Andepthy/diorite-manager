@@ -86,8 +86,9 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
                 0);
         }
 
-        var outputs = FindOutputFiles(request.OutputDirectory, request.ExternalId);
-        if (outputs.Count == 0)
+        var inspection = DownloadOutputInspector.Inspect(request.OutputDirectory, request.ExternalId);
+        var missingOutputs = GetMissingOutputs(request.Options, inspection);
+        if (missingOutputs.Count > 0)
         {
             return new YtDlpDownloadResult(
                 false,
@@ -95,8 +96,8 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
                 result.StandardOutput,
                 result.StandardError,
                 result.Duration,
-                "yt-dlp 已退出，但未在工作文件夹中找到此次任务的输出文件。",
-                0);
+                $"yt-dlp 已退出，但缺少预期输出：{string.Join("、", missingOutputs)}。",
+                inspection.CompletedFiles.Count);
         }
 
         return new YtDlpDownloadResult(
@@ -106,7 +107,7 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
             result.StandardError,
             result.Duration,
             null,
-            outputs.Count);
+            inspection.CompletedFiles.Count);
     }
 
     public static IReadOnlyList<string> BuildArguments(YtDlpDownloadRequest request)
@@ -159,6 +160,11 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
     public static string BuildFormatSelector(DownloadJobOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        var explicitSelector = TryBuildExplicitFormatSelector(options);
+        if (explicitSelector is not null)
+        {
+            return explicitSelector;
+        }
 
         var videoCodec = options.VideoCodec switch
         {
@@ -200,6 +206,43 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         throw new InvalidOperationException("下载视频时至少需要选择视频流或音频流。");
     }
 
+    /// <summary>
+    /// New tasks persist exact format ids selected from the live yt-dlp format probe.
+    /// Missing ids are only allowed for legacy queued tasks created before that feature;
+    /// those fall back to the old codec/quality selector.
+    /// </summary>
+    public static string? TryBuildExplicitFormatSelector(DownloadJobOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.DownloadVideo)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        if (options.IncludeVideoStream)
+        {
+            if (!YtDlpAdapter.IsSafeFormatId(options.VideoFormatId))
+            {
+                return null;
+            }
+
+            parts.Add(options.VideoFormatId!);
+        }
+
+        if (options.IncludeAudioStream)
+        {
+            if (!YtDlpAdapter.IsSafeFormatId(options.AudioFormatId))
+            {
+                return null;
+            }
+
+            parts.Add(options.AudioFormatId!);
+        }
+
+        return parts.Count == 0 ? null : string.Join('+', parts);
+    }
+
     public static bool TryParseProgress(string line, out YtDlpDownloadProgress progress)
     {
         progress = new YtDlpDownloadProgress(0, null);
@@ -238,20 +281,27 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         return true;
     }
 
-    private static IReadOnlyList<string> FindOutputFiles(string directory, string externalId)
+    private static IReadOnlyList<string> GetMissingOutputs(
+        DownloadJobOptions options,
+        DownloadOutputInspection inspection)
     {
-        var suffix = $" [{externalId}]";
-        var results = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
+        var missing = new List<string>();
+        if (options.DownloadVideo && inspection.MediaFileCount == 0)
         {
-            var name = Path.GetFileNameWithoutExtension(file);
-            if (name.EndsWith(suffix, StringComparison.Ordinal))
-            {
-                results.Add(file);
-            }
+            missing.Add("视频/音频文件");
         }
 
-        return results;
+        if (options.DownloadThumbnail && inspection.ThumbnailFileCount == 0)
+        {
+            missing.Add("缩略图");
+        }
+
+        if (options.DownloadDescription && inspection.DescriptionFileCount == 0)
+        {
+            missing.Add("说明文件");
+        }
+
+        return missing;
     }
 
     private static string SummarizeError(string standardError, string standardOutput)

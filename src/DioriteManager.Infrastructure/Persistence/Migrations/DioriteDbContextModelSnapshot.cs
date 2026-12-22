@@ -37,6 +37,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long?>("FinishedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -52,6 +55,14 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
 
                     b.Property<double?>("ProgressPercent")
                         .HasColumnType("REAL");
+
+                    b.Property<bool>("RecoveryChecked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid?>("RetryOfJobId")
+                        .HasColumnType("TEXT");
 
                     b.Property<long?>("StartedAtUtc")
                         .HasColumnType("INTEGER");
@@ -250,6 +261,10 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                             b1.Property<int>("AudioCodec")
                                 .HasColumnType("INTEGER");
 
+                            b1.Property<string>("AudioFormatId")
+                                .HasMaxLength(128)
+                                .HasColumnType("TEXT");
+
                             b1.Property<int>("AudioQuality")
                                 .HasColumnType("INTEGER");
 
@@ -270,6 +285,10 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
 
                             b1.Property<int>("VideoCodec")
                                 .HasColumnType("INTEGER");
+
+                            b1.Property<string>("VideoFormatId")
+                                .HasMaxLength(128)
+                                .HasColumnType("TEXT");
 
                             b1.Property<int>("VideoQuality")
                                 .HasColumnType("INTEGER");

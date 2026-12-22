@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
 using DioriteManager.Application.Downloads;
@@ -22,12 +23,24 @@ public interface IDownloadJobService
         Guid playlistItemId,
         DownloadJobOptions options,
         CancellationToken cancellationToken = default);
+
+    Task<DownloadJobOperationResult> CancelJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default);
+
+    Task<DownloadJobOperationResult> RetryJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DownloadJobSummary>> GetRecentJobsAsync(
+        int take,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
-/// Persists queued download tasks, runs a bounded in-process worker queue, and
-/// mirrors progress to the owning playlist item. Two workers is the documented
-/// default for the yt-dlp download task category.
+/// Persists queued download tasks, runs a bounded in-process worker queue, mirrors
+/// progress to the owning playlist item, and handles cancellation / retry attempts.
+/// Two workers is the documented default for the yt-dlp download task category.
 /// </summary>
 public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 {
@@ -48,6 +61,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         AllowSynchronousContinuations = false
     });
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runningJobs = new();
+    private readonly SemaphoreSlim _transitionGate = new(1, 1);
     private Task[]? _workers;
     private int _started;
 
@@ -75,6 +90,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         }
 
         await _jobRepository.MarkInterruptedAsync(_timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        await AnnotateInterruptedJobsAsync(cancellationToken).ConfigureAwait(false);
         if (Interlocked.Exchange(ref _started, 1) != 0)
         {
             return;
@@ -98,7 +114,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var validationError = DownloadJobValidation.Validate(options);
+        var validationError = DownloadJobValidation.ValidateForCreation(options);
         if (validationError is not null)
         {
             return DownloadJobCreateResult.Failure(validationError);
@@ -129,6 +145,119 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         return DownloadJobCreateResult.Success(job.Id);
     }
 
+    public async Task<DownloadJobOperationResult> CancelJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default)
+    {
+        await _transitionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var job = await _jobRepository.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
+            if (job is null)
+            {
+                return DownloadJobOperationResult.Failure("未找到要取消的任务。");
+            }
+
+            if (job.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued)
+            {
+                job.Status = DownloadJobStatus.Cancelled;
+                job.FinishedAtUtc = _timeProvider.GetUtcNow();
+                job.ProgressPercent = null;
+                job.EtaText = null;
+                job.ErrorSummary = "用户已取消任务。";
+                await _jobRepository.UpdateAsync(job, cancellationToken).ConfigureAwait(false);
+                NotifyPlaylistChanged(job.PlaylistId);
+                return DownloadJobOperationResult.Success(jobId, job.AttemptNumber);
+            }
+
+            if (job.Status == DownloadJobStatus.Running)
+            {
+                job.Status = DownloadJobStatus.CancelRequested;
+                job.EtaText = null;
+                await _jobRepository.UpdateAsync(job, cancellationToken).ConfigureAwait(false);
+                if (_runningJobs.TryGetValue(jobId, out var cancellation))
+                {
+                    try
+                    {
+                        cancellation.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // The worker finished between the status check and the cancel signal.
+                    }
+                }
+
+                NotifyPlaylistChanged(job.PlaylistId);
+                return DownloadJobOperationResult.Success(jobId, job.AttemptNumber);
+            }
+
+            return DownloadJobOperationResult.Failure("任务已结束，无法取消。");
+        }
+        finally
+        {
+            _transitionGate.Release();
+        }
+    }
+
+    public async Task<DownloadJobOperationResult> RetryJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default)
+    {
+        await _transitionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var original = await _jobRepository.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
+            if (original is null)
+            {
+                return DownloadJobOperationResult.Failure("未找到要重试的任务。");
+            }
+
+            if (original.Status is not (DownloadJobStatus.Failed or DownloadJobStatus.Cancelled or DownloadJobStatus.Interrupted))
+            {
+                return DownloadJobOperationResult.Failure("只有失败、已取消或已中断的任务可以重试。");
+            }
+
+            if (await _jobRepository.HasActiveJobAsync(original.PlaylistItemId, cancellationToken).ConfigureAwait(false))
+            {
+                return DownloadJobOperationResult.Failure("该视频已有排队中或进行中的任务。");
+            }
+
+            var nextAttempt = Math.Max(
+                original.AttemptNumber + 1,
+                await _jobRepository.GetMaxAttemptNumberAsync(original.PlaylistItemId, cancellationToken).ConfigureAwait(false) + 1);
+            var retry = new DownloadJob
+            {
+                Id = Guid.NewGuid(),
+                PlaylistId = original.PlaylistId,
+                PlaylistItemId = original.PlaylistItemId,
+                VideoId = original.VideoId,
+                Options = CloneOptions(original.Options),
+                Status = DownloadJobStatus.Queued,
+                AttemptNumber = nextAttempt,
+                RetryOfJobId = original.Id,
+                CreatedAtUtc = _timeProvider.GetUtcNow()
+            };
+
+            if (!await _jobRepository.AddAsync(retry, cancellationToken).ConfigureAwait(false))
+            {
+                return DownloadJobOperationResult.Failure("无法重试任务：视频不存在或已有进行中的任务。");
+            }
+
+            NotifyPlaylistChanged(retry.PlaylistId);
+            await _queue.Writer.WriteAsync(retry.Id, cancellationToken).ConfigureAwait(false);
+            return DownloadJobOperationResult.Success(retry.Id, retry.AttemptNumber);
+        }
+        finally
+        {
+            _transitionGate.Release();
+        }
+    }
+
+    public Task<IReadOnlyList<DownloadJobSummary>> GetRecentJobsAsync(
+        int take,
+        CancellationToken cancellationToken = default) =>
+        _jobRepository.GetRecentSummariesAsync(take, cancellationToken);
+
     public async ValueTask DisposeAsync()
     {
         _queue.Writer.TryComplete();
@@ -146,7 +275,41 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             }
         }
 
+        _transitionGate.Dispose();
         _shutdown.Dispose();
+    }
+
+    private async Task AnnotateInterruptedJobsAsync(CancellationToken cancellationToken)
+    {
+        var interruptedJobs = await _jobRepository.GetInterruptedPendingRecoveryAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var job in interruptedJobs)
+        {
+            string note;
+            try
+            {
+                var context = await _jobRepository.GetContextAsync(job.Id, cancellationToken).ConfigureAwait(false);
+                if (context?.Playlist.WorkingDirectory is not { Length: > 0 } directory ||
+                    !Path.IsPathFullyQualified(directory) ||
+                    !Directory.Exists(directory))
+                {
+                    note = "应用在任务完成前退出，任务已标记为中断。未找到可检查的工作文件夹，无法确认输出文件状态。";
+                }
+                else
+                {
+                    var inspection = DownloadOutputInspector.Inspect(directory, context.Video.ExternalId);
+                    note = inspection.CompletedFiles.Count == 0 && inspection.PartialFiles.Count == 0
+                        ? "应用在任务完成前退出，任务已标记为中断。未检测到此次任务的输出文件或临时文件。"
+                        : $"应用在任务完成前退出，任务已标记为中断。检测到 {inspection.CompletedFiles.Count} 个候选输出文件、" +
+                          $"{inspection.PartialFiles.Count} 个未完成临时文件；无法确认完整性，请检查后重试。";
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                note = Truncate($"应用在任务完成前退出，任务已标记为中断。输出文件检查失败：{exception.Message}", 1800);
+            }
+
+            await _jobRepository.SetRecoveryNoteAsync(job.Id, note, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task WorkerLoopAsync(CancellationToken cancellationToken)
@@ -180,154 +343,221 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         }
     }
 
-    private async Task ProcessJobAsync(Guid jobId, CancellationToken cancellationToken)
+    private async Task ProcessJobAsync(Guid jobId, CancellationToken workerToken)
     {
-        var job = await _jobRepository.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
-        if (job is null || job.Status != DownloadJobStatus.Queued)
+        var initial = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
+        if (initial is null || initial.Status != DownloadJobStatus.Queued)
         {
             return;
         }
 
-        var startedAt = _timeProvider.GetUtcNow();
-        job.Status = DownloadJobStatus.Running;
-        job.StartedAtUtc = startedAt;
-        job.FinishedAtUtc = null;
-        job.ProgressPercent = 0;
-        job.EtaText = null;
-        job.ErrorSummary = null;
-        var logPath = _logWriter.GetLogPath(jobId);
-        job.LogPath = logPath;
-        if (!await _jobRepository.UpdateAsync(job, cancellationToken).ConfigureAwait(false))
+        var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(workerToken);
+        if (!_runningJobs.TryAdd(jobId, jobCancellation))
         {
+            jobCancellation.Dispose();
             return;
         }
 
-        NotifyPlaylistChanged(job.PlaylistId);
-
-        YtDlpDownloadResult? result = null;
-        string? failure = null;
         try
         {
-            await _logWriter.AppendAsync(
-                logPath,
-                $"Job ID: {job.Id}{Environment.NewLine}" +
-                $"Tool: yt-dlp{Environment.NewLine}" +
-                $"Started: {startedAt:O}{Environment.NewLine}",
-                cancellationToken).ConfigureAwait(false);
-
-            var context = await _jobRepository.GetContextAsync(jobId, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("任务关联的播放列表或视频已不存在。");
-            var validationError = DownloadJobValidation.Validate(context.Job.Options);
-            if (validationError is not null)
-            {
-                throw new InvalidOperationException(validationError);
-            }
-
-            if (string.IsNullOrWhiteSpace(context.Video.Url))
-            {
-                throw new InvalidOperationException("视频缺少 URL，无法下载。");
-            }
-
-            var workingDirectory = context.Playlist.WorkingDirectory;
-            if (string.IsNullOrWhiteSpace(workingDirectory))
-            {
-                throw new InvalidOperationException("请先在“编辑播放列表”中配置工作文件夹。");
-            }
-
-            if (!Path.IsPathFullyQualified(workingDirectory))
-            {
-                throw new InvalidOperationException("播放列表的工作文件夹必须是绝对路径。");
-            }
-
-            Directory.CreateDirectory(workingDirectory);
-            var settings = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
-            await _logWriter.AppendAsync(
-                logPath,
-                $"Video ID: {context.Video.ExternalId}{Environment.NewLine}" +
-                $"Working directory: {workingDirectory}{Environment.NewLine}" +
-                $"Options: {DescribeOptions(context.Job.Options)}{Environment.NewLine}",
-                cancellationToken).ConfigureAwait(false);
-
-            var request = new YtDlpDownloadRequest(
-                context.Video.Url,
-                context.Video.ExternalId,
-                workingDirectory,
-                context.Job.Options,
-                settings.YtDlpPath);
-            var progressChannel = Channel.CreateUnbounded<YtDlpDownloadProgress>(new UnboundedChannelOptions
-            {
-                SingleReader = true,
-                SingleWriter = false,
-                AllowSynchronousContinuations = false
-            });
-
-            var pumpTask = PumpProgressAsync(jobId, job.PlaylistId, progressChannel.Reader);
+            var startedAt = _timeProvider.GetUtcNow();
+            DownloadJob? job;
+            await _transitionGate.WaitAsync(workerToken).ConfigureAwait(false);
             try
             {
-                result = await _downloader.DownloadAsync(
-                    request,
-                    progress => progressChannel.Writer.TryWrite(progress),
-                    cancellationToken).ConfigureAwait(false);
+                job = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
+                if (job is null || job.Status != DownloadJobStatus.Queued)
+                {
+                    return;
+                }
+
+                job.Status = DownloadJobStatus.Running;
+                job.StartedAtUtc = startedAt;
+                job.FinishedAtUtc = null;
+                job.ProgressPercent = 0;
+                job.EtaText = null;
+                job.ErrorSummary = null;
+                job.ExitCode = null;
+                job.LogPath = _logWriter.GetLogPath(jobId);
+                if (!await _jobRepository.UpdateAsync(job, workerToken).ConfigureAwait(false))
+                {
+                    return;
+                }
             }
             finally
             {
-                progressChannel.Writer.TryComplete();
-                await pumpTask.ConfigureAwait(false);
+                _transitionGate.Release();
             }
 
-            if (!result.IsSuccess)
+            NotifyPlaylistChanged(job.PlaylistId);
+            var logPath = job.LogPath!;
+            var jobToken = jobCancellation.Token;
+            YtDlpDownloadResult? result = null;
+            string? failure = null;
+
+            try
             {
-                failure = result.ErrorMessage ?? "yt-dlp 下载失败。";
+                await _logWriter.AppendAsync(
+                    logPath,
+                    $"Job ID: {job.Id}{Environment.NewLine}" +
+                    $"Attempt: {job.AttemptNumber}{Environment.NewLine}" +
+                    $"Tool: yt-dlp{Environment.NewLine}" +
+                    $"Started: {startedAt:O}{Environment.NewLine}",
+                    jobToken).ConfigureAwait(false);
+
+                var context = await _jobRepository.GetContextAsync(jobId, jobToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("任务关联的播放列表或视频已不存在。");
+                var validationError = DownloadJobValidation.Validate(context.Job.Options);
+                if (validationError is not null)
+                {
+                    throw new InvalidOperationException(validationError);
+                }
+
+                if (string.IsNullOrWhiteSpace(context.Video.Url))
+                {
+                    throw new InvalidOperationException("视频缺少 URL，无法下载。");
+                }
+
+                var workingDirectory = context.Playlist.WorkingDirectory;
+                if (string.IsNullOrWhiteSpace(workingDirectory))
+                {
+                    throw new InvalidOperationException("请先在“编辑播放列表”中配置工作文件夹。");
+                }
+
+                if (!Path.IsPathFullyQualified(workingDirectory))
+                {
+                    throw new InvalidOperationException("播放列表的工作文件夹必须是绝对路径。");
+                }
+
+                Directory.CreateDirectory(workingDirectory);
+                var settings = await _settingsService.LoadAsync(jobToken).ConfigureAwait(false);
+                await _logWriter.AppendAsync(
+                    logPath,
+                    $"Video ID: {context.Video.ExternalId}{Environment.NewLine}" +
+                    $"Working directory: {workingDirectory}{Environment.NewLine}" +
+                    $"Options: {DescribeOptions(context.Job.Options)}{Environment.NewLine}",
+                    jobToken).ConfigureAwait(false);
+
+                var request = new YtDlpDownloadRequest(
+                    context.Video.Url,
+                    context.Video.ExternalId,
+                    workingDirectory,
+                    context.Job.Options,
+                    settings.YtDlpPath);
+                var progressChannel = Channel.CreateUnbounded<YtDlpDownloadProgress>(new UnboundedChannelOptions
+                {
+                    SingleReader = true,
+                    SingleWriter = false,
+                    AllowSynchronousContinuations = false
+                });
+
+                var pumpTask = PumpProgressAsync(jobId, job.PlaylistId, progressChannel.Reader);
+                try
+                {
+                    result = await _downloader.DownloadAsync(
+                        request,
+                        progress => progressChannel.Writer.TryWrite(progress),
+                        jobToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    progressChannel.Writer.TryComplete();
+                    await pumpTask.ConfigureAwait(false);
+                }
+
+                if (!result.IsSuccess)
+                {
+                    failure = result.ErrorMessage ?? "yt-dlp 下载失败。";
+                }
             }
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            failure = exception.Message;
-        }
-
-        if (result is not null)
-        {
-            await AppendDownloadOutputAsync(logPath, result).ConfigureAwait(false);
-        }
-
-        job.FinishedAtUtc = _timeProvider.GetUtcNow();
-        if (failure is null)
-        {
-            job.Status = DownloadJobStatus.Completed;
-            job.ProgressPercent = 100;
-            job.EtaText = null;
-            job.ErrorSummary = null;
-        }
-        else
-        {
-            job.Status = DownloadJobStatus.Failed;
-            job.ProgressPercent = null;
-            job.EtaText = null;
-            job.ErrorSummary = Truncate(failure, 1800);
-        }
-
-        try
-        {
-            await _logWriter.AppendAsync(
-                logPath,
-                $"Finished: {job.FinishedAtUtc:O}{Environment.NewLine}" +
-                $"Status: {job.Status}{Environment.NewLine}" +
-                (job.ErrorSummary is null ? string.Empty : $"Error: {job.ErrorSummary}{Environment.NewLine}"),
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            Debug.WriteLine($"Unable to append job footer to {logPath}: {exception}");
-            if (job.Status == DownloadJobStatus.Completed)
+            catch (OperationCanceledException) when (workerToken.IsCancellationRequested)
             {
-                job.Status = DownloadJobStatus.Failed;
-                job.ProgressPercent = null;
-                job.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
+                // Application shutdown: leave the persisted Running state for startup recovery.
+                throw;
+            }
+            catch (OperationCanceledException) when (jobCancellation.IsCancellationRequested)
+            {
+                // User cancellation is finalized below.
+            }
+            catch (Exception exception)
+            {
+                failure = exception.Message;
+            }
+
+            if (result is not null)
+            {
+                await AppendDownloadOutputAsync(logPath, result).ConfigureAwait(false);
+            }
+
+            await _transitionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                var latest = await _jobRepository.GetAsync(jobId, CancellationToken.None).ConfigureAwait(false) ?? job;
+                var canceled = jobCancellation.IsCancellationRequested ||
+                               latest.Status == DownloadJobStatus.CancelRequested;
+                latest.FinishedAtUtc = _timeProvider.GetUtcNow();
+                latest.ExitCode = result?.ExitCode;
+                latest.LogPath = logPath;
+                latest.EtaText = null;
+
+                if (canceled)
+                {
+                    latest.Status = DownloadJobStatus.Cancelled;
+                    latest.ProgressPercent = null;
+                    latest.ErrorSummary = "用户已取消任务。";
+                }
+                else if (failure is not null || result is not { IsSuccess: true })
+                {
+                    latest.Status = DownloadJobStatus.Failed;
+                    latest.ProgressPercent = null;
+                    latest.ErrorSummary = Truncate(failure ?? result?.ErrorMessage ?? "yt-dlp 下载失败。", 1800);
+                }
+                else
+                {
+                    latest.Status = DownloadJobStatus.Completed;
+                    latest.ProgressPercent = 100;
+                    latest.ErrorSummary = null;
+                }
+
+                try
+                {
+                    await _logWriter.AppendAsync(
+                        logPath,
+                        $"Finished: {latest.FinishedAtUtc:O}{Environment.NewLine}" +
+                        $"Status: {latest.Status}{Environment.NewLine}" +
+                        $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
+                        (latest.ErrorSummary is null ? string.Empty : $"Error: {latest.ErrorSummary}{Environment.NewLine}"),
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    Debug.WriteLine($"Unable to append job footer to {logPath}: {exception}");
+                    if (latest.Status == DownloadJobStatus.Completed)
+                    {
+                        latest.Status = DownloadJobStatus.Failed;
+                        latest.ProgressPercent = null;
+                        latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
+                    }
+                }
+
+                await _jobRepository.UpdateAsync(latest, CancellationToken.None).ConfigureAwait(false);
+                NotifyPlaylistChanged(latest.PlaylistId);
+            }
+            finally
+            {
+                _transitionGate.Release();
             }
         }
+        finally
+        {
+            if (_runningJobs.TryGetValue(jobId, out var registered) &&
+                ReferenceEquals(registered, jobCancellation))
+            {
+                _runningJobs.TryRemove(jobId, out _);
+            }
 
-        await _jobRepository.UpdateAsync(job, cancellationToken).ConfigureAwait(false);
-        NotifyPlaylistChanged(job.PlaylistId);
+            jobCancellation.Dispose();
+        }
     }
 
     private async Task PumpProgressAsync(
@@ -336,10 +566,19 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         ChannelReader<YtDlpDownloadProgress> reader)
     {
         var lastWriteAt = DateTimeOffset.MinValue;
+        var highestPercent = 0d;
         try
         {
             await foreach (var progress in reader.ReadAllAsync().ConfigureAwait(false))
             {
+                if (progress.Percent < highestPercent)
+                {
+                    // yt-dlp reports video and audio downloads separately. Do not let
+                    // the second stream reset the visible task progress back to 0.
+                    continue;
+                }
+
+                highestPercent = progress.Percent;
                 var now = _timeProvider.GetUtcNow();
                 if (progress.Percent < 100 && now - lastWriteAt < ProgressWriteInterval)
                 {
@@ -420,15 +659,16 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         VideoQuality = source.VideoQuality,
         IncludeAudioStream = source.IncludeAudioStream,
         AudioCodec = source.AudioCodec,
-        AudioQuality = source.AudioQuality
+        AudioQuality = source.AudioQuality,
+        VideoFormatId = source.VideoFormatId,
+        AudioFormatId = source.AudioFormatId
     };
 
     private static string DescribeOptions(DownloadJobOptions options) =>
         $"video={options.DownloadVideo}, thumbnail={options.DownloadThumbnail}, " +
         $"description={options.DownloadDescription}, videoStream={options.IncludeVideoStream}, " +
-        $"videoCodec={options.VideoCodec}, videoQuality={options.VideoQuality}, " +
-        $"audioStream={options.IncludeAudioStream}, audioCodec={options.AudioCodec}, " +
-        $"audioQuality={options.AudioQuality}";
+        $"videoFormat={options.VideoFormatId ?? "(legacy selector)"}, " +
+        $"audioStream={options.IncludeAudioStream}, audioFormat={options.AudioFormatId ?? "(legacy selector)"}";
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength] + "…";

@@ -1,6 +1,7 @@
 using DioriteManager.App.Services;
 using DioriteManager.App.ViewModels;
 using DioriteManager.Application.Abstractions;
+using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Application.Settings;
@@ -23,6 +24,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPlaylistService, PlaylistService>();
         services.AddSingleton<IPlaylistSyncService, PlaylistSyncService>();
+        services.AddSingleton<IDownloadFormatService, DownloadFormatService>();
         services.AddSingleton<IDownloadJobService, DownloadJobService>();
         services.AddSingleton<IFolderPickerService, WinUIFolderPickerService>();
         services.AddSingleton<IFolderLauncher, WinUIFolderLauncher>();

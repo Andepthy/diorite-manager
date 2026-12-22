@@ -123,6 +123,7 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.Property(j => j.EtaText).HasMaxLength(64);
             entity.Property(j => j.ErrorSummary).HasMaxLength(2048);
             entity.Property(j => j.LogPath).HasMaxLength(PlaylistValidation.MaxPathLength);
+            entity.Property(j => j.RecoveryChecked).HasDefaultValue(false).IsRequired();
 
             entity.Property(j => j.CreatedAtUtc).HasConversion(dateTimeOffsetConverter);
             entity.Property(j => j.StartedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
@@ -134,6 +135,8 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
                 options.Property(o => o.VideoQuality).HasConversion<int>();
                 options.Property(o => o.AudioCodec).HasConversion<int>();
                 options.Property(o => o.AudioQuality).HasConversion<int>();
+                options.Property(o => o.VideoFormatId).HasMaxLength(128);
+                options.Property(o => o.AudioFormatId).HasMaxLength(128);
             });
 
             entity.HasOne<PlaylistItem>()

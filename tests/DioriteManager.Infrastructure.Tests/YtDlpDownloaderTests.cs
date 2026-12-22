@@ -114,11 +114,103 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture [fake-download-id].mp4")));
     }
 
+    [Fact]
+    public void BuildFormatSelector_UsesExactProbedFormatIdsForNewTasks()
+    {
+        var both = new DownloadJobOptions { VideoFormatId = "313", AudioFormatId = "251" };
+        Assert.Equal("313+251", YtDlpDownloader.BuildFormatSelector(both));
+
+        var audioOnly = new DownloadJobOptions
+        {
+            IncludeVideoStream = false,
+            IncludeAudioStream = true,
+            VideoFormatId = "313",
+            AudioFormatId = "251"
+        };
+        Assert.Equal("251", YtDlpDownloader.BuildFormatSelector(audioOnly));
+
+        var videoOnly = new DownloadJobOptions
+        {
+            IncludeVideoStream = true,
+            IncludeAudioStream = false,
+            VideoFormatId = "313",
+            AudioFormatId = "251"
+        };
+        Assert.Equal("313", YtDlpDownloader.BuildFormatSelector(videoOnly));
+
+        var unsafeId = new DownloadJobOptions { VideoFormatId = "313+best", AudioFormatId = "251" };
+        Assert.Null(YtDlpDownloader.TryBuildExplicitFormatSelector(unsafeId));
+    }
+
+    [Fact]
+    public async Task DownloadAsync_FailsWhenExpectedOutputCategoryIsMissing()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        var downloader = new YtDlpDownloader(new ExitZeroStubRunner());
+        var request = new YtDlpDownloadRequest(
+            "https://www.youtube.com/watch?v=missing-output",
+            "missing-output",
+            _tempDirectory,
+            new DownloadJobOptions
+            {
+                VideoFormatId = "313",
+                AudioFormatId = "251"
+            },
+            FakeProcessLocator.ExecutablePath);
+
+        var result = await downloader.DownloadAsync(request);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("缺少预期输出", result.ErrorMessage);
+        Assert.Contains("视频/音频文件", result.ErrorMessage);
+        Assert.Contains("缩略图", result.ErrorMessage);
+        Assert.Contains("说明文件", result.ErrorMessage);
+    }
+
+    [Fact]
+    public void DownloadOutputInspector_SeparatesCompletedAndPartialFilesForTheVideo()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].mp4"), "media");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].png"), "thumb");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].description"), "desc");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].mp4.part"), "partial");
+        File.WriteAllText(Path.Combine(_tempDirectory, "Other [zzz].mp4"), "other");
+
+        var inspection = DioriteManager.Application.Downloads.DownloadOutputInspector.Inspect(_tempDirectory, "abc");
+
+        Assert.Equal(3, inspection.CompletedFiles.Count);
+        Assert.Single(inspection.PartialFiles);
+        Assert.Equal(1, inspection.MediaFileCount);
+        Assert.Equal(1, inspection.ThumbnailFileCount);
+        Assert.Equal(1, inspection.DescriptionFileCount);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory))
         {
             Directory.Delete(_tempDirectory, recursive: true);
         }
+    }
+
+    private sealed class ExitZeroStubRunner : DioriteManager.Application.Processes.IProcessRunner
+    {
+        public Task<DioriteManager.Application.Processes.ProcessRunResult> RunAsync(
+            DioriteManager.Application.Processes.ProcessRunRequest request,
+            CancellationToken cancellationToken = default) => RunAsync(request, null, cancellationToken);
+
+        public Task<DioriteManager.Application.Processes.ProcessRunResult> RunAsync(
+            DioriteManager.Application.Processes.ProcessRunRequest request,
+            Action<DioriteManager.Application.Processes.ProcessOutputLine>? onOutputLine,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new DioriteManager.Application.Processes.ProcessRunResult(
+                DioriteManager.Application.Processes.ProcessRunStatus.Completed,
+                0,
+                string.Empty,
+                string.Empty,
+                TimeSpan.FromMilliseconds(1),
+                false,
+                false));
     }
 }

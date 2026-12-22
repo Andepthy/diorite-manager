@@ -14,6 +14,7 @@ public sealed class PlaylistVideoRowViewModel
     public string EtaText { get; }
     public string CustomCode { get; }
     public string CustomPlaceholder { get; }
+    public string? Url { get; }
 
     public PlaylistVideoRowViewModel(PlaylistVideoItemDto dto)
     {
@@ -26,6 +27,7 @@ public sealed class PlaylistVideoRowViewModel
         EtaText = string.IsNullOrWhiteSpace(dto.EtaText) ? string.Empty : dto.EtaText;
         CustomCode = dto.IsCodeCustom ? dto.Code : string.Empty;
         CustomPlaceholder = dto.CustomPlaceholder ?? string.Empty;
+        Url = dto.Url;
     }
 
     public Guid VideoId { get; }

@@ -63,6 +63,12 @@ public sealed class DownloadJobOptions
     public DownloadAudioCodec AudioCodec { get; set; } = DownloadAudioCodec.Opus;
 
     public DownloadAudioQuality AudioQuality { get; set; } = DownloadAudioQuality.Medium;
+
+    /// <summary>Exact yt-dlp video-only format id selected from a live format probe.</summary>
+    public string? VideoFormatId { get; set; }
+
+    /// <summary>Exact yt-dlp audio-only format id selected from a live format probe.</summary>
+    public string? AudioFormatId { get; set; }
 }
 
 public static class DownloadJobValidation
@@ -83,6 +89,43 @@ public static class DownloadJobValidation
 
         return null;
     }
+
+    public static bool HasCompleteExplicitFormats(DownloadJobOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.DownloadVideo)
+        {
+            return true;
+        }
+
+        if (options.IncludeVideoStream && !IsSafeFormatId(options.VideoFormatId))
+        {
+            return false;
+        }
+
+        if (options.IncludeAudioStream && !IsSafeFormatId(options.AudioFormatId))
+        {
+            return false;
+        }
+
+        return options.IncludeVideoStream || options.IncludeAudioStream;
+    }
+
+    public static string? ValidateForCreation(DownloadJobOptions options)
+    {
+        var basicError = Validate(options);
+        if (basicError is not null)
+        {
+            return basicError;
+        }
+
+        return HasCompleteExplicitFormats(options) ? null : "请先获取并选择可用的视频流 / 音频流格式。";
+    }
+
+    public static bool IsSafeFormatId(string? formatId) =>
+        !string.IsNullOrWhiteSpace(formatId) &&
+        formatId.Length <= 64 &&
+        formatId.All(character => char.IsLetterOrDigit(character) || character is '_' or '-' or '.');
 }
 
 /// <summary>
@@ -111,7 +154,13 @@ public sealed class DownloadJob
 
     public string? LogPath { get; set; }
 
+    public int? ExitCode { get; set; }
+
     public int AttemptNumber { get; set; } = 1;
+
+    public Guid? RetryOfJobId { get; set; }
+
+    public bool RecoveryChecked { get; set; }
 
     public DateTimeOffset CreatedAtUtc { get; set; }
 
@@ -132,3 +181,32 @@ public sealed record DownloadJobCreateResult(bool IsSuccess, Guid JobId, string?
 
     public static DownloadJobCreateResult Failure(string errorMessage) => new(false, Guid.Empty, errorMessage);
 }
+
+public sealed record DownloadJobOperationResult(bool IsSuccess, Guid JobId, int AttemptNumber, string? ErrorMessage)
+{
+    public static DownloadJobOperationResult Success(Guid jobId, int attemptNumber = 0) =>
+        new(true, jobId, attemptNumber, null);
+
+    public static DownloadJobOperationResult Failure(string errorMessage) =>
+        new(false, Guid.Empty, 0, errorMessage);
+}
+
+public sealed record DownloadJobSummary(
+    Guid Id,
+    Guid PlaylistId,
+    Guid PlaylistItemId,
+    Guid VideoId,
+    string VideoTitle,
+    string PlaylistName,
+    string ItemCode,
+    DownloadJobStatus Status,
+    int AttemptNumber,
+    int? ExitCode,
+    double? ProgressPercent,
+    string? EtaText,
+    string? ErrorSummary,
+    string? LogPath,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? StartedAtUtc,
+    DateTimeOffset? FinishedAtUtc,
+    Guid? RetryOfJobId);

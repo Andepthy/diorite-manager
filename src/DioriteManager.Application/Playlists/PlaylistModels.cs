@@ -21,7 +21,8 @@ public sealed record PlaylistVideoItemDto(
     int Position,
     bool IsCodeCustom = false,
     string? CustomPlaceholder = null,
-    double? DownloadProgressPercent = null);
+    double? DownloadProgressPercent = null,
+    string? Url = null);
 
 public sealed record PlaylistDetailDto(
     Guid Id,

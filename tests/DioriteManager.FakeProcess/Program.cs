@@ -36,10 +36,33 @@ const string playlistFixture = """
 }
 """;
 
+const string formatFixture = """
+{
+  "title": "Fake format fixture",
+  "formats": [
+    { "format_id": "602", "ext": "mp4", "vcodec": "vp09.00.10.08", "acodec": "none", "height": 144, "fps": 13, "tbr": 78.5, "protocol": "m3u8_native" },
+    { "format_id": "313", "ext": "webm", "vcodec": "vp9", "acodec": "none", "height": 2160, "fps": 25, "tbr": 13466, "protocol": "https" },
+    { "format_id": "401", "ext": "mp4", "vcodec": "av01.0.12M.08", "acodec": "none", "height": 2160, "fps": 25, "tbr": 9024, "protocol": "https" },
+    { "format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "height": 1080, "fps": 25, "tbr": 3038, "protocol": "https" },
+    { "format_id": "248", "ext": "webm", "vcodec": "vp9", "acodec": "none", "height": 1080, "fps": 25, "tbr": 1158, "protocol": "https" },
+    { "format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129.5, "asr": 44100, "protocol": "https" },
+    { "format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 128.9, "asr": 48000, "protocol": "https" }
+  ]
+}
+""";
+
 Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-if (args.Contains("--dump-single-json", StringComparer.Ordinal))
+if (args.Contains("--flat-playlist", StringComparer.Ordinal) &&
+    args.Contains("--dump-single-json", StringComparer.Ordinal))
 {
     Console.Out.Write(playlistFixture);
+    return 0;
+}
+
+if (args.Contains("--skip-download", StringComparer.Ordinal) &&
+    args.Contains("--dump-single-json", StringComparer.Ordinal))
+{
+    Console.Out.Write(formatFixture);
     return 0;
 }
 
@@ -60,7 +83,12 @@ if (args.Contains("--progress", StringComparer.Ordinal))
 
     Console.Error.WriteLine("[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:30");
     Console.Error.Flush();
-    await Task.Delay(900);
+    var delayMilliseconds = int.TryParse(
+        Environment.GetEnvironmentVariable("DIORITE_FAKE_DOWNLOAD_DELAY_MS"),
+        out var configuredDelay) && configuredDelay >= 0
+        ? configuredDelay
+        : videoId.StartsWith("video-", StringComparison.Ordinal) ? 1400 : 900;
+    await Task.Delay(delayMilliseconds);
     Console.Error.WriteLine("[download] 100% of 1.00MiB in 00:01");
     Console.Error.Flush();
 

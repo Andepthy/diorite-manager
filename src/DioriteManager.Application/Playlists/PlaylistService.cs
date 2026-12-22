@@ -282,7 +282,8 @@ public sealed class PlaylistService : IPlaylistService
                 i.Position,
                 i.IsCodeCustom,
                 i.CustomPlaceholder,
-                i.DownloadProgressPercent))
+                i.DownloadProgressPercent,
+                i.Video?.Url))
             .ToList();
 
         return new PlaylistDetailDto(

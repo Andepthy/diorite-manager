@@ -282,6 +282,80 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnCancelJobClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: JobListItemViewModel job })
+        {
+            await ViewModel.CancelJobAsync(job);
+        }
+    }
+
+    private async void OnRetryJobClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: JobListItemViewModel job })
+        {
+            await ViewModel.RetryJobAsync(job);
+        }
+    }
+
+    private async void OnViewJobLogClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: JobListItemViewModel job } ||
+            string.IsNullOrWhiteSpace(job.LogPath))
+        {
+            return;
+        }
+
+        string logText;
+        try
+        {
+            if (!File.Exists(job.LogPath))
+            {
+                ViewModel.ShowError("日志文件不存在或已被移除。");
+                return;
+            }
+
+            logText = await File.ReadAllTextAsync(job.LogPath);
+            if (logText.Length > 200_000)
+            {
+                logText = "…（仅显示末尾 200,000 个字符）…" + Environment.NewLine + logText[^200_000..];
+            }
+        }
+        catch (Exception exception)
+        {
+            ViewModel.ShowError($"读取任务日志失败：{exception.Message}");
+            return;
+        }
+
+        var logView = new TextBlock
+        {
+            Text = logText,
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            FontSize = 12
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = $"任务日志 · 第 {job.AttemptNumber} 次尝试",
+            CloseButtonText = "关闭",
+            Content = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                MinWidth = 480,
+                MaxWidth = 760,
+                MinHeight = 200,
+                MaxHeight = 420,
+                Content = logView
+            },
+            CornerRadius = new CornerRadius(10)
+        };
+        await dialog.ShowAsync();
+    }
+
     private async Task ShowEditDialogAsync(Guid playlistId)
     {
         var detail = await ViewModel.GetPlaylistDetailForEditAsync(playlistId);

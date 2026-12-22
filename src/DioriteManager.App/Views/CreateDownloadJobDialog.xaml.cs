@@ -13,6 +13,11 @@ public sealed partial class CreateDownloadJobDialog : ContentDialog
         InitializeComponent();
     }
 
+    private async void OnDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+    {
+        await ViewModel.LoadFormatsAsync();
+    }
+
     private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         var deferral = args.GetDeferral();

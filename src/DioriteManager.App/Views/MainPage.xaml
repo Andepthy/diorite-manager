@@ -732,30 +732,172 @@
         </Border>
       </Grid>
 
-      <!-- Logs View placeholder -->
-      <StackPanel
+      <!-- Task center / log browser -->
+      <Grid
         Grid.Row="1"
-        Spacing="16"
-        MaxWidth="720"
-        HorizontalAlignment="Left"
+        RowSpacing="16"
         Visibility="{x:Bind ViewModel.IsLogsSectionVisible, Mode=OneWay}">
-        <TextBlock Text="日志" Style="{StaticResource TitleLargeTextBlockStyle}" />
-        <Border
-          Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-          BorderThickness="1"
-          CornerRadius="8"
-          Padding="20">
-          <StackPanel Spacing="6">
-            <TextBlock Text="任务日志浏览器尚未接入" Style="{StaticResource BodyStrongTextBlockStyle}" />
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <StackPanel Spacing="2">
+            <TextBlock Text="日志" Style="{StaticResource TitleLargeTextBlockStyle}" />
             <TextBlock
-              Text="下载任务的完整日志保存在应用数据目录的 logs\jobs 文件夹下。"
-              TextWrapping="Wrap"
+              Text="下载任务历史与运行日志"
               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
               Style="{StaticResource BodyTextBlockStyle}" />
           </StackPanel>
-        </Border>
-      </StackPanel>
+          <Button
+            Grid.Column="1"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Center"
+            Command="{x:Bind ViewModel.RefreshJobsCommand}"
+            AutomationProperties.Name="刷新任务记录">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon Glyph="&#xE72C;" FontSize="14" />
+              <TextBlock Text="刷新" />
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <Grid Grid.Row="1">
+          <ListView
+            ItemsSource="{x:Bind ViewModel.Jobs, Mode=OneWay}"
+            SelectionMode="None"
+            IsItemClickEnabled="False"
+            Padding="0,0,0,8"
+            AutomationProperties.Name="下载任务记录">
+            <ListView.ItemContainerStyle>
+              <Style TargetType="ListViewItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0,0,0,8" />
+              </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+              <DataTemplate x:DataType="vm:JobListItemViewModel">
+                <Border
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="16">
+                  <StackPanel Spacing="8">
+                    <Grid ColumnSpacing="12">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <StackPanel Spacing="2">
+                        <TextBlock
+                          Text="{x:Bind VideoTitle}"
+                          Style="{StaticResource BodyStrongTextBlockStyle}"
+                          TextTrimming="CharacterEllipsis"
+                          ToolTipService.ToolTip="{x:Bind VideoTitle}" />
+                        <TextBlock
+                          Text="{x:Bind Subtitle}"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          Style="{StaticResource CaptionTextBlockStyle}" />
+                      </StackPanel>
+                      <TextBlock
+                        Grid.Column="1"
+                        Text="{x:Bind StatusText}"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        VerticalAlignment="Top" />
+                    </Grid>
+
+                    <ProgressBar
+                      Maximum="100"
+                      Value="{x:Bind ProgressValue}"
+                      Visibility="{x:Bind ShowProgress}"
+                      Height="4" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                      <TextBlock
+                        Text="{x:Bind EtaText}"
+                        Visibility="{x:Bind HasEta}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                      <TextBlock
+                        Text="{x:Bind ExitCodeText}"
+                        Visibility="{x:Bind HasExitCode}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                    </StackPanel>
+
+                    <TextBlock
+                      Text="{x:Bind ErrorSummary}"
+                      Visibility="{x:Bind HasErrorSummary}"
+                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                      Style="{StaticResource CaptionTextBlockStyle}"
+                      TextWrapping="Wrap" />
+
+                    <StackPanel
+                      Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+                      <Button
+                        Content="取消"
+                        Tag="{x:Bind}"
+                        Click="OnCancelJobClick"
+                        Visibility="{x:Bind CanCancel}"
+                        AutomationProperties.Name="取消下载任务" />
+                      <Button
+                        Content="重试"
+                        Tag="{x:Bind}"
+                        Click="OnRetryJobClick"
+                        Visibility="{x:Bind CanRetry}"
+                        AutomationProperties.Name="重试下载任务" />
+                      <Button
+                        Content="查看日志"
+                        Tag="{x:Bind}"
+                        Click="OnViewJobLogClick"
+                        Visibility="{x:Bind HasLog}"
+                        AutomationProperties.Name="查看任务日志" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ListView.ItemTemplate>
+          </ListView>
+
+          <StackPanel
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Spacing="10"
+            Visibility="{x:Bind ViewModel.ShowEmptyJobsState, Mode=OneWay}">
+            <FontIcon
+              Glyph="&#xE81C;"
+              FontSize="28"
+              Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock
+              Text="还没有下载任务"
+              Style="{StaticResource BodyStrongTextBlockStyle}"
+              HorizontalAlignment="Center" />
+            <TextBlock
+              Text="在播放列表的视频行菜单中选择“创建任务”开始下载。"
+              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+              Style="{StaticResource CaptionTextBlockStyle}"
+              TextAlignment="Center" />
+          </StackPanel>
+
+          <ProgressRing
+            Width="32"
+            Height="32"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            IsActive="{x:Bind ViewModel.IsLoadingJobs, Mode=OneWay}"
+            Visibility="{x:Bind ViewModel.IsLoadingJobs, Mode=OneWay}"
+            AutomationProperties.Name="正在加载任务记录" />
+        </Grid>
+      </Grid>
 
       <!-- Settings View -->
       <ScrollViewer

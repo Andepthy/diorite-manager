@@ -128,6 +128,68 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<DownloadJobSummary>> GetRecentSummariesAsync(
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        if (take <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(take));
+        }
+
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await (
+                from job in dbContext.DownloadJobs.AsNoTracking()
+                join video in dbContext.Videos.AsNoTracking() on job.VideoId equals video.Id
+                join playlist in dbContext.Playlists.AsNoTracking() on job.PlaylistId equals playlist.Id
+                join item in dbContext.PlaylistItems.AsNoTracking() on job.PlaylistItemId equals item.Id
+                orderby job.CreatedAtUtc descending
+                select new DownloadJobSummary(
+                    job.Id,
+                    job.PlaylistId,
+                    job.PlaylistItemId,
+                    job.VideoId,
+                    video.Title,
+                    playlist.Name,
+                    item.Code,
+                    job.Status,
+                    job.AttemptNumber,
+                    job.ExitCode,
+                    job.ProgressPercent,
+                    job.EtaText,
+                    job.ErrorSummary,
+                    job.LogPath,
+                    job.CreatedAtUtc,
+                    job.StartedAtUtc,
+                    job.FinishedAtUtc,
+                    job.RetryOfJobId))
+            .Take(take)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<int> GetMaxAttemptNumberAsync(Guid playlistItemId, CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await dbContext.DownloadJobs
+            .AsNoTracking()
+            .Where(job => job.PlaylistItemId == playlistItemId)
+            .Select(job => (int?)job.AttemptNumber)
+            .MaxAsync(cancellationToken)
+            .ConfigureAwait(false) ?? 0;
+    }
+
+    public async Task<IReadOnlyList<DownloadJob>> GetInterruptedPendingRecoveryAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await dbContext.DownloadJobs
+            .AsNoTracking()
+            .Where(job => job.Status == DownloadJobStatus.Interrupted && !job.RecoveryChecked)
+            .OrderBy(job => job.FinishedAtUtc)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
     public async Task<bool> UpdateAsync(DownloadJob job, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -147,7 +209,10 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         existing.EtaText = job.EtaText;
         existing.ErrorSummary = job.ErrorSummary;
         existing.LogPath = job.LogPath;
+        existing.ExitCode = job.ExitCode;
         existing.AttemptNumber = job.AttemptNumber;
+        existing.RetryOfJobId = job.RetryOfJobId;
+        existing.RecoveryChecked = job.RecoveryChecked;
         existing.StartedAtUtc = job.StartedAtUtc;
         existing.FinishedAtUtc = job.FinishedAtUtc;
         CopyOptions(job.Options, existing.Options);
@@ -231,6 +296,7 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             job.Status = DownloadJobStatus.Interrupted;
             job.FinishedAtUtc = timestampUtc;
             job.EtaText = null;
+            job.RecoveryChecked = false;
             job.ErrorSummary = "应用在任务完成前退出，任务已标记为中断。";
             if (items.TryGetValue(job.PlaylistItemId, out var item))
             {
@@ -242,6 +308,25 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return jobs.Count;
+    }
+
+    public async Task SetRecoveryNoteAsync(
+        Guid jobId,
+        string errorSummary,
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var job = await dbContext.DownloadJobs
+            .FirstOrDefaultAsync(candidate => candidate.Id == jobId, cancellationToken)
+            .ConfigureAwait(false);
+        if (job is null)
+        {
+            return;
+        }
+
+        job.ErrorSummary = errorSummary.Length <= 2048 ? errorSummary : errorSummary[..2048];
+        job.RecoveryChecked = true;
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static PlaylistItemStatus ToItemStatus(DownloadJobStatus status) => status switch

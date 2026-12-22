@@ -99,8 +99,8 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 视频基础资料 | SQLite | YouTube video ID 应作为稳定外部标识之一 |
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
-| 下载任务 | SQLite | `DownloadJobs` 保存选项（下载内容、流开关、codec、质量）、状态、进度 / ETA、错误摘要、日志路径与起止时间 |
-| 任务步骤与尝试记录 | SQLite | 规划中；当前仅有 `DownloadJob` 与固定为 1 的 `AttemptNumber`，尚未建 JobStep / 历史尝试表 |
+| 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
+| 任务步骤与尝试记录 | SQLite | 重试会新增 `DownloadJob` 行，递增 `AttemptNumber` 并用 `RetryOfJobId` 关联旧任务；独立 JobStep / JobAttempt 表为规划项 |
 | 文本模板 / 提示词模板 | SQLite | 当前为 Playlist 上的模板文本字段与 `{custom}` 条目字段；独立模板库为规划项 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
@@ -124,7 +124,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 用户指定的工作目录应独立于应用数据目录，例如 `D:\DioriteManager\`，并由用户在设置中配置。
 
-当前工作集：下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；进度数据库写入节流约 250ms。完整 stdout / stderr 记录在每任务日志文件中，数据库只保存路径和摘要。
+当前工作集：下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；进度数据库写入节流约 250ms，多流下载的进度保持单调不回退。完整 stdout / stderr 记录在每任务日志文件中，数据库只保存路径和摘要。每个运行中任务持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的 `DownloadJob` 尝试行后再入队。启动时对中断任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功。
 
 ## 5. 外部工具集成约定
 
@@ -138,7 +138,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 每个 Adapter 负责把具体工具的参数、输出格式、进度格式和退出代码转换成应用内部统一的事件和结果；UI 不应直接解析 yt-dlp 或 faster-whisper 的原始输出。
 
-当前只有 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON）与 `YtDlpDownloader`（下载参数、进度行、输出文件检查）落地；其余 Adapter 是预留。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
+当前只有 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON、`--skip-download --dump-single-json --no-playlist` 格式探测）、`YtDlpDownloader`（下载参数、进度行、输出类别检查）与 `DownloadOutputInspector` 落地；其余 Adapter 是预留。创建任务时先解析真实 `formats` 的 codec 家族、分辨率 / fps、码率与容器，再由用户选择并持久化精确 `format_id`，下载用这些 id 组装 `-f <videoId>+<audioId>`。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
 
 进程执行必须遵循：
 

@@ -110,14 +110,67 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.True(await repository.AddAsync(queued));
 
         Assert.Equal(1, await repository.MarkInterruptedAsync(now.AddMinutes(1)));
+        Assert.Single(await repository.GetInterruptedPendingRecoveryAsync());
 
         var recovered = await repository.GetAsync(running.Id);
         Assert.Equal(DownloadJobStatus.Interrupted, recovered!.Status);
         Assert.NotNull(recovered.ErrorSummary);
         Assert.Equal(PlaylistItemStatus.Interrupted, (await GetItemAsync(seeded.ItemIds[0])).Status);
+        var pendingRecovery = Assert.Single(await repository.GetInterruptedPendingRecoveryAsync());
+        await repository.SetRecoveryNoteAsync(pendingRecovery.Id, "检查到候选输出文件，未确认完整性。");
+        Assert.Empty(await repository.GetInterruptedPendingRecoveryAsync());
+        var checkedJob = await repository.GetAsync(running.Id);
+        Assert.True(checkedJob!.RecoveryChecked);
+        Assert.Equal("检查到候选输出文件，未确认完整性。", checkedJob.ErrorSummary);
+        Assert.Equal(PlaylistItemStatus.Interrupted, (await GetItemAsync(seeded.ItemIds[0])).Status);
         Assert.Equal(DownloadJobStatus.Queued, (await repository.GetAsync(queued.Id))!.Status);
         Assert.Equal(PlaylistItemStatus.Queued, (await GetItemAsync(seeded.ItemIds[1])).Status);
         Assert.Single(await repository.GetQueuedAsync());
+    }
+
+    [Fact]
+    public async Task JobRepository_PersistsRetryAttemptExitCodeAndSummaryProjection()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 1);
+        var now = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        var previousJobId = Guid.NewGuid();
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            CreatedAtUtc = now,
+            AttemptNumber = 2,
+            RetryOfJobId = previousJobId,
+            Options = new DownloadJobOptions { VideoFormatId = "313", AudioFormatId = "251" }
+        };
+        Assert.True(await repository.AddAsync(job));
+        job.Status = DownloadJobStatus.Failed;
+        job.StartedAtUtc = now.AddSeconds(1);
+        job.FinishedAtUtc = now.AddSeconds(5);
+        job.ProgressPercent = 42;
+        job.EtaText = "1:00";
+        job.ErrorSummary = "simulated failure";
+        job.LogPath = Path.Combine(_tempDirectory, "job.log");
+        job.ExitCode = 1;
+        Assert.True(await repository.UpdateAsync(job));
+
+        var reloaded = await repository.GetAsync(job.Id);
+        Assert.Equal(2, reloaded!.AttemptNumber);
+        Assert.Equal(previousJobId, reloaded.RetryOfJobId);
+        Assert.Equal(1, reloaded.ExitCode);
+        Assert.Equal("313", reloaded.Options.VideoFormatId);
+        Assert.Equal("251", reloaded.Options.AudioFormatId);
+        Assert.Equal(2, await repository.GetMaxAttemptNumberAsync(seeded.ItemIds[0]));
+        var summary = Assert.Single(await repository.GetRecentSummariesAsync(5));
+        Assert.Equal(job.Id, summary.Id);
+        Assert.Equal("Video 0", summary.VideoTitle);
+        Assert.Equal(2, summary.AttemptNumber);
+        Assert.Equal(1, summary.ExitCode);
+        Assert.Equal("simulated failure", summary.ErrorSummary);
+        Assert.Equal(previousJobId, summary.RetryOfJobId);
     }
 
     [Fact]

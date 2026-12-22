@@ -10,6 +10,8 @@
   CloseButtonText="取消"
   DefaultButton="Primary"
   CornerRadius="10"
+  Opened="OnDialogOpened"
+  IsPrimaryButtonEnabled="{x:Bind ViewModel.CanCreateTask, Mode=OneWay}"
   PrimaryButtonClick="OnPrimaryButtonClick"
   mc:Ignorable="d">
   <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="470">
@@ -24,6 +26,35 @@
         Text="{x:Bind ViewModel.VideoTitle}"
         Style="{StaticResource BodyStrongTextBlockStyle}"
         TextTrimming="CharacterEllipsis" />
+
+      <StackPanel
+        Orientation="Horizontal"
+        Spacing="8"
+        Visibility="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}">
+        <ProgressRing
+          Width="18"
+          Height="18"
+          IsActive="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}" />
+        <TextBlock
+          Text="正在从 yt-dlp 获取可用格式…"
+          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+          VerticalAlignment="Center" />
+      </StackPanel>
+      <InfoBar
+        IsOpen="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
+        IsClosable="False"
+        Severity="Error"
+        Message="{x:Bind ViewModel.FormatLoadError, Mode=OneWay}" />
+      <Button
+        Content="重新获取格式"
+        Command="{x:Bind ViewModel.RetryFormatsCommand}"
+        Visibility="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
+        HorizontalAlignment="Left" />
+      <InfoBar
+        IsOpen="{x:Bind ViewModel.HasFormatNotice, Mode=OneWay}"
+        IsClosable="False"
+        Severity="Informational"
+        Message="{x:Bind ViewModel.FormatNotice, Mode=OneWay}" />
 
       <CheckBox
         Content="下载视频"
@@ -57,7 +88,7 @@
               MinWidth="0"
               OnContent=""
               OffContent=""
-              IsEnabled="{x:Bind ViewModel.DownloadVideo, Mode=OneWay}"
+              IsEnabled="{x:Bind ViewModel.IsVideoStreamToggleEnabled, Mode=OneWay}"
               IsOn="{x:Bind ViewModel.IncludeVideoStream, Mode=TwoWay}"
               AutomationProperties.Name="视频流" />
           </Grid>
@@ -105,7 +136,7 @@
               MinWidth="0"
               OnContent=""
               OffContent=""
-              IsEnabled="{x:Bind ViewModel.DownloadVideo, Mode=OneWay}"
+              IsEnabled="{x:Bind ViewModel.IsAudioStreamToggleEnabled, Mode=OneWay}"
               IsOn="{x:Bind ViewModel.IncludeAudioStream, Mode=TwoWay}"
               AutomationProperties.Name="音频流" />
           </Grid>

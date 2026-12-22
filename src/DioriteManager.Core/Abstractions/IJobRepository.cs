@@ -20,6 +20,15 @@ public interface IJobRepository
 
     Task<IReadOnlyList<DownloadJob>> GetRecentAsync(int take, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<DownloadJobSummary>> GetRecentSummariesAsync(
+        int take,
+        CancellationToken cancellationToken = default);
+
+    Task<int> GetMaxAttemptNumberAsync(Guid playlistItemId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DownloadJob>> GetInterruptedPendingRecoveryAsync(
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Saves state and result fields and mirrors the high-level status to the related
     /// playlist item. Progress and ETA are cleared when the job stops running.
@@ -38,4 +47,13 @@ public interface IJobRepository
     /// Queued tasks are intentionally left for the scheduler to pick up again.
     /// </summary>
     Task<int> MarkInterruptedAsync(DateTimeOffset timestampUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stores the lightweight output check note for an interrupted task without
+    /// changing the related item status or success state.
+    /// </summary>
+    Task SetRecoveryNoteAsync(
+        Guid jobId,
+        string errorSummary,
+        CancellationToken cancellationToken = default);
 }

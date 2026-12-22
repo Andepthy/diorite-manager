@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Processes;
 using DioriteManager.Application.Synchronization;
 
@@ -8,7 +9,7 @@ namespace DioriteManager.Infrastructure.Tools;
 /// Translates playlist metadata requests to yt-dlp arguments and converts its
 /// version-dependent JSON into the application's own models.
 /// </summary>
-public sealed class YtDlpAdapter(IProcessRunner processRunner) : IYtDlpAdapter
+public sealed class YtDlpAdapter(IProcessRunner processRunner) : IYtDlpAdapter, IYtDlpFormatProbe
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
 
@@ -55,6 +56,57 @@ public sealed class YtDlpAdapter(IProcessRunner processRunner) : IYtDlpAdapter
         }
 
         return Parse(result.StandardOutput);
+    }
+
+    public async Task<YtDlpFormatCatalog> GetVideoFormatsAsync(
+        string videoUrl,
+        string? configuredExecutablePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Uri.TryCreate(videoUrl, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException("视频 URL 必须是有效的 http 或 https 地址。");
+        }
+
+        var executablePath = ResolveExecutable(configuredExecutablePath);
+        var workingDirectory = Path.GetDirectoryName(executablePath) ?? Environment.CurrentDirectory;
+        var arguments = new[]
+        {
+            "--skip-download",
+            "--dump-single-json",
+            "--no-playlist",
+            "--no-warnings",
+            "--no-progress",
+            "--encoding",
+            "utf-8",
+            "--",
+            videoUrl
+        };
+
+        var result = await processRunner.RunAsync(
+            new ProcessRunRequest(
+                executablePath,
+                arguments,
+                workingDirectory,
+                DefaultTimeout,
+                MaxOutputCharacters: 32_000_000,
+                MaxErrorCharacters: 1_000_000),
+            cancellationToken).ConfigureAwait(false);
+
+        if (result.Status == ProcessRunStatus.TimedOut)
+        {
+            throw new TimeoutException("yt-dlp 获取可用格式超时。");
+        }
+
+        if (result.ExitCode != 0)
+        {
+            var detail = SummarizeError(result.StandardError, result.StandardOutput);
+            throw new InvalidOperationException(
+                $"yt-dlp 获取可用格式失败（退出码 {result.ExitCode?.ToString() ?? "未知"}）：{detail}");
+        }
+
+        return ParseFormats(result.StandardOutput);
     }
 
     public static string ResolveExecutable(string? configuredPath)
@@ -171,6 +223,142 @@ public sealed class YtDlpAdapter(IProcessRunner processRunner) : IYtDlpAdapter
             throw new InvalidDataException($"yt-dlp 返回的 JSON 无法解析：{exception.Message}", exception);
         }
     }
+
+    public static YtDlpFormatCatalog ParseFormats(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip
+            });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("formats", out var formats) ||
+                formats.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidDataException("yt-dlp 返回的 JSON 不包含视频格式列表。");
+            }
+
+            var videoCandidates = new List<(YtDlpVideoFormat Format, string Protocol)>();
+            var audioCandidates = new List<(YtDlpAudioFormat Format, string Protocol)>();
+            foreach (var element in formats.EnumerateArray())
+            {
+                if (element.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var formatId = GetString(element, "format_id");
+                if (!IsSafeFormatId(formatId))
+                {
+                    continue;
+                }
+
+                var vcodec = GetString(element, "vcodec");
+                var acodec = GetString(element, "acodec");
+                var hasVideo = !IsNoneCodec(vcodec);
+                var hasAudio = !IsNoneCodec(acodec);
+                var protocol = GetString(element, "protocol") ?? string.Empty;
+                var container = GetString(element, "ext") ?? string.Empty;
+
+                if (hasVideo && !hasAudio)
+                {
+                    var height = GetFiniteDouble(element, "height");
+                    videoCandidates.Add((
+                        new YtDlpVideoFormat(
+                            formatId!,
+                            NormalizeVideoCodec(vcodec!),
+                            height is > 0 and <= 100_000 ? (int)Math.Round(height.Value) : null,
+                            GetFiniteDouble(element, "fps"),
+                            container,
+                            GetFiniteDouble(element, "tbr")),
+                        protocol));
+                }
+                else if (!hasVideo && hasAudio)
+                {
+                    audioCandidates.Add((
+                        new YtDlpAudioFormat(
+                            formatId!,
+                            NormalizeAudioCodec(acodec!),
+                            GetFiniteDouble(element, "abr"),
+                            container,
+                            GetFiniteDouble(element, "asr")),
+                        protocol));
+                }
+            }
+
+            var directVideos = videoCandidates.Where(candidate => IsDirectProtocol(candidate.Protocol)).ToList();
+            var videoPool = directVideos.Count > 0 ? directVideos : videoCandidates;
+            var videos = videoPool
+                .Select(candidate => candidate.Format)
+                .OrderByDescending(format => format.Height ?? 0)
+                .ThenByDescending(format => format.Fps ?? 0)
+                .ThenByDescending(format => format.BitrateKbps ?? 0)
+                .ThenBy(format => format.Codec, StringComparer.Ordinal)
+                .ToList();
+            var audioWithBitrate = audioCandidates.Where(candidate => candidate.Format.BitrateKbps is > 0).ToList();
+            var audioPool = audioWithBitrate.Count > 0 ? audioWithBitrate : audioCandidates;
+            var directAudios = audioPool.Where(candidate => IsDirectProtocol(candidate.Protocol)).ToList();
+            if (directAudios.Count > 0)
+            {
+                audioPool = directAudios;
+            }
+
+            var audios = audioPool
+                .Select(candidate => candidate.Format)
+                .OrderByDescending(format => format.BitrateKbps ?? 0)
+                .ThenBy(format => format.Codec, StringComparer.Ordinal)
+                .ToList();
+
+            return new YtDlpFormatCatalog(
+                GetString(root, "title") ?? "(未知标题)",
+                videos,
+                audios);
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"yt-dlp 返回的格式 JSON 无法解析：{exception.Message}", exception);
+        }
+    }
+
+    public static string NormalizeVideoCodec(string codec)
+    {
+        var token = codec.Trim().Split('.')[0].ToLowerInvariant();
+        return token switch
+        {
+            "vp9" or "vp09" => "vp9",
+            "av01" or "av1" => "av01",
+            "avc1" or "avc" or "h264" => "avc1",
+            "hev1" or "hvc1" or "hevc" => "hevc",
+            _ => token
+        };
+    }
+
+    public static string NormalizeAudioCodec(string codec)
+    {
+        var token = codec.Trim().Split('.')[0].ToLowerInvariant();
+        return token switch
+        {
+            "mp4a" or "aac" => "mp4a",
+            "opus" => "opus",
+            "vorbis" => "vorbis",
+            _ => token
+        };
+    }
+
+    private static bool IsNoneCodec(string? codec) =>
+        string.IsNullOrWhiteSpace(codec) || codec.Equals("none", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsSafeFormatId(string? formatId) =>
+        !string.IsNullOrWhiteSpace(formatId) &&
+        formatId.Length <= 64 &&
+        formatId.All(character => char.IsLetterOrDigit(character) || character is '_' or '-' or '.');
+
+    private static bool IsDirectProtocol(string protocol) =>
+        protocol.Equals("http", StringComparison.OrdinalIgnoreCase) ||
+        protocol.Equals("https", StringComparison.OrdinalIgnoreCase);
 
     private static string? GetString(JsonElement element, string propertyName)
     {

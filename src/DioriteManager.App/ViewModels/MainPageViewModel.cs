@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Abstractions;
+using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Application.Synchronization;
@@ -30,6 +31,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IFolderLauncher _folderLauncher;
     private readonly IPlaylistSyncService _playlistSyncService;
     private readonly IDownloadJobService _downloadJobService;
+    private readonly IDownloadFormatService _downloadFormatService;
     private readonly DatabaseInitializer _databaseInitializer;
     private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
@@ -43,8 +45,13 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public ObservableCollection<PlaylistVideoRowViewModel> CurrentVideos { get; } = [];
 
+    public ObservableCollection<JobListItemViewModel> Jobs { get; } = [];
+
     [ObservableProperty]
     public partial bool IsLoading { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLoadingJobs { get; set; }
 
     [ObservableProperty]
     public partial bool IsSidebarOpen { get; set; } = true;
@@ -88,6 +95,9 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public bool ShowNoVideosState =>
         CurrentPlaylist is not null && CurrentVideos.Count == 0;
+
+    public bool ShowEmptyJobsState =>
+        ActiveSection == AppSection.Logs && !IsLoadingJobs && Jobs.Count == 0;
 
     public string CurrentPlaylistTitle => CurrentPlaylist?.Name ?? string.Empty;
 
@@ -176,6 +186,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     public MainPageViewModel(
         IPlaylistService playlistService,
         IPlaylistSyncService playlistSyncService,
+        IDownloadFormatService downloadFormatService,
         IDownloadJobService downloadJobService,
         IFolderPickerService folderPickerService,
         IFolderLauncher folderLauncher,
@@ -184,6 +195,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     {
         _playlistService = playlistService;
         _playlistSyncService = playlistSyncService;
+        _downloadFormatService = downloadFormatService;
         _downloadJobService = downloadJobService;
         _folderPickerService = folderPickerService;
         _folderLauncher = folderLauncher;
@@ -200,6 +212,12 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSettingsSectionVisible));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
         OnPropertyChanged(nameof(ShowPlaylistDetailState));
+        OnPropertyChanged(nameof(ShowEmptyJobsState));
+    }
+
+    partial void OnIsLoadingJobsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowEmptyJobsState));
     }
 
     partial void OnIsLoadingChanged(bool value)
@@ -309,7 +327,13 @@ public sealed partial class MainPageViewModel : ObservableObject
             throw new InvalidOperationException("没有选中的播放列表。");
         }
 
-        return new DownloadJobEditorViewModel(_downloadJobService, playlist.Id, item.ItemId, item.Title);
+        return new DownloadJobEditorViewModel(
+            _downloadJobService,
+            _downloadFormatService,
+            playlist.Id,
+            item.ItemId,
+            item.Title,
+            item.Url);
     }
 
     public EditVideoMetadataViewModel CreateVideoMetadataEditor(PlaylistVideoRowViewModel item)
@@ -522,9 +546,10 @@ public sealed partial class MainPageViewModel : ObservableObject
     private void TogglePlaylistListExpanded() => IsPlaylistListExpanded = !IsPlaylistListExpanded;
 
     [RelayCommand]
-    private void NavigateToLogs()
+    private async Task NavigateToLogsAsync()
     {
         ActiveSection = AppSection.Logs;
+        await LoadJobsAsync();
     }
 
     [RelayCommand]
@@ -555,6 +580,87 @@ public sealed partial class MainPageViewModel : ObservableObject
         else
         {
             ShowInfo(message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshJobsAsync()
+    {
+        await LoadJobsAsync();
+    }
+
+    private async Task LoadJobsAsync()
+    {
+        IsLoadingJobs = true;
+        try
+        {
+            var summaries = await _downloadJobService.GetRecentJobsAsync(100);
+            Jobs.Clear();
+            foreach (var summary in summaries)
+            {
+                Jobs.Add(new JobListItemViewModel(summary));
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowError($"读取任务历史失败：{exception.Message}");
+        }
+        finally
+        {
+            IsLoadingJobs = false;
+            OnPropertyChanged(nameof(ShowEmptyJobsState));
+        }
+    }
+
+    public async Task CancelJobAsync(JobListItemViewModel job)
+    {
+        try
+        {
+            var result = await _downloadJobService.CancelJobAsync(job.Id);
+            if (result.IsSuccess)
+            {
+                ShowInfo(job.StatusText == "排队中" ? "已取消排队中的任务。" : "正在取消下载任务…");
+            }
+            else
+            {
+                ShowError(result.ErrorMessage ?? "取消任务失败。");
+            }
+
+            await LoadJobsAsync();
+            if (CurrentPlaylist is not null)
+            {
+                await RefreshCurrentPlaylistAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowError($"取消任务失败：{exception.Message}");
+        }
+    }
+
+    public async Task RetryJobAsync(JobListItemViewModel job)
+    {
+        try
+        {
+            var result = await _downloadJobService.RetryJobAsync(job.Id);
+            if (result.IsSuccess)
+            {
+                ShowInfo($"已重新排队下载任务（第 {result.AttemptNumber} 次尝试）。");
+            }
+            else
+            {
+                ShowError(result.ErrorMessage ?? "重试任务失败。");
+            }
+
+            await LoadJobsAsync();
+            if (CurrentPlaylist is not null)
+            {
+                await RefreshCurrentPlaylistAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowError($"重试任务失败：{exception.Message}");
         }
     }
 
@@ -696,18 +802,21 @@ public sealed partial class MainPageViewModel : ObservableObject
 
         if (!dispatcher.TryEnqueue(async () =>
             {
-                if (CurrentPlaylist?.Id != playlistId)
+                if (CurrentPlaylist?.Id == playlistId)
                 {
-                    return;
+                    try
+                    {
+                        await LoadPlaylistDetailAsync(playlistId);
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowError($"刷新下载任务状态失败：{ex.Message}");
+                    }
                 }
 
-                try
+                if (IsLogsSectionVisible)
                 {
-                    await LoadPlaylistDetailAsync(playlistId);
-                }
-                catch (Exception ex)
-                {
-                    ShowError($"刷新下载任务状态失败：{ex.Message}");
+                    await LoadJobsAsync();
                 }
             }))
         {

@@ -28,14 +28,36 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("至少选择", invalid.ErrorMessage);
         Assert.Empty(repository.Jobs);
 
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, new DownloadJobOptions());
+        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
         Assert.True(created.IsSuccess);
         Assert.Equal(PlaylistItemStatus.Queued, repository.Items[seeded.ItemId].Status);
 
-        var duplicate = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, new DownloadJobOptions());
+        var duplicate = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
         Assert.False(duplicate.IsSuccess);
         Assert.Contains("已有", duplicate.ErrorMessage);
         Assert.Single(repository.Jobs);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task CreateDownloadJobAsync_RequiresFormatsChosenFromProbe()
+    {
+        var repository = new InMemoryJobRepository();
+        var service = new DownloadJobService(repository, new StubSettings(), new StubDownloader(), new MemoryLogWriter());
+        var seeded = repository.Seed();
+
+        var result = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, new DownloadJobOptions());
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("格式", result.ErrorMessage);
+        Assert.Empty(repository.Jobs);
+        var unsafeSelector = await service.CreateDownloadJobAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new DownloadJobOptions { VideoFormatId = "137+best", AudioFormatId = "140" });
+        Assert.False(unsafeSelector.IsSuccess);
+        Assert.Contains("格式", unsafeSelector.ErrorMessage);
+        Assert.Empty(repository.Jobs);
         await service.DisposeAsync();
     }
 
@@ -54,7 +76,7 @@ public sealed class DownloadJobServiceTests
         var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
         var seeded = repository.Seed();
         await service.InitializeAsync();
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, new DownloadJobOptions());
+        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
 
         var observedProgress = await WaitUntilAsync(() =>
             repository.Items[seeded.ItemId].DownloadProgressPercent == 45.5);
@@ -87,7 +109,7 @@ public sealed class DownloadJobServiceTests
         var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
         var seeded = repository.Seed();
         await service.InitializeAsync();
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, new DownloadJobOptions());
+        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
 
         var failed = await WaitUntilAsync(() => repository.Jobs[created.JobId].Status == DownloadJobStatus.Failed);
 
@@ -97,6 +119,113 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("ERROR: network unavailable", logs.Get(created.JobId));
         await service.DisposeAsync();
     }
+
+    [Fact]
+    public async Task CancelRunningJobAndRetry_PreservesOldAttemptAndCompletesNewAttempt()
+    {
+        var repository = new InMemoryJobRepository();
+        var calls = 0;
+        var handler = new StubDownloader(async (_, report, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
+            report?.Invoke(new YtDlpDownloadProgress(100, null));
+            return new YtDlpDownloadResult(true, 0, string.Empty, string.Empty, TimeSpan.FromMilliseconds(5), null, 1);
+        });
+        var logs = new MemoryLogWriter();
+        var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        Assert.True(await WaitUntilAsync(() => repository.Jobs[created.JobId].Status == DownloadJobStatus.Running));
+
+        var cancelled = await service.CancelJobAsync(created.JobId);
+
+        Assert.True(cancelled.IsSuccess);
+        Assert.True(await WaitUntilAsync(() => repository.Jobs[created.JobId].Status == DownloadJobStatus.Cancelled));
+        Assert.Equal(PlaylistItemStatus.Cancelled, repository.Items[seeded.ItemId].Status);
+
+        var retried = await service.RetryJobAsync(created.JobId);
+
+        Assert.True(retried.IsSuccess, retried.ErrorMessage);
+        Assert.Equal(2, retried.AttemptNumber);
+        Assert.NotEqual(created.JobId, retried.JobId);
+        Assert.True(await WaitUntilAsync(() => repository.Jobs[retried.JobId].Status == DownloadJobStatus.Completed));
+        Assert.Equal(DownloadJobStatus.Cancelled, repository.Jobs[created.JobId].Status);
+        Assert.Equal(created.JobId, repository.Jobs[retried.JobId].RetryOfJobId);
+        Assert.Equal(2, repository.Jobs.Count);
+        Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task InitializeAsync_AnnotatesInterruptedJobWithOutputInspectionWithoutMarkingItComplete()
+    {
+        var repository = new InMemoryJobRepository();
+        var workingDirectory = Path.Combine(Path.GetTempPath(), $"diorite-recovery-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(workingDirectory);
+        await File.WriteAllTextAsync(Path.Combine(workingDirectory, "Video [video-job].mp4"), "candidate output");
+        await File.WriteAllTextAsync(Path.Combine(workingDirectory, "Video [video-job].mp4.part"), "partial");
+        try
+        {
+            var seeded = repository.Seed(workingDirectory);
+            var jobId = Guid.NewGuid();
+            repository.Jobs[jobId] = new DownloadJob
+            {
+                Id = jobId,
+                PlaylistId = seeded.PlaylistId,
+                PlaylistItemId = seeded.ItemId,
+                VideoId = repository.Items[seeded.ItemId].VideoId,
+                Status = DownloadJobStatus.Running,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                StartedAtUtc = DateTimeOffset.UtcNow,
+                Options = ValidOptions()
+            };
+            repository.Items[seeded.ItemId].Status = PlaylistItemStatus.Downloading;
+
+            var service = new DownloadJobService(repository, new StubSettings(), new StubDownloader(), new MemoryLogWriter());
+            await service.InitializeAsync();
+
+            var recovered = repository.Jobs[jobId];
+            Assert.Equal(DownloadJobStatus.Interrupted, recovered.Status);
+            Assert.True(recovered.RecoveryChecked);
+            Assert.Contains("1 个候选输出文件", recovered.ErrorSummary);
+            Assert.Contains("1 个未完成临时文件", recovered.ErrorSummary);
+            Assert.Equal(PlaylistItemStatus.Interrupted, repository.Items[seeded.ItemId].Status);
+            await service.DisposeAsync();
+        }
+        finally
+        {
+            Directory.Delete(workingDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CancelQueuedJob_MarksCancelledWithoutStartingTool()
+    {
+        var repository = new InMemoryJobRepository();
+        var handler = new StubDownloader();
+        var service = new DownloadJobService(repository, new StubSettings(), handler, new MemoryLogWriter());
+        var seeded = repository.Seed();
+        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+
+        var cancelled = await service.CancelJobAsync(created.JobId);
+
+        Assert.True(cancelled.IsSuccess);
+        Assert.Equal(DownloadJobStatus.Cancelled, repository.Jobs[created.JobId].Status);
+        Assert.Equal(PlaylistItemStatus.Cancelled, repository.Items[seeded.ItemId].Status);
+        Assert.Equal(0, handler.Calls);
+        await service.DisposeAsync();
+    }
+
+    private static DownloadJobOptions ValidOptions() => new()
+    {
+        VideoFormatId = "137",
+        AudioFormatId = "140"
+    };
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition)
     {
@@ -126,14 +255,14 @@ public sealed class DownloadJobServiceTests
         public Dictionary<Guid, DownloadJob> Jobs { get; } = [];
         public Dictionary<Guid, PlaylistItem> Items { get; } = [];
 
-        public SeedData Seed()
+        public SeedData Seed(string? workingDirectory = null)
         {
             var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
             var playlist = new Playlist
             {
                 Id = Guid.NewGuid(),
                 Name = "Jobs",
-                WorkingDirectory = Path.GetTempPath(),
+                WorkingDirectory = workingDirectory ?? Path.GetTempPath(),
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now
             };
@@ -198,6 +327,48 @@ public sealed class DownloadJobServiceTests
         public Task<IReadOnlyList<DownloadJob>> GetRecentAsync(int take, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<DownloadJob>>(Jobs.Values.OrderByDescending(job => job.CreatedAtUtc).Take(take).Select(Clone).ToList());
 
+        public Task<IReadOnlyList<DownloadJobSummary>> GetRecentSummariesAsync(int take, CancellationToken cancellationToken = default)
+        {
+            var summaries = Jobs.Values
+                .OrderByDescending(job => job.CreatedAtUtc)
+                .Take(take)
+                .Select(job =>
+                {
+                    Items.TryGetValue(job.PlaylistItemId, out var item);
+                    _playlists.TryGetValue(job.PlaylistId, out var playlist);
+                    return new DownloadJobSummary(
+                        job.Id,
+                        job.PlaylistId,
+                        job.PlaylistItemId,
+                        job.VideoId,
+                        item?.Video?.Title ?? string.Empty,
+                        playlist?.Name ?? string.Empty,
+                        item?.Code ?? string.Empty,
+                        job.Status,
+                        job.AttemptNumber,
+                        job.ExitCode,
+                        job.ProgressPercent,
+                        job.EtaText,
+                        job.ErrorSummary,
+                        job.LogPath,
+                        job.CreatedAtUtc,
+                        job.StartedAtUtc,
+                        job.FinishedAtUtc,
+                        job.RetryOfJobId);
+                })
+                .ToList();
+            return Task.FromResult<IReadOnlyList<DownloadJobSummary>>(summaries);
+        }
+
+        public Task<int> GetMaxAttemptNumberAsync(Guid playlistItemId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Jobs.Values.Where(job => job.PlaylistItemId == playlistItemId)
+                .Select(job => job.AttemptNumber).DefaultIfEmpty(0).Max());
+
+        public Task<IReadOnlyList<DownloadJob>> GetInterruptedPendingRecoveryAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DownloadJob>>(Jobs.Values
+                .Where(job => job.Status == DownloadJobStatus.Interrupted && !job.RecoveryChecked)
+                .Select(Clone).ToList());
+
         public Task<bool> UpdateAsync(DownloadJob job, CancellationToken cancellationToken = default)
         {
             if (!Jobs.ContainsKey(job.Id))
@@ -243,7 +414,39 @@ public sealed class DownloadJobServiceTests
             return Task.FromResult(true);
         }
 
-        public Task<int> MarkInterruptedAsync(DateTimeOffset timestampUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> MarkInterruptedAsync(DateTimeOffset timestampUtc, CancellationToken cancellationToken = default)
+        {
+            var running = Jobs.Values
+                .Where(job => job.Status is DownloadJobStatus.Running or DownloadJobStatus.CancelRequested)
+                .ToList();
+            foreach (var job in running)
+            {
+                job.Status = DownloadJobStatus.Interrupted;
+                job.FinishedAtUtc = timestampUtc;
+                job.EtaText = null;
+                job.RecoveryChecked = false;
+                job.ErrorSummary = "应用在任务完成前退出，任务已标记为中断。";
+                if (Items.TryGetValue(job.PlaylistItemId, out var item))
+                {
+                    item.Status = PlaylistItemStatus.Interrupted;
+                    item.DownloadProgressPercent = null;
+                    item.EtaText = null;
+                }
+            }
+
+            return Task.FromResult(running.Count);
+        }
+
+        public Task SetRecoveryNoteAsync(Guid jobId, string errorSummary, CancellationToken cancellationToken = default)
+        {
+            if (Jobs.TryGetValue(jobId, out var job))
+            {
+                job.ErrorSummary = errorSummary;
+                job.RecoveryChecked = true;
+            }
+
+            return Task.CompletedTask;
+        }
 
         private static DownloadJob Clone(DownloadJob source) => new()
         {
@@ -259,7 +462,10 @@ public sealed class DownloadJobServiceTests
             EtaText = source.EtaText,
             ErrorSummary = source.ErrorSummary,
             LogPath = source.LogPath,
+            ExitCode = source.ExitCode,
             AttemptNumber = source.AttemptNumber,
+            RetryOfJobId = source.RetryOfJobId,
+            RecoveryChecked = source.RecoveryChecked,
             Options = new DownloadJobOptions
             {
                 DownloadVideo = source.Options.DownloadVideo,
@@ -270,7 +476,9 @@ public sealed class DownloadJobServiceTests
                 VideoQuality = source.Options.VideoQuality,
                 IncludeAudioStream = source.Options.IncludeAudioStream,
                 AudioCodec = source.Options.AudioCodec,
-                AudioQuality = source.Options.AudioQuality
+                AudioQuality = source.Options.AudioQuality,
+                VideoFormatId = source.Options.VideoFormatId,
+                AudioFormatId = source.Options.AudioFormatId
             }
         };
     }

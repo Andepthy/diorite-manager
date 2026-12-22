@@ -184,13 +184,17 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 **创建任务**（选项持久化在 `DownloadJob.Options`）：
 
 - 下载内容：`DownloadVideo`（默认 true）、`DownloadThumbnail`（默认 true）、`DownloadDescription`（默认 true）。这里的“说明”是视频原始说明，不是由播放列表模板生成的简介。
-- 视频流：`IncludeVideoStream`（默认 true）；codec 可选 `av01` / `vp9` / `avc1`（默认 `av01`）；质量可选 `1080p60` / `1440p60` / `2160p60`（默认 `1080p60`）。
-- 音频流：`IncludeAudioStream`（默认 true）；codec 可选 `opus` / `mp4a`（默认 `opus`）；质量可选 `medium` / `low`（默认 `medium`）。
-- 验证：三项下载内容至少勾选一项；勾选下载视频时至少启用视频流或音频流。关闭“下载视频”时，流开关与 codec / 质量选项禁用。
+- 打开对话框后先异步调用 yt-dlp 探测当前视频的真实可用格式，不在代码中预置 codec / 质量枚举。探测命令为 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`；解析 `formats` 数组，把 `vcodec` / `acodec` 归一化为 codec 家族（如 `av01`、`vp9`、`avc1`、`opus`、`mp4a`），并保留真实的 `format_id`、分辨率、fps、码率、容器等字段。存在直接 HTTP(S) 格式时优先过滤掉 m3u8 等重复清单格式；只列出视频专用（无音频）和音频专用（无视频）格式，混合格式不用于分离流选择。
+- 视频流：`IncludeVideoStream`（默认 true）。codec 下拉只列出该视频实际存在的视频 codec；质量下拉随所选 codec 过滤，只列出该 codec 的真实分辨率 / fps / 容器 / 码率（含实际 `format_id`），默认选最高可用项。
+- 音频流：`IncludeAudioStream`（默认 true）。codec 与质量下拉同样来自该视频实际的音频格式，默认选最高可用码率项。某个方向没有独立格式时关闭对应开关并显示提示；探测失败时显示错误与“重新获取格式”，不预置假选项。
+- 新任务选择的结果保存为 `VideoFormatId` / `AudioFormatId`；下载时使用 `yt-dlp -f "<videoFormatId>+<audioFormatId>"`，仅音频流时为 `<audioFormatId>`，仅视频流时为 `<videoFormatId>`。旧的 `VideoCodec` / `VideoQuality` / `AudioCodec` / `AudioQuality` 列只用于旧版排队任务的回退选择，不再用于新任务选项。
+- 验证：三项下载内容至少勾选一项；勾选下载视频时至少启用视频流或音频流，并必须已从探测结果选择对应的精确 format id。探测加载中或没有可用格式时“创建”按钮禁用；可取消“下载视频”只创建缩略图 / 说明任务。关闭“下载视频”时，流开关与 codec / 质量选项禁用。
 - 同一 `PlaylistItem` 同时只允许一个活动任务。对话框的“创建”按钮先持久化任务，再进入队列，不直接启动进程。
 - 概念图中的“转录、翻译字幕等后续扩展”不显示在实际对话框中；任务类型扩展见第 6 节。
 
 模板相关字段与占位符约定见 5.5。
+
+**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条下载任务（按创建时间倒序），每条显示视频标题、播放列表名、尝试次数、创建时间、状态、下载中的百分比 / ETA、退出码与错误摘要。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”，有日志路径的任务提供“查看日志”（在只读滚动对话框中显示最多末尾 200,000 个字符）。页面支持手动刷新，并在任务状态事件到达且当前位于日志页时自动刷新。
 
 ## 5. 核心领域模型
 
@@ -248,13 +252,13 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 - `Id`、`PlaylistId`、`PlaylistItemId`、`VideoId`。
 - `Status`：`Pending` / `Queued` / `Running` / `CancelRequested` / `Completed` / `Failed` / `Cancelled` / `Interrupted`。
-- `Options`（EF owned columns）：`DownloadVideo`、`DownloadThumbnail`、`DownloadDescription`、`IncludeVideoStream`、`VideoCodec`、`VideoQuality`、`IncludeAudioStream`、`AudioCodec`、`AudioQuality`。枚举和取值见 4.5。
-- `ProgressPercent`、`EtaText`、`ErrorSummary`、`LogPath`。
-- `AttemptNumber`（当前固定为 1）、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
+- `Options`（EF owned columns）：`DownloadVideo`、`DownloadThumbnail`、`DownloadDescription`、`IncludeVideoStream`、`VideoFormatId`、`IncludeAudioStream`、`AudioFormatId`。`VideoFormatId` / `AudioFormatId` 来自当次 yt-dlp 格式探测，是下载时使用的精确 format id；旧的 `VideoCodec` / `VideoQuality` / `AudioCodec` / `AudioQuality` 列仍保留，仅作为旧版排队任务的回退选择。
+- `ProgressPercent`、`EtaText`、`ErrorSummary`、`LogPath`、`ExitCode`。
+- `AttemptNumber`、`RetryOfJobId`（重试产生的新行指向被重试的旧行）、`RecoveryChecked`（中断输出检查是否已记录）、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
 
 `DownloadJob` 对 `PlaylistItem` 使用级联删除，对 `Video` 使用 Restrict；删除播放列表条目会一并删除其任务记录（磁盘上的完整日志文件不自动删除）。
 
-`JobStep`、独立 `JobAttempt`、任务步骤表、通用 `Kind` 和重试历史尚未建表。需要增加转录、翻译或脚本步骤时，可以再补 `JobStep` / 尝试记录；不要把尚未实现的重试历史写成已完成。
+当前重试模型：每次重试向 `DownloadJobs` 插入一条新的任务行，`AttemptNumber` 递增，`RetryOfJobId` 指向原任务，旧任务行保持 Failed / Cancelled / Interrupted 不被覆盖；任务中心同时展示这些尝试。独立的 `JobAttempt` 表、`JobStep` 步骤表、通用 `Kind` 和步骤级历史尚未建表。需要增加转录、翻译或脚本步骤时，可以再补 `JobStep` / 步骤记录。
 
 未来 JobStep 可包含：
 
@@ -298,7 +302,9 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `ProcessRunner`：执行外部进程并产生输出事件。
 - `JobRepository`：持久化状态变化。
 
-当前 MVP 落点（2026-12-21）：`Application.Jobs.DownloadJobService` 同时承担下载任务的创建、入队、worker 调度和完成回写；`Infrastructure.Persistence.JobRepository` 实现 `IJobRepository`，`Infrastructure.Downloads.YtDlpDownloader` 和 `Infrastructure.Logging.FileJobLogWriter` 分别负责下载与文件日志。目前只有一个下载类别：使用容量 64 的有界 `Channel<Guid>` 和 2 个 worker 循环，与下表的 yt-dlp 下载默认值一致；后续增加转录、翻译、脚本等类别时，应各自拥有独立的队列 / worker，不能共享一个会被占满的队列。
+当前 MVP 落点（2026-12-22）：`Application.Jobs.DownloadJobService` 同时承担下载任务的创建、入队、worker 调度、取消、重试和完成回写；`Infrastructure.Persistence.JobRepository` 实现 `IJobRepository`，`Infrastructure.Downloads.YtDlpDownloader` 和 `Infrastructure.Logging.FileJobLogWriter` 分别负责下载与文件日志。目前只有一个下载类别：使用容量 64 的有界 `Channel<Guid>` 和 2 个 worker 循环，与下表的 yt-dlp 下载默认值一致；后续增加转录、翻译、脚本等类别时，应各自拥有独立的队列 / worker，不能共享一个会被占满的队列。
+
+取消和重试由 `DownloadJobService` 的短状态转换 gate 串行化：运行中任务获得独立链接 CancellationToken；取消将 `Running → CancelRequested`，Cts 触发终止进程树后由 worker 写入 `Cancelled`，`Queued` 任务取消直接变 `Cancelled`。重试仅允许 `Failed` / `Cancelled` / `Interrupted`，在无其他活动任务时创建新 `DownloadJob`（AttemptNumber 递增、RetryOfJobId 指向旧行）并入队；旧行不覆盖。正在运行 / 排队的任务不能通过重试创建并行副本。
 
 不同任务类型使用独立的有界队列或等价的非阻塞分发策略，避免某一类任务的并发槽位被占满时阻塞其他类别任务。
 
@@ -346,7 +352,7 @@ stateDiagram-v2
 
 所有状态转换必须经过统一的领域规则或 JobService 校验，不能由 UI 随意直接设置。
 
-当前下载实现的实际流转为 `Queued → Running → Completed | Failed`，启动恢复会把遗留的 `Running` / `CancelRequested` 改为 `Interrupted`。`Pending`、`CancelRequested`、`Cancelled` 已在状态枚举和迁移中预留，但取消 / 重试 UI 与对应服务路径尚未接入；`AttemptNumber` 目前固定为 1，没有独立重试历史。
+当前下载实现的实际流转为：`Queued → Running → Completed | Failed`；`Queued` 可直接 `Cancelled`；`Running → CancelRequested → Cancelled`；`Failed` / `Cancelled` / `Interrupted` 可经重试产生新的 `Queued` 任务行。启动恢复会把遗留的 `Running` / `CancelRequested` 改为 `Interrupted`。`Pending` 仍未有实际生产路径；`AttemptNumber` 在重试时递增并由旧任务行保留尝试历史。
 
 ### 6.3 任务恢复
 
@@ -360,7 +366,7 @@ stateDiagram-v2
 
 第一版任务 Worker 与 UI 同属应用进程，因此应用退出时不能承诺任务继续运行。应用关闭策略（提示用户、请求取消或最小化到托盘）属于待产品决策。
 
-当前已实现的启动恢复：`DownloadJobService.InitializeAsync` 在启动 worker 前调用 `MarkInterruptedAsync`，把遗留的 `Running` / `CancelRequested` 任务标记为 `Interrupted` 并清空条目进度；遗留的 `Queued` 任务不会删除，会被重新写入当前进程的队列。剩余的第 3–5 步（输出文件检查、用户确认恢复、重试）尚未实现。
+当前已实现的启动恢复：`DownloadJobService.InitializeAsync` 在启动 worker 前调用 `MarkInterruptedAsync`，把遗留的 `Running` / `CancelRequested` 任务标记为 `Interrupted` 并清空条目进度；随后 `AnnotateInterruptedJobsAsync` 对未检查的中断任务用 `DownloadOutputInspector` 检查工作文件夹中的候选完整文件和 `.part` / `.ytdl` 临时文件，把数量写入 `ErrorSummary` 并标记 `RecoveryChecked`（只更新任务备注，不改条目最终状态，也不把文件存在当作成功）。遗留的 `Queued` 任务会重新写入当前进程队列。用户可在任务中心查看中断原因并点击“重试”，重试创建新尝试行。不会自动把中断任务判为完成；更深入的文件完整性验证 / 自动恢复尚未实现。
 
 ### 6.4 进度事件
 
@@ -378,7 +384,7 @@ stateDiagram-v2
 
 原始 stdout / stderr 应写入任务日志。UI 只展示最新若干行或经过节流的摘要，避免高频输出拖慢界面。
 
-当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情，不直接从后台线程改控件。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析。通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线与 JobStep 事件尚未实现。
+当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情（以及日志页的最近 100 条任务），不直接从后台线程改控件。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析；多流下载的进度单调不回退，避免第二个流的 0% 覆盖第一个流的 100%。通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线与 JobStep 事件尚未实现。
 
 ## 7. 外部进程管理
 
@@ -397,7 +403,7 @@ stateDiagram-v2
 9. 由 Adapter 判断退出代码和输出文件是否满足成功条件。
 10. 向 JobService 报告结果，由 JobService 更新数据库状态。
 
-当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析；`YtDlpDownloader` 使用 `--newline --progress` 等参数解析进度。下载成功除检查退出码 0 外，还要求在工作文件夹中找到以 ` [<videoId>]` 结尾的输出文件（视频、缩略图或 `.description`），找不到时任务失败。下载超时为 6 小时，取消或超时会终止进程树。
+当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析；`YtDlpDownloader` 使用 `--newline --progress` 等参数解析进度。下载参数优先用探测得到的 `VideoFormatId` / `AudioFormatId` 组合 exact `-f` 选择器，只有旧任务缺少格式 id 时才回退旧的 codec / quality 选择器。下载成功除检查退出码 0 外，还通过 `DownloadOutputInspector` 验证每类已勾选输出：视频任务至少有一个媒体文件、缩略图任务有 PNG/JPG/WebP 等图像、说明任务有 `.description`，缺少任一预期类别即失败；候选文件命名以 ` [<videoId>]` 结尾。下载超时为 6 小时，取消或超时会终止进程树。
 
 ### 7.2 防止常见故障
 
@@ -433,7 +439,7 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 - 删除文件前先确认引用关系和用户设置；数据库记录删除与物理文件删除应有明确策略。
 - 提供数据库备份功能；备份应使用 SQLite 兼容的安全备份方式，不能在数据库活动写入时简单复制主 DB 文件并假定备份完整。
 
-当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败或中断时会清理条目上的进度快照。
+当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。迁移 `AddJobRetryAndFormatSelection` 为 `DownloadJobs` 增加 `Options_VideoFormatId`、`Options_AudioFormatId`、`ExitCode`、`RetryOfJobId`、`RecoveryChecked`。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、取消、重试、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败、取消或中断时会清理条目上的进度快照。
 
 ## 9. LLM 与字幕流水线
 
@@ -492,8 +498,10 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 - 播放列表去重和顺序更新；
 - 播放列表二位代码的自动编号、数字自定义代码后的顺延、重复自定义代码与长度校验；
 - 任务仓库的队列状态、进度 / ETA 镜像、活动任务去重和启动恢复；
-- 下载选项到 yt-dlp 参数的选择、进度行解析、输出文件发现；
-- 任务 worker 的完成、失败、进度落库和日志写入；
+- 真实 yt-dlp `formats` 数据的 codec 归一化、HTTP(S) 过滤、视频 / 音频流与质量选项生成、无可用格式回退；
+- 探测得到的准确 `format_id` 到 `-f` 选择器的组装、旧任务 legacy 回退、进度行解析、输出类别检查；
+- 任务 worker 的完成、失败、进度落库和日志写入，运行中取消、排队中取消、重试递增 AttemptNumber 与旧行保留；
+- 中断恢复的候选输出文件 / 临时文件检查，不把候选文件当作成功；
 - 进度解析器对边界输入的处理；
 - 字幕时间轴和结构验证；
 - 配置验证和参数构造。
@@ -512,24 +520,24 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 - 创建子进程后被终止；
 - 输出文件缺失或损坏。
 
-当前测试专用的 `tests/DioriteManager.FakeProcess` 提供 `--dump-single-json` 播放列表夹具、`--progress` 下载模式（进度行 + 创建视频 / 缩略图 / `.description` 输出）、并发 stdout / stderr、非零退出、崩溃、超时子进程等模式；`YtDlpDownloaderTests` 与 `ProcessRunnerTests` 直接执行该替身程序。
+当前测试专用的 `tests/DioriteManager.FakeProcess` 提供 `--flat-playlist --dump-single-json` 播放列表夹具、`--skip-download --dump-single-json` 的真实结构格式夹具（含 HLS 重复项、视频 / 音频专用格式）、`--progress` 下载模式（进度行 + 创建视频 / 缩略图 / `.description` 输出）、并发 stdout / stderr、非零退出、崩溃、超时子进程等模式；`YtDlpFormatProbeTests`、`YtDlpDownloaderTests` 与 `ProcessRunnerTests` 直接执行该替身程序。真实 yt-dlp 网络探测和下载参数验证作为人工 / 可选测试，不进入 CI。
 
 CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工具的端到端测试应作为开发者本机手动 / 可选测试。
 
 ### UI 测试
 
-重点验证应用启动、导航、列表更新、任务状态显示、错误提示和高频进度更新时 UI 仍可响应。当前已做的人工实际窗口回归包括：最小 / 默认 / 宽窗口下设置页自适应；设置自动保存、无效路径不写入、主题即时切换；右上角通知自动消失；自定义代码顺延；假 yt-dlp 任务从“下载中 (45.5%) / ETA”到“已完成”；最小窗口下创建任务对话框滚动。WinUI 自动化测试可后续加入，不应阻塞第一阶段核心架构建立。
+重点验证应用启动、导航、列表更新、任务状态显示、错误提示和高频进度更新时 UI 仍可响应。当前已做的人工实际窗口回归包括：最小 / 默认 / 宽窗口下设置页自适应；设置自动保存、无效路径不写入、主题即时切换；右上角通知自动消失；自定义代码顺延；真实 yt-dlp 在创建任务对话框中返回并显示实际 codec / 质量 / format id，切换 codec 后质量列表随之更新；假 yt-dlp 任务从“下载中 (45.5%) / ETA”到“已完成”；在任务中心取消运行中 / 已排队任务，失败 / 取消任务重试为第 2 次尝试并保留第 1 次；查看完整多行日志；最小窗口下创建任务对话框滚动。WinUI 自动化测试可后续加入，不应阻塞第一阶段核心架构建立。
 
 ## 13. MVP 范围建议
 
-第一版范围及截至 2026-12-21 的落地状态：
+第一版范围及截至 2026-12-22 的落地状态：
 
 1. 主窗口、侧边栏和播放列表 CRUD —— 已完成（含展开 / 收起侧栏、菜单入口、自适应设置和临时通知）。
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
 3. 视频列表和基础元数据 —— 已完成（行操作菜单、自定义代码、`{custom}`、手动状态、移除）。
-4. yt-dlp 下载任务 —— 已完成最小链路（选项、任务持久化、有界队列、进度、输出检查、每任务文件日志）。
-5. 任务中心、状态、进度和日志 —— 部分完成：行内状态 / 进度 / ETA 与文件日志已实现；专用任务中心 / 日志浏览页面、取消与重试 UI 尚未接入。
-6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路（`Running` / `CancelRequested` → `Interrupted`，`Queued` 重新入队）；输出校验、用户确认恢复和重试历史未实现。
+4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
+5. 任务中心、状态、进度和日志 —— 已完成最小链路：行内状态 / 进度 / ETA、专用任务中心、最近任务列表、状态 / 退出码 / 错误摘要、取消、重试与完整日志查看已实现；更细的日志筛选 / 搜索为后续增强。
+6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
 7. 文本模板保存和一键复制 —— 部分完成：模板文本与 `{custom}` 值已保存；模板渲染、占位符替换和一键复制尚未接入。
 
 新版概念图中明确但当前的规划项：视频行的“打开… / 复制… / 重新获取数据”，以及完整的转录 / 翻译步骤。它们不得显示成可点击但没有实际行为的入口。
@@ -554,3 +562,5 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-010 | 应用内通知使用顶层 `InfoBar` 浮层 + ViewModel 定时关闭 | 当前通知是应用内即时反馈，不需要注册系统级后台通知；复用 WinUI 原生控件，不新增依赖 | Accepted for MVP |
 | ADR-011 | 设置变更自动校验并保存，无单独保存按钮 | 主题立即生效，路径 / 主题修改免去额外步骤；450ms 防抖和串行写入避免频繁写入与竞争 | Accepted |
 | ADR-012 | yt-dlp 的合流、缩略图 PNG 转换由 yt-dlp 自身后处理完成 | 应用只传递 yt-dlp 参数，不重复实现媒体处理，也不直接配置 FFmpeg 路径；工具自身的运行依赖由工具负责 | Accepted for MVP |
+| ADR-013 | 创建任务的视频 / 音频流选项由实时 yt-dlp 格式探测结果生成，并持久化精确 format id | 不同视频可供选择的 codec / 质量并不同；探测+精确 `-f` 选择器避免把概念图示例硬编码成不存在的选项，也验证传递的 yt-dlp 参数 | Accepted |
+| ADR-014 | 下载重试通过新的 `DownloadJob` 行保留尝试历史 | `AttemptNumber` 递增 + `RetryOfJobId` 指向旧行即可保留原失败 / 取消记录；避免为当前单一任务类型提前建立独立 JobAttempt 表 | Accepted for MVP |
