@@ -3,6 +3,9 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <!-- The UI is Simplified Chinese. Keep the package language aligned so WinUI
+         falls back to Microsoft YaHei UI for Han glyphs in pages and popups. -->
+    <DefaultLanguage>zh-CN</DefaultLanguage>
     <RootNamespace>DioriteManager.App</RootNamespace>
     <AssemblyName>DioriteManager.App</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>

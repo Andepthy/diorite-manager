@@ -1,13 +1,13 @@
 # TECH_STACK.md
 
-> 项目：Diorite Manager  
-> 文档状态：初始技术决策（Draft for implementation）  
-> 适用范围：Windows 桌面应用，面向本机视频下载、转录、字幕处理与自动化工作流  
+> 项目：Diorite Manager
+> 文档状态：初始技术决策（Draft for implementation）
+> 适用范围：Windows 桌面应用，面向本机视频下载、转录、字幕处理与自动化工作流
 > 最后核对：2026-12-22
 
 ## 1. 产品技术定位
 
-本项目是一个 **本地优先（local-first）的 Windows 视频工作流管理器**。它不是视频播放器，也不重新实现 yt-dlp、faster-whisper 或 FFmpeg 的核心能力，而是负责组织数据、编排外部工具、调度任务、显示进度、管理日志和保存处理结果。
+本项目是一个 **本地优先（local-first）的 Windows 视频工作流管理器**。它不是视频播放器，也不重新实现 yt-dlp、faster-whisper 的核心能力，而是负责组织数据、编排外部工具、调度任务、显示进度、管理日志和保存处理结果。
 
 核心原则：
 
@@ -22,9 +22,10 @@
 
 | 层次 | 选择 | 用途 |
 |---|---|---|
-| 操作系统 | Windows 11 优先 | 第一目标平台 |
+| 操作系统 | Windows 11 优先，Windows 10 兼容 | 第一目标平台 |
 | UI 框架 | WinUI 3 | Fluent Design、Windows 桌面 UI |
 | UI 描述 | XAML | 布局、样式、控件和数据绑定 |
+| UI 语言与字体回退 | 简体中文（`zh-CN`） | 包默认语言与中文界面一致，WinUI 默认字体据此回退到 Microsoft YaHei UI；页面、对话框和弹出菜单使用同一套中文字形，不硬编码字体族 |
 | 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示，视觉与交互参考 WinUI Gallery |
 | 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
 | 运行时 | .NET 10 LTS | 长期支持的运行时基线 |
@@ -123,7 +124,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
     └── thumbnails/
 ```
 
-用户指定的工作目录应独立于应用数据目录，例如 `D:\DioriteManager\`，并由用户在设置中配置。
+用户指定的工作目录应独立于应用数据目录，例如 `D:\Videos\`，并由用户在设置中配置。
 
 当前工作集：下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；进度数据库写入节流约 250ms，多流下载的进度保持单调不回退。完整 stdout / stderr 记录在每任务日志文件中，数据库只保存路径和摘要。每个运行中任务持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的 `DownloadJob` 尝试行后再入队。启动时对中断任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功。
 

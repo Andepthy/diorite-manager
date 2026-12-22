@@ -166,6 +166,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - 设置页的 `ScrollViewer` 内容宽度跟随可用视口，不使用固定宽度；窗口尺寸变化时重新计算内容宽度，使字段、浏览按钮和卡片左右边缘对齐。设置页应在最小、默认和宽窗口三种宽度下回归。
 - 页面主标题统一使用 `TitleTextBlockStyle`；设置页 `SettingsContent` 的分区根 `StackPanel` 使用 28 DIP `Spacing`，在上一分区的卡片与下一分区小标题之间留出明确间隔。
 - 内容画布 `ContentRoot` 使用 `SolidBackgroundFillColorBaseBrush` 作为 WinUI base surface，卡片继续使用 `CardBackgroundFillColorDefaultBrush` 叠层。深色下不再让 `NavigationView` 默认的浅一档内容层与覆盖整张视频表的大卡片叠加成更亮的底色；明暗切换仍完全由主题资源完成，不硬编码颜色。
+- 应用界面文案为简体中文，`DioriteManager.App.csproj` 的 `DefaultLanguage=zh-CN` 决定生成的 AppX 语言为 `ZH-CN`，使 WinUI 文本的默认 `Language` 为 `zh-Hans-CN`，从而把不含汉字的默认 Segoe UI Variable 正确回退到 Microsoft YaHei UI。不要用逐控件硬编码 `FontFamily` 来修字体；`MenuFlyout` 等内容位于独立弹出窗口，曾因包默认语言为 `en-US` 而回退成日文字形。修改语言设置后应在页面文字和弹出菜单中同时回归。
 - 设置无需单独的保存操作：文本字段和颜色模式修改由 `SettingsViewModel` 校验；合法配置在约 450ms 防抖后自动保存到 `appsettings.json`，颜色模式在选中时立即应用。无效路径只在字段下方显示错误，不覆盖已保存配置；同时到达的写入通过串行化 gate 处理。
 - 成功 / 错误反馈使用应用内 `InfoBar` 浮层，锚定窗口右上角，带淡入 / 右滑入动画；成功约 4 秒、错误约 6 秒后自动关闭，也可手动关闭。设置通知和业务通知共用同一通道。这是应用内临时通知，不是 Windows 系统 Toast / AppNotification，不应用于后台或跨应用提醒。
 - 不在实际界面中展示概念图的设计注释或“后续添加”占位文案；尚未实现的功能不应做成点击无反馈的按钮。
