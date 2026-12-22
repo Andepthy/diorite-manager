@@ -6,6 +6,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 
 namespace DioriteManager.App;
 
@@ -30,11 +31,9 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon("Assets/AppIcon.ico");
         if (AppWindowTitleBar.IsCustomizationSupported())
         {
-            // The Gallery uses a tall title bar so the integrated pane toggle
-            // and other title-bar content have room to breathe.
-            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
-            ApplyTitleBarTheme(ElementTheme.Default);
+            ApplyTitleBarCaptionButtons();
         }
+        RootLayout.ActualThemeChanged += (_, _) => ApplyTitleBarCaptionButtons();
 
         ConfigureMinimumWindowSize();
 
@@ -51,24 +50,34 @@ public sealed partial class MainWindow : Window
         };
 
         RootLayout.RequestedTheme = elementTheme;
-        ApplyTitleBarTheme(elementTheme);
+        ApplyTitleBarCaptionButtons();
     }
 
-    private void ApplyTitleBarTheme(ElementTheme theme)
+    private void ApplyTitleBarCaptionButtons()
     {
         if (!AppWindowTitleBar.IsCustomizationSupported())
         {
             return;
         }
 
-        // Caption buttons have their own theme state and do not inherit the
-        // RequestedTheme of RootLayout. Keep them in sync with the app theme.
-        AppWindow.TitleBar.PreferredTheme = theme switch
-        {
-            ElementTheme.Light => TitleBarTheme.Light,
-            ElementTheme.Dark => TitleBarTheme.Dark,
-            _ => TitleBarTheme.UseDefaultAppMode
-        };
+        // Caption buttons have their own theme state and do not inherit RootLayout.RequestedTheme.
+        // Follow the resolved theme; using ActualTheme also covers live Windows theme changes.
+        var isDark = RootLayout.ActualTheme == ElementTheme.Dark;
+        var foreground = isDark
+            ? Color.FromArgb(255, 255, 255, 255)
+            : Color.FromArgb(255, 0, 0, 0);
+        var hoverBackground = isDark
+            ? Color.FromArgb(24, 255, 255, 255)
+            : Color.FromArgb(24, 0, 0, 0);
+        var titleBar = AppWindow.TitleBar;
+        titleBar.PreferredTheme = isDark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+
+        // WinUI Gallery explicitly supplies these three caption colors: AppWindow's
+        // theme defaults can show the wrong hover surface for minimize/maximize
+        // while the app is running. The palette matches Gallery's TitleBarHelper.
+        titleBar.ButtonForegroundColor = foreground;
+        titleBar.ButtonHoverForegroundColor = foreground;
+        titleBar.ButtonHoverBackgroundColor = hoverBackground;
     }
 
     private void OnTitleBarPaneToggleRequested(TitleBar sender, object args)

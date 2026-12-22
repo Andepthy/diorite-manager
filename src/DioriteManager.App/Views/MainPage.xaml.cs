@@ -254,17 +254,28 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        if (ReferenceEquals(item, LogsNavigationItem))
+        // The navigation control already owns the selection and its indicator
+        // transition. Do not write SelectedItem back while the ViewModel reacts
+        // to this user-initiated change; a redundant write would cut the animation short.
+        _isSynchronizingNavigationSelection = true;
+        try
         {
-            _ = ViewModel.NavigateToLogsCommand.ExecuteAsync(null);
+            if (ReferenceEquals(item, LogsNavigationItem))
+            {
+                _ = ViewModel.NavigateToLogsCommand.ExecuteAsync(null);
+            }
+            else if (ReferenceEquals(item, SettingsNavigationItem))
+            {
+                ViewModel.NavigateToSettingsCommand.Execute(null);
+            }
+            else if (item.Tag is Guid playlistId)
+            {
+                ViewModel.SelectPlaylist(playlistId);
+            }
         }
-        else if (ReferenceEquals(item, SettingsNavigationItem))
+        finally
         {
-            ViewModel.NavigateToSettingsCommand.Execute(null);
-        }
-        else if (item.Tag is Guid playlistId)
-        {
-            ViewModel.SelectPlaylist(playlistId);
+            _isSynchronizingNavigationSelection = false;
         }
     }
 
@@ -371,6 +382,17 @@ public sealed partial class MainPage : Page
         {
             await ViewModel.RefreshCurrentPlaylistAsync();
             ViewModel.ShowInfo($"已创建下载任务（{item.Title}）。");
+        }
+    }
+
+    private void OnVideoRowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Grid row &&
+            row.Children.OfType<Button>().FirstOrDefault() is { Flyout: var menu } &&
+            menu is not null)
+        {
+            // Reuse the row button's menu so right-click and the "..." button stay identical.
+            row.ContextFlyout = menu;
         }
     }
 

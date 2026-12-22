@@ -3,6 +3,7 @@
   x:Class="DioriteManager.App.Views.MainPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
   xmlns:converters="using:DioriteManager.App.Converters"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -87,12 +88,22 @@
           AutomationProperties.Name="设置"
           ToolTipService.ToolTip="设置">
           <NavigationViewItem.Icon>
-            <FontIcon Glyph="&#xE713;" />
+            <AnimatedIcon>
+              <AnimatedIcon.Source>
+                <animatedvisuals:AnimatedSettingsVisualSource />
+              </AnimatedIcon.Source>
+              <AnimatedIcon.FallbackIconSource>
+                <FontIconSource Glyph="&#xE713;" />
+              </AnimatedIcon.FallbackIconSource>
+            </AnimatedIcon>
           </NavigationViewItem.Icon>
         </NavigationViewItem>
       </NavigationView.FooterMenuItems>
 
-      <Grid x:Name="ContentRoot" Padding="24,16,24,20">
+      <Grid
+        x:Name="ContentRoot"
+        Padding="24,16,24,20"
+        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
@@ -209,7 +220,7 @@
               <TextBlock
                 Grid.Row="0"
                 Text="{x:Bind ViewModel.CurrentPlaylistTitle, Mode=OneWay}"
-                Style="{StaticResource TitleLargeTextBlockStyle}"
+                Style="{StaticResource TitleTextBlockStyle}"
                 TextTrimming="CharacterEllipsis"
                 ToolTipService.ToolTip="{x:Bind ViewModel.CurrentPlaylistTitle, Mode=OneWay}" />
 
@@ -370,7 +381,11 @@
                 </ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
                   <DataTemplate x:DataType="vm:PlaylistVideoRowViewModel">
-                    <Grid Padding="0,10" ColumnSpacing="12">
+                    <Grid
+                      Padding="0,10"
+                      ColumnSpacing="12"
+                      Background="Transparent"
+                      Loaded="OnVideoRowLoaded">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="56" />
                         <ColumnDefinition Width="*" />
@@ -575,7 +590,7 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Spacing="2">
-              <TextBlock Text="日志" Style="{StaticResource TitleLargeTextBlockStyle}" />
+              <TextBlock Text="日志" Style="{StaticResource TitleTextBlockStyle}" />
               <TextBlock
                 Text="下载任务历史与运行日志"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -737,11 +752,11 @@
           Visibility="{x:Bind ViewModel.IsSettingsSectionVisible, Mode=OneWay}">
           <StackPanel
             x:Name="SettingsContent"
-            Spacing="18"
+            Spacing="28"
             HorizontalAlignment="Left"
             Margin="0,0,0,24"
             Padding="0,0,16,0">
-            <TextBlock Text="设置" Style="{StaticResource TitleLargeTextBlockStyle}" />
+            <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}" />
 
             <StackPanel Spacing="10">
               <TextBlock Text="外部工具" Style="{StaticResource SubtitleTextBlockStyle}" />

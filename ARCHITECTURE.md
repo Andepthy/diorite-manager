@@ -155,15 +155,17 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 ### 4.4 主窗口布局与交互约定（当前实现）
 
-- 主窗口使用 WinUI 原生 `TitleBar`：显式扩展内容到标题栏，采用 `TitleBarHeightOption.Tall`（48 DIP），显示应用图标、标题和居中的“本地优先的视频工作流”说明。`TitleBar.IsPaneToggleButtonVisible=True`，`PaneToggleRequested` 切换下方 `NavigationView.IsPaneOpen`；`NavigationView` 自身隐藏内置面板开关与返回按钮，避免重复入口。按钮在标题栏内、导航在下一行，遵循 WinUI Gallery 与官方 Title bar 集成方式。
-- 标题栏与系统窗口按钮的主题通过 `AppWindow.TitleBar.PreferredTheme` 和 `RootLayout.RequestedTheme` 同步；切换浅色 / 深色 / 系统默认时，标题栏按钮和内容配色保持一致。
+- 主窗口使用 WinUI 原生 `TitleBar`：显式扩展内容到标题栏，只显示应用图标、标题与面板开关。由于没有搜索框、命令区等需要 Tall 的内容，不设置 `TitleBarHeightOption.Tall`，采用标准 32 DIP 高度，也不使用占位文案撑高。`TitleBar.IsPaneToggleButtonVisible=True`，`PaneToggleRequested` 切换下方 `NavigationView.IsPaneOpen`；`NavigationView` 自身隐藏内置面板开关与返回按钮，避免重复入口。按钮在标题栏内、导航在下一行，遵循 WinUI Gallery 与官方 Title bar 集成方式。
+- 标题栏与系统窗口按钮的主题以 `RootLayout.ActualTheme` 为准：设置 `AppWindow.TitleBar.PreferredTheme` 并监听 `ActualThemeChanged`，同时更新 `ButtonForegroundColor`、`ButtonHoverForegroundColor` 和 `ButtonHoverBackgroundColor`。后三项沿用 WinUI Gallery `TitleBarHelper` 的配色（深色为 24 alpha 白色悬停背景，浅色为 24 alpha 黑色悬停背景），避免最小化 / 最大化在运行时切换主题后仍使用不合适的默认悬停底色。切换浅色 / 深色 / 系统默认时，标题栏按钮和内容配色保持同步。
 - 主导航是单个 `NavigationView`，挂载于标题栏下方并承载全部页面内容。`PaneDisplayMode=Auto`：宽布局（默认阈值 1008 DIP 以上）展开约 320 DIP 侧栏；窗口变窄时自动收为 48 DIP 紧凑图标栏，再打开时以覆盖层显示。最小窗口宽度 960 DIP，所以最小窗口仍保留图标栏。`IsPaneOpen` 与主 ViewModel 的 `IsNavigationPaneOpen` 双向绑定。
-- “播放列表”是原生分层分组：分组本身不可选，展开后先显示“新建播放列表”动作，再显示动态播放列表子项。子项保留名称 / 视频数模板、tooltip、无障碍名称以及编辑 / 删除上下文菜单；日志和设置放在 `FooterMenuItems`。代码后置只在集合变化时重建子项，并把 `ActiveSection` / `SelectedPlaylistItem` 的变化同步到 `SelectedItem`。
+- “播放列表”是原生分层分组：分组本身不可选，展开后先显示“新建播放列表”动作，再显示动态播放列表子项。子项保留名称 / 视频数模板、tooltip、无障碍名称以及编辑 / 删除上下文菜单；日志和设置放在 `FooterMenuItems`。设置项的图标使用 `AnimatedIcon` + `AnimatedSettingsVisualSource`，悬停 / 按下状态由 `NavigationViewItem` 自动驱动。代码后置只在集合变化时重建子项，并把 `ActiveSection` / `SelectedPlaylistItem` 的变化同步到 `SelectedItem`。用户从设置或日志点回已选中的同一个播放列表时，`SelectPlaylist` 会显式恢复 `ActiveSection=Playlists`，因为相同引用不会再次触发 `SelectedPlaylistItem` 变更；由导航控件发起的 `SelectionChanged` 在调用 ViewModel 期间不会把 `SelectedItem` 再写回控件，避免打断原生选中指示器过渡。
 - 展开 / 收起过渡、选中指示器、分组箭头和汉堡图标动效由 WinUI 原生 `NavigationView` / `TitleBar`（内置 `AnimatedGlobalNavigationButtonVisualSource`）处理。旧的并排双侧栏、可见性切换和手写 `VisualState` + `Storyboard` 宽度 / 角度动画已移除，不再维护两套重复按钮。
 - “新建播放列表”通过 `ItemInvoked` 打开现有编辑对话框，并用重入保护避免重复调用同时创建两个 `ContentDialog`；空播放列表状态仍提供同等入口。
 - 播放列表标题区右上角提供编辑和删除按钮，不使用“更多”菜单隐藏入口。编辑 / 删除也可从侧栏子项的上下文菜单进入。
 - 侧栏内部控件遵循 WinUI Gallery 同款导航模式：选中项由侧栏原生强调条标识；播放列表分组本身不可选，只控制展开 / 收起，当前选择由子项或日志 / 设置表示。
 - 设置页的 `ScrollViewer` 内容宽度跟随可用视口，不使用固定宽度；窗口尺寸变化时重新计算内容宽度，使字段、浏览按钮和卡片左右边缘对齐。设置页应在最小、默认和宽窗口三种宽度下回归。
+- 页面主标题统一使用 `TitleTextBlockStyle`；设置页 `SettingsContent` 的分区根 `StackPanel` 使用 28 DIP `Spacing`，在上一分区的卡片与下一分区小标题之间留出明确间隔。
+- 内容画布 `ContentRoot` 使用 `SolidBackgroundFillColorBaseBrush` 作为 WinUI base surface，卡片继续使用 `CardBackgroundFillColorDefaultBrush` 叠层。深色下不再让 `NavigationView` 默认的浅一档内容层与覆盖整张视频表的大卡片叠加成更亮的底色；明暗切换仍完全由主题资源完成，不硬编码颜色。
 - 设置无需单独的保存操作：文本字段和颜色模式修改由 `SettingsViewModel` 校验；合法配置在约 450ms 防抖后自动保存到 `appsettings.json`，颜色模式在选中时立即应用。无效路径只在字段下方显示错误，不覆盖已保存配置；同时到达的写入通过串行化 gate 处理。
 - 成功 / 错误反馈使用应用内 `InfoBar` 浮层，锚定窗口右上角，带淡入 / 右滑入动画；成功约 4 秒、错误约 6 秒后自动关闭，也可手动关闭。设置通知和业务通知共用同一通道。这是应用内临时通知，不是 Windows 系统 Toast / AppNotification，不应用于后台或跨应用提醒。
 - 不在实际界面中展示概念图的设计注释或“后续添加”占位文案；尚未实现的功能不应做成点击无反馈的按钮。
@@ -171,6 +173,8 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 ### 4.5 视频行操作与对话框（当前实现）
 
 视频表列为代码、标题、时长、状态、ETA 和行操作菜单。状态列支持“未下载”“排队中”“下载中 (45.5%)”“已完成”“失败”等；下载中时保留一位小数的百分比，ETA 由活动任务提供。`PlaylistItemStatus` 已预留“转录中 / 翻译中 / 已取消 / 已中断”，但当前下载链路只会产生 `NotDownloaded`、`Queued`、`Downloading`、`Completed`、`Failed`、`Interrupted` 子集；未接入转录 / 翻译前不得伪造对应进度。
+
+行模板根 `Grid` 使用透明命中背景，并在 `Loaded` 时把行尾“…”按钮的 `MenuFlyout` 同时设为行的 `ContextFlyout`。因此在视频行任意位置（含空白区域）右键都打开与“…”按钮完全相同的菜单；原生键盘上下文菜单键和触摸长按也走同一入口。
 
 行操作菜单的概念项及当前落点：
 

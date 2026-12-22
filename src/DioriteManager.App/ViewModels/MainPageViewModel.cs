@@ -546,7 +546,17 @@ public sealed partial class MainPageViewModel : ObservableObject
             return false;
         }
 
-        SelectedPlaylistItem = target;
+        if (ReferenceEquals(SelectedPlaylistItem, target))
+        {
+            // Re-selecting the playlist that is already selected does not raise
+            // OnSelectedPlaylistItemChanged, so switch back from Settings/Logs explicitly.
+            ActiveSection = AppSection.Playlists;
+        }
+        else
+        {
+            SelectedPlaylistItem = target;
+        }
+
         return true;
     }
 
