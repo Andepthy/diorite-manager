@@ -182,7 +182,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 | 菜单项 | 子项 / 行为 | 当前状态 |
 |---|---|---|
 | 创建任务 | 打开创建任务对话框 | 已实现 |
-| 打开… | 视频 / 视频原始说明 / 英文字幕 / 中文字幕 | 规划项，当前不显示 |
+| 打开… | 视频 / 视频原始说明 / 英文字幕 / 中文字幕 | 已实现；四项始终可用，按实际文件打开，不依赖下载状态 |
 | 复制… | 视频 URL / 视频标题 / 视频原始说明 / 由模板生成的简介 / 章节时间戳 | 已实现；写入系统剪贴板并显示成功 / 缺失数据提示 |
 | 编辑元数据 | 自定义代码、`{custom}` 占位符 | 已实现 |
 | 更改状态为… | 已完成 / 未下载 | 已实现；存在活动任务时拒绝 |
@@ -191,9 +191,10 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 **编辑元数据**：自定义代码可留空恢复自动编号；非空时最多 2 个字符，不允许空白或控制字符，且不得与其他自定义代码重复。`{custom}` 占位符可留空，最长 256 个字符，用于简介模板替换。确认后立即刷新表格。
 
+**打开…**：视频与视频原始说明在 `Playlist.WorkingDirectory` 根目录按文件名末尾 ` [<Video.ExternalId>]` 匹配（不匹配标题，也不递归子目录）；视频忽略同 ID 的缩略图与 `.description`，`.description` 单独作为原始说明候选。字幕在 `Playlist.SubtitleDirectory` 根目录按固定名称查找：英文为 `{item.Code}.srt`、中文为 `{item.Code}-zh.srt`；由于代码会成为文件名，自定义代码额外拒绝文件名非法字符。代码是快照，重命名自定义代码不会自动重命名已有字幕。命中唯一文件时使用 `IFileLauncher` 经 Windows 默认关联程序打开；命中多个时用 `IFolderLauncher` 打开对应根文件夹；没有候选或目录未配置仅通过 `InfoBar` 简短提示。四项子菜单不根据 `PlaylistItem.Status` 禁用或隐藏，因为用户可能在应用外已有文件或手动标记状态。
+
 **复制…**：视频 URL 与标题直接取当前记录；原始说明和章节时间戳要求该视频已成功执行过“重新获取数据”，否则提示先去刷新。章节每行按 `[H:]mm:ss 标题` 输出（不足一小时为 `mm:ss`，超过一小时为 `h:mm:ss`）。由模板生成的简介使用当前播放列表的 `DescriptionTemplate`，只识别 `{title}`、`{url}`、`{date}`、`{custom}` 四个小写占位符：`{date}` 采用 `yyyy-MM-dd`，`{custom}` 缺省时替换为空串，未知花括号文本保持原样；替换一次完成，不会把替换值中的占位符再次展开。模板未配置、缺少模板所需的标题 / URL / 发布日期，或渲染结果为空时不修改剪贴板并显示具体原因。设计上的“视频原始说明”和“由模板生成的简介”始终作为两种不同内容。
 
-**重新获取数据**：对所选视频异步调用 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`（统一经 `ProcessRunner`，2 分钟超时并限长输出），解析并更新标题、时长、URL、原始说明、发布日期和章节；发布日期依次取 `upload_date`、`release_date`、UTC `timestamp`，章节来自 `chapters` 数组。成功后更新 `Video.DetailsUpdatedAtUtc` 与 `MetadataUpdatedAtUtc`，以本次返回的章节整体替换旧章节。普通播放列表同步仍使用轻量的 `--flat-playlist`，不会对每个视频额外发起完整探测。
 
 **创建任务**（选项持久化在 `DownloadJob.Options`）：
 
@@ -276,16 +277,15 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 `DownloadJob` 对 `PlaylistItem` 使用级联删除，对 `Video` 使用 Restrict；删除播放列表条目会一并删除其任务记录（磁盘上的完整日志文件不自动删除）。
 
-当前重试模型：每次重试向 `DownloadJobs` 插入一条新的任务行，`AttemptNumber` 递增，`RetryOfJobId` 指向原任务，旧任务行保持 Failed / Cancelled / Interrupted 不被覆盖；任务中心同时展示这些尝试。独立的 `JobAttempt` 表、`JobStep` 步骤表、通用 `Kind` 和步骤级历史尚未建表。需要增加转录、翻译或脚本步骤时，可以再补 `JobStep` / 步骤记录。
+当前重试模型：每次重试向 `DownloadJobs` 插入一条新的任务行，`AttemptNumber` 递增，`RetryOfJobId` 指向原任务，旧任务行保持 Failed / Cancelled / Interrupted 不被覆盖；任务中心同时展示这些尝试。每次创建任务及重试都会在同一事务中为新 `DownloadJob` 插入一条 `JobStep`，旧的尝试和步骤都保持不可变。独立 `JobAttempt` 表、通用 `Kind` 和通用事件总线仍是规划项；当前一步的步骤足以支撑后续转录 / 翻译扩展。
 
-未来 JobStep 可包含：
+当前已落地的 `JobSteps`（迁移 `AddJobSteps`）字段：
 
-- `Id`、`JobId`、`StepType`、`Sequence`。
-- `Status`、`Progress`、开始 / 结束时间。
-- `InputPath`、`OutputPath` 或结构化输入 / 输出引用。
-- `ToolName`、`ExitCode`、`ErrorSummary`。
+- `Id`、`JobId`（FK 到 `DownloadJobs`，级联删除）、`StepType`、`Sequence`；同一 `(JobId, Sequence)` 唯一。
+- `Status`（`Queued` / `Running` / `Succeeded` / `Failed` / `Cancelled` / `Interrupted`）、`ToolName`（当前为 `yt-dlp`）、`ExitCode`、`ErrorSummary`。
+- `LogPath`、`StartedAtUtc`、`FinishedAtUtc`。当前每种尝试只有 Sequence 0 的 `Download` 步骤；一次 yt-dlp 调用产生的媒体 / 缩略图 / 描述都归这一步骤，不按输出文件拆步骤。没有步骤级 `ProgressPercent` / `InputPath` / `OutputPath`，进度仍以任务及播放列表条目上的快照为准。
 
-重试实现时必须保留原始尝试记录，不要静默覆盖失败尝试。第一版可以采用 Job + JobAttempt / JobStep 的简化模型，不必设计通用 DAG 引擎。
+生命周期与任务状态在同一 `SaveChanges` 中更新：创建 / 重试插入 `Queued` 步骤；worker 从 `Queued` 启动时步骤 `Queued → Running`、写入开始时间和专属日志路径；成功 → `Succeeded`（退出码 0）、失败 → `Failed`、用户取消 → `Cancelled`；运行中取消先只把任务标 `CancelRequested`，步骤仍 `Running` 直到进程真正结束。启动恢复把 Running / CancelRequested 任务的未结束步骤也标 `Interrupted`，不把候选文件存在当作成功。升级前已有的任务不补造步骤；升级前遗留的 Queued 任务真正开始执行时创建其第一条步骤。旧任务的卡片没有步骤区，新任务显示步骤状态、退出码、错误摘要和“查看步骤日志”。步骤日志写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}\{stepId:N}.log`，任务日志仍保留 `logs/jobs/{jobId:N}.log`；两种日志都不随任务删除而自动删除。日志筛选 / 搜索本轮明确不做，未来等日志页整体重做。
 
 ### 5.5 Templates
 
@@ -296,7 +296,9 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 模板需要名称、正文、用途、创建和更新时间。用户模板不应被应用升级覆盖。
 
-当前实际保存位置是 `Playlist.DescriptionTemplate` 与 `Playlist.TranslationPromptTemplate` 两个字段，尚无独立 `TextTemplate` / `PromptTemplate` 表。
+当前已落地独立的 `Templates` 表（迁移 `AddTemplateLibrary`）与“模板库”页面：`Id`、`Kind`（`Text` = 简介文本、`Prompt` = 翻译提示词，即用途）、`Name`、`Content`、`CreatedAtUtc`、`UpdatedAtUtc`。同一 `(Kind, Name)` 有唯一索引，服务层再按忽略大小写拒绝同用途重名；名称 1–160 字符并去除首尾空白，正文保持原样且必须非空、最长 16,000 字符。应用启动不写入任何预置模板，用户模板不被升级覆盖。
+
+模板库是独立于播放列表的复用来源：编辑播放列表时用两个可选下拉框按用途列出模板，选中后把正文复制到原有 `Playlist.DescriptionTemplate` / `Playlist.TranslationPromptTemplate` 文本框，仍可继续编辑；保存的仍是播放列表自己的文本快照。模板库后续编辑或删除不会改动已有播放列表，现有简介渲染与复制流程保持原样。数据库仍保留在这两个播放列表字段中，没有新增外键；旧数据无需迁移。
 
 当前已约定的视频简介模板占位符：
 
@@ -305,7 +307,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `{date}`：视频发布日期。
 - `{custom}`：用户在“编辑元数据”中为条目手动指定的字段，保存在 `PlaylistItem.CustomPlaceholder`。
 
-模板文本保存、占位符渲染和“由模板生成的简介”复制已接入：`{date}` 来自按需刷新的 `PublishedDate`，`{custom}` 来自条目的 `CustomPlaceholder`，替换规则与缺失数据处理见 4.5。修改播放列表对话框展示这些可用占位符。独立的 `TextTemplate` / `PromptTemplate` 表和名称 / 用途管理仍是后续工作；章节时间戳作为独立复制项，不新增模板占位符。设计上的“视频原始说明”与“由模板生成的简介”必须保持为两种不同内容。
+模板文本保存、占位符渲染和“由模板生成的简介”复制已接入：`{date}` 来自按需刷新的 `PublishedDate`，`{custom}` 来自条目的 `CustomPlaceholder`，替换规则与缺失数据处理见 4.5。修改播放列表对话框展示这些可用占位符。章节时间戳作为独立复制项，不新增模板占位符。设计上的“视频原始说明”和“由模板生成的简介”必须保持为两种不同内容。
 
 ## 6. 任务调度设计
 
@@ -402,7 +404,7 @@ stateDiagram-v2
 
 原始 stdout / stderr 应写入任务日志。UI 只展示最新若干行或经过节流的摘要，避免高频输出拖慢界面。
 
-当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情（以及日志页的最近 100 条任务），不直接从后台线程改控件。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析；多流下载的进度单调不回退，避免第二个流的 0% 覆盖第一个流的 100%。通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线与 JobStep 事件尚未实现。
+当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情（以及日志页的最近 100 条任务），不直接从后台线程改控件。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析；多流下载的进度单调不回退，避免第二个流的 0% 覆盖第一个流的 100%。JobStep 状态随对应任务状态在一次数据库更新中持久化，并在下一次 `PlaylistChanged` 刷新时批量读出（`GetJobStepsAsync`）；通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线仍未实现。
 
 ## 7. 外部进程管理
 
@@ -507,7 +509,7 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 
 日志不能记录 API 密钥、授权令牌或用户不希望记录的敏感信息。日志写入失败时也不能递归触发无限异常。
 
-当前下载日志由 `FileJobLogWriter` 写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}.log`（打包运行时使用应用本地重定向目录）。已写入的内容包括 Job ID、工具名、Started、Video ID、工作目录、选项摘要、退出码、耗时、找到的输出文件数、stdout / stderr、Finished、Status 与错误摘要；数据库 `DownloadJobs.LogPath` 保存路径。当前在任务开始和结束时写入日志，不是 stdout 每一行的实时落盘；日志文件不会在删除播放列表 / 任务时自动删除。
+任务日志由 `FileJobLogWriter` 写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}.log`（打包运行时使用应用本地重定向目录）。已写入的内容包括 Job ID、Attempt、Tool、Started、步骤指针、Video ID、工作目录、选项摘要、退出码、耗时、找到的输出文件数、stdout / stderr、Finished、Status 与错误摘要；数据库 `DownloadJobs.LogPath` 保存路径。新任务的步骤日志写入 `logs\jobs\{jobId:N}\{stepId:N}.log`，包含 Job/Step ID、步骤类型与序号、Attempt、工具、开始 / 结束时间、输入摘要、输出结果、错误和步骤状态，路径保存在 `JobSteps.LogPath`；当前任务日志与步骤日志都包含输出信息，尚未做重复内容瘦身。两类日志在开始与结束时写入，不是 stdout 每一行的实时落盘；日志文件不会在删除播放列表 / 任务时自动删除。
 
 ## 12. 测试策略
 
@@ -557,13 +559,13 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 
 1. 主窗口、导航壳和播放列表 CRUD —— 已完成（原生 TitleBar + 可展开 / 收起的 NavigationView、动态播放列表分组、菜单入口、自适应设置和临时通知）。
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
-3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、按需刷新原始说明 / 发布日期 / 章节、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”仍为规划项）。
+3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、按需刷新原始说明 / 发布日期 / 章节、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按 videoId 或二位代码定位真实文件）。
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
-5. 任务中心、状态、进度和日志 —— 已完成最小链路：行内状态 / 进度 / ETA、专用任务中心、最近任务列表、状态 / 退出码 / 错误摘要、取消、重试与完整日志查看已实现；更细的日志筛选 / 搜索为后续增强。
+5. 任务中心、状态、进度和日志 —— 已完成第一阶段范围：行内状态 / 进度 / ETA、专用任务中心、最近任务列表、状态 / 退出码 / 错误摘要、取消、重试、任务日志和步骤级 JobStep / 日志已实现；日志筛选 / 搜索明确暂缓，等待后续日志界面整体重做。
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
-7. 文本模板保存和一键复制 —— 已完成最小链路：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制；独立模板库 / 命名模板管理仍为后续项。
+7. 文本模板保存和一键复制 —— 已完成：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制；独立 `Templates` 库（Kind 区分 Text / Prompt）、命名、时间戳、增删改及播放列表编辑时的模板套用也已实现。
 
-新版概念图中明确但当前的规划项：视频行的“打开…”（视频 / 视频原始说明 / 英文字幕 / 中文字幕），以及完整的转录 / 翻译步骤。它们不得显示成可点击但没有实际行为的入口。
+第一阶段原规划中尚未完成的只有日志筛选 / 搜索（用户决定暂缓，日志界面后续可能整体重做）。完整转录 / 翻译步骤仍属第二阶段规划；它们不得显示成可点击但没有实际行为的入口。
 
 第二阶段加入 faster-whisper 与字幕预览；随后再做自定义脚本、LLM 翻译和更复杂的工作流。
 

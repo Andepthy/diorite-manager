@@ -296,7 +296,8 @@ public sealed class PlaylistService : IPlaylistService
                     i.Video?.Description,
                     i.Video?.PublishedDate,
                     chapters,
-                    i.Video?.DetailsUpdatedAtUtc);
+                    i.Video?.DetailsUpdatedAtUtc,
+                    i.Video?.ExternalId);
             })
             .ToList();
 

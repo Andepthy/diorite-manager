@@ -26,7 +26,8 @@ public sealed record PlaylistVideoItemDto(
     string? Description = null,
     DateOnly? PublishedDate = null,
     IReadOnlyList<PlaylistVideoChapterDto>? Chapters = null,
-    DateTimeOffset? DetailsUpdatedAtUtc = null);
+    DateTimeOffset? DetailsUpdatedAtUtc = null,
+    string? ExternalId = null);
 
 public sealed record PlaylistVideoChapterDto(
     string Title,

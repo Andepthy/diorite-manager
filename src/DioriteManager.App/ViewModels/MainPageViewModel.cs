@@ -6,7 +6,10 @@ using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Application.Synchronization;
+using DioriteManager.Application.Templates;
+using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Templates;
 using DioriteManager.Infrastructure.Persistence;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
@@ -18,7 +21,8 @@ public enum AppSection
 {
     Playlists = 0,
     Logs = 1,
-    Settings = 2
+    Settings = 2,
+    Templates = 3
 }
 
 /// <summary>
@@ -33,6 +37,8 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IDownloadJobService _downloadJobService;
     private readonly IDownloadFormatService _downloadFormatService;
     private readonly IVideoMetadataService _videoMetadataService;
+    private readonly IVideoAssetOpenService _videoAssetOpenService;
+    private readonly ITemplateService _templateService;
     private readonly DatabaseInitializer _databaseInitializer;
     private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
@@ -48,11 +54,16 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public ObservableCollection<JobListItemViewModel> Jobs { get; } = [];
 
+    public ObservableCollection<TemplateListItemViewModel> Templates { get; } = [];
+
     [ObservableProperty]
     public partial bool IsLoading { get; set; }
 
     [ObservableProperty]
     public partial bool IsLoadingJobs { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLoadingTemplates { get; set; }
 
     [ObservableProperty]
     public partial bool IsNavigationPaneOpen { get; set; } = true;
@@ -81,6 +92,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     public bool IsPlaylistsSectionVisible => ActiveSection == AppSection.Playlists;
     public bool IsLogsSectionVisible => ActiveSection == AppSection.Logs;
     public bool IsSettingsSectionVisible => ActiveSection == AppSection.Settings;
+    public bool IsTemplatesSectionVisible => ActiveSection == AppSection.Templates;
 
     public bool ShowEmptyPlaylistsState =>
         ActiveSection == AppSection.Playlists && !IsLoading && Playlists.Count == 0;
@@ -93,6 +105,9 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public bool ShowEmptyJobsState =>
         ActiveSection == AppSection.Logs && !IsLoadingJobs && Jobs.Count == 0;
+
+    public bool ShowEmptyTemplatesState =>
+        ActiveSection == AppSection.Templates && !IsLoadingTemplates && Templates.Count == 0;
 
     public string CurrentPlaylistTitle => CurrentPlaylist?.Name ?? string.Empty;
 
@@ -184,6 +199,8 @@ public sealed partial class MainPageViewModel : ObservableObject
         IDownloadFormatService downloadFormatService,
         IDownloadJobService downloadJobService,
         IVideoMetadataService videoMetadataService,
+        IVideoAssetOpenService videoAssetOpenService,
+        ITemplateService templateService,
         IFolderPickerService folderPickerService,
         IFolderLauncher folderLauncher,
         DatabaseInitializer databaseInitializer,
@@ -194,6 +211,8 @@ public sealed partial class MainPageViewModel : ObservableObject
         _downloadFormatService = downloadFormatService;
         _downloadJobService = downloadJobService;
         _videoMetadataService = videoMetadataService;
+        _videoAssetOpenService = videoAssetOpenService;
+        _templateService = templateService;
         _folderPickerService = folderPickerService;
         _folderLauncher = folderLauncher;
         _databaseInitializer = databaseInitializer;
@@ -207,14 +226,21 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlaylistsSectionVisible));
         OnPropertyChanged(nameof(IsLogsSectionVisible));
         OnPropertyChanged(nameof(IsSettingsSectionVisible));
+        OnPropertyChanged(nameof(IsTemplatesSectionVisible));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
         OnPropertyChanged(nameof(ShowPlaylistDetailState));
         OnPropertyChanged(nameof(ShowEmptyJobsState));
+        OnPropertyChanged(nameof(ShowEmptyTemplatesState));
     }
 
     partial void OnIsLoadingJobsChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowEmptyJobsState));
+    }
+
+    partial void OnIsLoadingTemplatesChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowEmptyTemplatesState));
     }
 
     partial void OnIsLoadingChanged(bool value)
@@ -301,10 +327,25 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
     }
 
-    public PlaylistEditorViewModel CreateEditorViewModel(PlaylistDetailDto? existing = null)
+    public async Task<PlaylistEditorViewModel> CreateEditorViewModelAsync(PlaylistDetailDto? existing = null)
     {
-        return new PlaylistEditorViewModel(_playlistService, _folderPickerService, existing);
+        IReadOnlyList<TemplateDto> templates = [];
+        try
+        {
+            templates = await _templateService.GetTemplatesAsync();
+        }
+        catch (Exception exception)
+        {
+            ShowError($"读取模板库失败：{exception.Message}");
+        }
+
+        return new PlaylistEditorViewModel(_playlistService, _folderPickerService, existing, templates);
     }
+
+    public TemplateEditorViewModel CreateTemplateEditorViewModel(
+        TemplateKind kind,
+        TemplateDto? existing = null) =>
+        new(_templateService, kind, existing);
 
     public DownloadJobEditorViewModel CreateDownloadJobEditor(PlaylistVideoRowViewModel item)
     {
@@ -538,6 +579,64 @@ public sealed partial class MainPageViewModel : ObservableObject
         ActiveSection = AppSection.Settings;
     }
 
+    [RelayCommand]
+    private async Task NavigateToTemplatesAsync()
+    {
+        ActiveSection = AppSection.Templates;
+        await LoadTemplatesAsync();
+    }
+
+    [RelayCommand]
+    private async Task RefreshTemplatesAsync()
+    {
+        await LoadTemplatesAsync();
+    }
+
+    public async Task LoadTemplatesAsync(CancellationToken cancellationToken = default)
+    {
+        IsLoadingTemplates = true;
+        try
+        {
+            var templates = await _templateService.GetTemplatesAsync(cancellationToken: cancellationToken);
+            Templates.Clear();
+            foreach (var template in templates)
+            {
+                Templates.Add(new TemplateListItemViewModel(template));
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowError($"读取模板库失败：{exception.Message}");
+        }
+        finally
+        {
+            IsLoadingTemplates = false;
+            OnPropertyChanged(nameof(ShowEmptyTemplatesState));
+        }
+    }
+
+    public async Task DeleteTemplateAsync(TemplateListItemViewModel item)
+    {
+        try
+        {
+            var result = await _templateService.DeleteTemplateAsync(item.Id);
+            if (result.IsSuccess)
+            {
+                ShowInfo($"已删除模板“{item.Name}”。");
+            }
+            else
+            {
+                ShowError(result.ErrorMessage ?? "删除模板失败。");
+            }
+
+            await LoadTemplatesAsync();
+        }
+        catch (Exception exception)
+        {
+            ShowError($"删除模板失败：{exception.Message}");
+        }
+    }
+
     public bool SelectPlaylist(Guid id)
     {
         var target = Playlists.FirstOrDefault(p => p.Id == id);
@@ -591,10 +690,17 @@ public sealed partial class MainPageViewModel : ObservableObject
         try
         {
             var summaries = await _downloadJobService.GetRecentJobsAsync(100);
+            var stepsByJob = summaries.Count == 0
+                ? new Dictionary<Guid, List<JobStepSummary>>()
+                : (await _downloadJobService.GetJobStepsAsync(summaries.Select(summary => summary.Id).ToList()))
+                    .GroupBy(step => step.JobId)
+                    .ToDictionary(group => group.Key, group => group.ToList());
             Jobs.Clear();
             foreach (var summary in summaries)
             {
-                Jobs.Add(new JobListItemViewModel(summary));
+                Jobs.Add(new JobListItemViewModel(
+                    summary,
+                    stepsByJob.GetValueOrDefault(summary.Id)));
             }
         }
         catch (Exception exception)
@@ -743,6 +849,26 @@ public sealed partial class MainPageViewModel : ObservableObject
         if (!success && !string.IsNullOrWhiteSpace(error))
         {
             ShowError(error);
+        }
+    }
+
+    public async Task OpenVideoAssetAsync(PlaylistVideoRowViewModel item, VideoAssetKind kind)
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            return;
+        }
+
+        var result = await _videoAssetOpenService.OpenAsync(
+            new VideoAssetOpenRequest(
+                kind,
+                playlist.WorkingDirectory,
+                playlist.SubtitleDirectory,
+                item.ExternalId,
+                item.Code));
+        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            ShowError(result.ErrorMessage);
         }
     }
 

@@ -47,6 +47,8 @@ public sealed class PlaylistCodePolicyTests
         Assert.Null(PlaylistCodePolicy.ValidateCustomCode("af"));
         Assert.NotNull(PlaylistCodePolicy.ValidateCustomCode("abc"));
         Assert.NotNull(PlaylistCodePolicy.ValidateCustomCode("a b"));
+        Assert.NotNull(PlaylistCodePolicy.ValidateCustomCode("a/"));
+        Assert.NotNull(PlaylistCodePolicy.ValidateCustomCode("a?"));
         Assert.Equal("ab", PlaylistCodePolicy.NormalizeCustomCode("  ab  "));
     }
 }

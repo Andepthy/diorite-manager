@@ -5,7 +5,7 @@ namespace DioriteManager.App.ViewModels;
 
 public sealed class JobListItemViewModel
 {
-    public JobListItemViewModel(DownloadJobSummary summary)
+    public JobListItemViewModel(DownloadJobSummary summary, IReadOnlyList<JobStepSummary>? steps = null)
     {
         Id = summary.Id;
         VideoTitle = string.IsNullOrWhiteSpace(summary.VideoTitle) ? "(未知标题)" : summary.VideoTitle;
@@ -24,6 +24,7 @@ public sealed class JobListItemViewModel
         CanCancel = summary.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running;
         CanRetry = summary.Status is DownloadJobStatus.Failed or DownloadJobStatus.Cancelled or DownloadJobStatus.Interrupted;
         HasLog = !string.IsNullOrWhiteSpace(summary.LogPath);
+        Steps = steps?.Select(step => new JobStepListItemViewModel(step, summary.AttemptNumber)).ToList() ?? [];
     }
 
     public Guid Id { get; }
@@ -42,6 +43,8 @@ public sealed class JobListItemViewModel
     public bool CanCancel { get; }
     public bool CanRetry { get; }
     public bool HasLog { get; }
+    public IReadOnlyList<JobStepListItemViewModel> Steps { get; }
+    public bool HasSteps => Steps.Count > 0;
 
     public bool HasEta => !string.IsNullOrWhiteSpace(EtaText);
     public bool HasExitCode => !string.IsNullOrWhiteSpace(ExitCodeText);

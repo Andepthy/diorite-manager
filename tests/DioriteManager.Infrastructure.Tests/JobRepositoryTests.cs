@@ -229,6 +229,51 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.Equal(["01", "02"], loaded.Items.OrderBy(item => item.Position).Select(item => item.Code).ToArray());
     }
 
+    [Fact]
+    public async Task JobRepository_PersistsStepWithJobAndInterruptsUnfinishedStep()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 1);
+        var now = new DateTimeOffset(2026, 12, 22, 13, 0, 0, TimeSpan.Zero);
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            CreatedAtUtc = now
+        };
+        var step = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Download,
+            Sequence = 0,
+            Status = JobStepStatus.Queued,
+            ToolName = "yt-dlp"
+        };
+
+        Assert.True(await repository.AddAsync(job, step));
+        var queued = Assert.Single(await repository.GetStepsAsync(job.Id));
+        Assert.Equal(JobStepStatus.Queued, queued.Status);
+
+        job.Status = DownloadJobStatus.Running;
+        job.StartedAtUtc = now;
+        job.LogPath = @"C:\logs\job.log";
+        step.Begin(now, @"C:\logs\job\step.log");
+        Assert.True(await repository.UpdateAsync(job, step));
+        var summary = Assert.Single(await repository.GetStepSummariesAsync([job.Id]));
+        Assert.Equal(JobStepStatus.Running, summary.Status);
+        Assert.Equal(@"C:\logs\job\step.log", summary.LogPath);
+
+        Assert.Equal(1, await repository.MarkInterruptedAsync(now.AddMinutes(1)));
+        var interrupted = Assert.Single(await repository.GetStepsAsync(job.Id));
+        Assert.Equal(JobStepStatus.Interrupted, interrupted.Status);
+        Assert.Equal(now.AddMinutes(1), interrupted.FinishedAtUtc);
+        Assert.NotNull(interrupted.ErrorSummary);
+        Assert.Equal(DownloadJobStatus.Interrupted, (await repository.GetAsync(job.Id))!.Status);
+    }
+
     private async Task<SeededPlaylist> SeedAsync(int itemCount)
     {
         var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);

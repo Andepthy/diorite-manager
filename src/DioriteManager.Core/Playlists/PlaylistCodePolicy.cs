@@ -26,6 +26,11 @@ public static class PlaylistCodePolicy
             return "自定义代码不能包含空白或控制字符。";
         }
 
+        if (trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return "自定义代码不能包含文件名不允许的字符。";
+        }
+
         return null;
     }
 

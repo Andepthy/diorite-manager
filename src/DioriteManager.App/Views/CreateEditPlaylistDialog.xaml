@@ -102,6 +102,15 @@
 
       <!-- Optional Description Template -->
       <StackPanel Spacing="4">
+        <ComboBox
+          Header="从模板库套用简介模板（可选）"
+          ItemsSource="{x:Bind ViewModel.TextTemplates}"
+          DisplayMemberPath="Name"
+          SelectedItem="{x:Bind ViewModel.SelectedTextTemplate, Mode=TwoWay}"
+          PlaceholderText="选择一个模板后仍可继续编辑下方文本"
+          IsEnabled="{x:Bind ViewModel.HasTextTemplates}"
+          HorizontalAlignment="Stretch"
+          AutomationProperties.Name="从模板库套用简介模板" />
         <TextBox
           Header="视频简介模板（可选）"
           PlaceholderText="可保存该系列常用的简介文本模板"
@@ -118,15 +127,26 @@
       </StackPanel>
 
       <!-- Optional LLM Translation Prompt -->
-      <TextBox
-        Header="LLM 翻译提示词（可选）"
-        PlaceholderText="可配置专有名词、语气和翻译要求"
-        AcceptsReturn="True"
-        TextWrapping="Wrap"
-        MinHeight="84"
-        MaxHeight="160"
-        Text="{x:Bind ViewModel.TranslationPromptTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-        AutomationProperties.Name="LLM 翻译提示词" />
+      <StackPanel Spacing="4">
+        <ComboBox
+          Header="从模板库套用提示词模板（可选）"
+          ItemsSource="{x:Bind ViewModel.PromptTemplates}"
+          DisplayMemberPath="Name"
+          SelectedItem="{x:Bind ViewModel.SelectedPromptTemplate, Mode=TwoWay}"
+          PlaceholderText="选择一个模板后仍可继续编辑下方文本"
+          IsEnabled="{x:Bind ViewModel.HasPromptTemplates}"
+          HorizontalAlignment="Stretch"
+          AutomationProperties.Name="从模板库套用提示词模板" />
+        <TextBox
+          Header="LLM 翻译提示词（可选）"
+          PlaceholderText="可配置专有名词、语气和翻译要求"
+          AcceptsReturn="True"
+          TextWrapping="Wrap"
+          MinHeight="84"
+          MaxHeight="160"
+          Text="{x:Bind ViewModel.TranslationPromptTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+          AutomationProperties.Name="LLM 翻译提示词" />
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </ContentDialog>

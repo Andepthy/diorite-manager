@@ -16,6 +16,7 @@ public sealed partial class PlaylistVideoRowViewModel : ObservableObject
     public string CustomCode { get; }
     public string CustomPlaceholder { get; }
     public string? Url { get; }
+    public string ExternalId { get; }
     public string? Description { get; }
     public DateOnly? PublishedDate { get; }
     public IReadOnlyList<PlaylistVideoChapterDto> Chapters { get; }
@@ -36,6 +37,7 @@ public sealed partial class PlaylistVideoRowViewModel : ObservableObject
         CustomCode = dto.IsCodeCustom ? dto.Code : string.Empty;
         CustomPlaceholder = dto.CustomPlaceholder ?? string.Empty;
         Url = dto.Url;
+        ExternalId = dto.ExternalId ?? string.Empty;
         Description = dto.Description;
         PublishedDate = dto.PublishedDate;
         Chapters = dto.Chapters ?? [];

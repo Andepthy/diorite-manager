@@ -11,10 +11,10 @@ public sealed record DownloadOutputInspection(
     public int DescriptionFileCount => CompletedFiles.Count(file =>
         string.Equals(Path.GetExtension(file), ".description", StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsDescriptionFile(string file) =>
+    public static bool IsDescriptionFile(string file) =>
         string.Equals(Path.GetExtension(file), ".description", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsThumbnailFile(string file)
+    public static bool IsThumbnailFile(string file)
     {
         var extension = Path.GetExtension(file);
         return extension.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
@@ -25,7 +25,7 @@ public sealed record DownloadOutputInspection(
                extension.Equals(".avif", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsMediaFile(string file) => !IsDescriptionFile(file) && !IsThumbnailFile(file);
+    public static bool IsMediaFile(string file) => !IsDescriptionFile(file) && !IsThumbnailFile(file);
 }
 
 /// <summary>

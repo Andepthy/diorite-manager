@@ -31,6 +31,10 @@ public sealed class DownloadJobServiceTests
         var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
         Assert.True(created.IsSuccess);
         Assert.Equal(PlaylistItemStatus.Queued, repository.Items[seeded.ItemId].Status);
+        var queuedStep = Assert.Single(repository.Steps.Values);
+        Assert.Equal(created.JobId, queuedStep.JobId);
+        Assert.Equal(JobStepType.Download, queuedStep.StepType);
+        Assert.Equal(JobStepStatus.Queued, queuedStep.Status);
 
         var duplicate = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
         Assert.False(duplicate.IsSuccess);
@@ -95,6 +99,14 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("Status: Completed", log);
         Assert.Contains("stdout line", log);
 
+        var completedStep = Assert.Single(repository.Steps.Values);
+        Assert.Equal(JobStepStatus.Succeeded, completedStep.Status);
+        Assert.Equal(0, completedStep.ExitCode);
+        Assert.NotNull(completedStep.LogPath);
+        Assert.Contains("Step ID:", logs.GetAt(completedStep.LogPath!));
+        Assert.Contains("Status: Succeeded", logs.GetAt(completedStep.LogPath!));
+        Assert.Contains("stdout line", logs.GetAt(completedStep.LogPath!));
+
         await service.DisposeAsync();
     }
 
@@ -117,6 +129,10 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(PlaylistItemStatus.Failed, repository.Items[seeded.ItemId].Status);
         Assert.Contains("network unavailable", repository.Jobs[created.JobId].ErrorSummary);
         Assert.Contains("ERROR: network unavailable", logs.Get(created.JobId));
+        var failedStep = Assert.Single(repository.Steps.Values);
+        Assert.Equal(JobStepStatus.Failed, failedStep.Status);
+        Assert.Equal(1, failedStep.ExitCode);
+        Assert.Contains("network unavailable", failedStep.ErrorSummary);
         await service.DisposeAsync();
     }
 
@@ -158,6 +174,11 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(created.JobId, repository.Jobs[retried.JobId].RetryOfJobId);
         Assert.Equal(2, repository.Jobs.Count);
         Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
+        Assert.Equal(2, repository.Steps.Count);
+        Assert.Equal(JobStepStatus.Cancelled, Assert.Single(
+            repository.Steps.Values, step => step.JobId == created.JobId).Status);
+        Assert.Equal(JobStepStatus.Succeeded, Assert.Single(
+            repository.Steps.Values, step => step.JobId == retried.JobId).Status);
         await service.DisposeAsync();
     }
 
@@ -218,6 +239,7 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(DownloadJobStatus.Cancelled, repository.Jobs[created.JobId].Status);
         Assert.Equal(PlaylistItemStatus.Cancelled, repository.Items[seeded.ItemId].Status);
         Assert.Equal(0, handler.Calls);
+        Assert.Equal(JobStepStatus.Cancelled, Assert.Single(repository.Steps.Values).Status);
         await service.DisposeAsync();
     }
 
@@ -254,6 +276,7 @@ public sealed class DownloadJobServiceTests
         private readonly Dictionary<Guid, Playlist> _playlists = [];
         public Dictionary<Guid, DownloadJob> Jobs { get; } = [];
         public Dictionary<Guid, PlaylistItem> Items { get; } = [];
+        public Dictionary<Guid, JobStep> Steps { get; } = [];
 
         public SeedData Seed(string? workingDirectory = null)
         {
@@ -287,7 +310,10 @@ public sealed class DownloadJobServiceTests
             Task.FromResult(Jobs.Values.Any(job => job.PlaylistItemId == playlistItemId && job.Status is
                 DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or DownloadJobStatus.CancelRequested));
 
-        public Task<bool> AddAsync(DownloadJob job, CancellationToken cancellationToken = default)
+        public Task<bool> AddAsync(
+            DownloadJob job,
+            JobStep? initialStep = null,
+            CancellationToken cancellationToken = default)
         {
             if (!Items.TryGetValue(job.PlaylistItemId, out var item))
             {
@@ -299,6 +325,11 @@ public sealed class DownloadJobServiceTests
             copy.VideoId = item.VideoId;
             copy.Status = DownloadJobStatus.Queued;
             Jobs[copy.Id] = copy;
+            if (initialStep is not null)
+            {
+                Steps[initialStep.Id] = Clone(initialStep);
+            }
+
             item.Status = PlaylistItemStatus.Queued;
             item.DownloadProgressPercent = null;
             item.EtaText = null;
@@ -369,7 +400,10 @@ public sealed class DownloadJobServiceTests
                 .Where(job => job.Status == DownloadJobStatus.Interrupted && !job.RecoveryChecked)
                 .Select(Clone).ToList());
 
-        public Task<bool> UpdateAsync(DownloadJob job, CancellationToken cancellationToken = default)
+        public Task<bool> UpdateAsync(
+            DownloadJob job,
+            JobStep? step = null,
+            CancellationToken cancellationToken = default)
         {
             if (!Jobs.ContainsKey(job.Id))
             {
@@ -377,6 +411,11 @@ public sealed class DownloadJobServiceTests
             }
 
             Jobs[job.Id] = Clone(job);
+            if (step is not null)
+            {
+                Steps[step.Id] = Clone(step);
+            }
+
             if (Items.TryGetValue(job.PlaylistItemId, out var item))
             {
                 item.Status = job.Status switch
@@ -395,6 +434,34 @@ public sealed class DownloadJobServiceTests
 
             return Task.FromResult(true);
         }
+
+        public Task<IReadOnlyList<JobStep>> GetStepsAsync(Guid jobId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<JobStep>>(
+                Steps.Values.Where(step => step.JobId == jobId)
+                    .OrderBy(step => step.Sequence)
+                    .Select(Clone)
+                    .ToList());
+
+        public Task<IReadOnlyList<JobStepSummary>> GetStepSummariesAsync(
+            IReadOnlyCollection<Guid> jobIds,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<JobStepSummary>>(
+                Steps.Values.Where(step => jobIds.Contains(step.JobId))
+                    .OrderBy(step => step.JobId)
+                    .ThenBy(step => step.Sequence)
+                    .Select(step => new JobStepSummary(
+                        step.Id,
+                        step.JobId,
+                        step.StepType,
+                        step.Sequence,
+                        step.Status,
+                        step.ToolName,
+                        step.ExitCode,
+                        step.ErrorSummary,
+                        step.LogPath,
+                        step.StartedAtUtc,
+                        step.FinishedAtUtc))
+                    .ToList());
 
         public Task<bool> UpdateProgressAsync(Guid jobId, double progressPercent, string? etaText, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken = default)
         {
@@ -432,6 +499,12 @@ public sealed class DownloadJobServiceTests
                     item.DownloadProgressPercent = null;
                     item.EtaText = null;
                 }
+            }
+
+            foreach (var step in Steps.Values.Where(step => running.Any(job => job.Id == step.JobId) &&
+                                                              step.Status is JobStepStatus.Queued or JobStepStatus.Running))
+            {
+                step.Interrupt(timestampUtc, "应用在任务完成前退出，任务已标记为中断。");
             }
 
             return Task.FromResult(running.Count);
@@ -481,6 +554,21 @@ public sealed class DownloadJobServiceTests
                 AudioFormatId = source.Options.AudioFormatId
             }
         };
+
+        private static JobStep Clone(JobStep source) => new()
+        {
+            Id = source.Id,
+            JobId = source.JobId,
+            StepType = source.StepType,
+            Sequence = source.Sequence,
+            Status = source.Status,
+            ToolName = source.ToolName,
+            ExitCode = source.ExitCode,
+            ErrorSummary = source.ErrorSummary,
+            LogPath = source.LogPath,
+            StartedAtUtc = source.StartedAtUtc,
+            FinishedAtUtc = source.FinishedAtUtc
+        };
     }
 
     private sealed class StubDownloader : IYtDlpDownloader
@@ -517,6 +605,9 @@ public sealed class DownloadJobServiceTests
 
         public string GetLogPath(Guid jobId) => $"mem://jobs/{jobId:N}.log";
 
+        public string GetStepLogPath(Guid jobId, Guid stepId) =>
+            $"mem://jobs/{jobId:N}/{stepId:N}.log";
+
         public Task AppendAsync(string logPath, string content, CancellationToken cancellationToken = default)
         {
             if (!_logs.TryGetValue(logPath, out var builder))
@@ -530,5 +621,8 @@ public sealed class DownloadJobServiceTests
         }
 
         public string Get(Guid jobId) => _logs.TryGetValue(GetLogPath(jobId), out var builder) ? builder.ToString() : string.Empty;
+
+        public string GetAt(string logPath) =>
+            _logs.TryGetValue(logPath, out var builder) ? builder.ToString() : string.Empty;
     }
 }

@@ -14,6 +14,9 @@ public sealed class FileJobLogWriter : IJobLogWriter
 
     public string GetLogPath(Guid jobId) => Path.Combine(_logDirectory, jobId.ToString("N") + ".log");
 
+    public string GetStepLogPath(Guid jobId, Guid stepId) =>
+        Path.Combine(_logDirectory, jobId.ToString("N"), stepId.ToString("N") + ".log");
+
     public async Task AppendAsync(string logPath, string content, CancellationToken cancellationToken = default)
     {
         if (!Path.IsPathFullyQualified(logPath))
@@ -21,7 +24,12 @@ public sealed class FileJobLogWriter : IJobLogWriter
             throw new ArgumentException("任务日志路径必须是绝对路径。", nameof(logPath));
         }
 
-        Directory.CreateDirectory(_logDirectory);
+        var directory = Path.GetDirectoryName(logPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
         await File.AppendAllTextAsync(logPath, content, new UTF8Encoding(false), cancellationToken)
             .ConfigureAwait(false);
     }

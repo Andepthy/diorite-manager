@@ -10,7 +10,10 @@ public interface IJobRepository
     /// Inserts a queued task and moves its playlist item to the queued state in one
     /// short transaction. Returns false if the target item does not exist.
     /// </summary>
-    Task<bool> AddAsync(DownloadJob job, CancellationToken cancellationToken = default);
+    Task<bool> AddAsync(
+        DownloadJob job,
+        JobStep? initialStep = null,
+        CancellationToken cancellationToken = default);
 
     Task<DownloadJob?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
@@ -33,7 +36,16 @@ public interface IJobRepository
     /// Saves state and result fields and mirrors the high-level status to the related
     /// playlist item. Progress and ETA are cleared when the job stops running.
     /// </summary>
-    Task<bool> UpdateAsync(DownloadJob job, CancellationToken cancellationToken = default);
+    Task<bool> UpdateAsync(
+        DownloadJob job,
+        JobStep? step = null,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<JobStep>> GetStepsAsync(Guid jobId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<JobStepSummary>> GetStepSummariesAsync(
+        IReadOnlyCollection<Guid> jobIds,
+        CancellationToken cancellationToken = default);
 
     Task<bool> UpdateProgressAsync(
         Guid jobId,

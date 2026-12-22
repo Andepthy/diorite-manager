@@ -88,6 +88,55 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.ToTable("DownloadJobs", (string)null);
                 });
 
+            modelBuilder.Entity("DioriteManager.Core.Jobs.JobStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ErrorSummary")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("FinishedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LogPath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("StartedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("StepType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ToolName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_JobSteps_JobId_Sequence");
+
+                    b.ToTable("JobSteps", (string)null);
+                });
+
             modelBuilder.Entity("DioriteManager.Core.Playlists.Playlist", b =>
                 {
                     b.Property<Guid>("Id")
@@ -193,6 +242,40 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_PlaylistItems_PlaylistId_VideoId");
 
                     b.ToTable("PlaylistItems", (string)null);
+                });
+
+            modelBuilder.Entity("DioriteManager.Core.Templates.Template", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(16000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Templates_Kind_Name");
+
+                    b.ToTable("Templates", (string)null);
                 });
 
             modelBuilder.Entity("DioriteManager.Core.Videos.Video", b =>
@@ -342,6 +425,15 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         });
 
                     b.Navigation("Options")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DioriteManager.Core.Jobs.JobStep", b =>
+                {
+                    b.HasOne("DioriteManager.Core.Jobs.DownloadJob", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

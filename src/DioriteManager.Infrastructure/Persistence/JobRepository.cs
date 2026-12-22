@@ -22,9 +22,16 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ConfigureAwait(false);
     }
 
-    public async Task<bool> AddAsync(DownloadJob job, CancellationToken cancellationToken = default)
+    public async Task<bool> AddAsync(
+        DownloadJob job,
+        JobStep? initialStep = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
+        if (initialStep is not null && initialStep.JobId != job.Id)
+        {
+            throw new InvalidOperationException("步骤必须属于即将保存的任务。");
+        }
 
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -54,6 +61,11 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         job.PlaylistId = item.PlaylistId;
         job.VideoId = item.VideoId;
         dbContext.DownloadJobs.Add(job);
+        if (initialStep is not null)
+        {
+            dbContext.JobSteps.Add(initialStep);
+        }
+
         item.Status = PlaylistItemStatus.Queued;
         item.DownloadProgressPercent = null;
         item.EtaText = null;
@@ -190,10 +202,17 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
-    public async Task<bool> UpdateAsync(DownloadJob job, CancellationToken cancellationToken = default)
+    public async Task<bool> UpdateAsync(
+        DownloadJob job,
+        JobStep? step = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(job.Options);
+        if (step is not null && step.JobId != job.Id)
+        {
+            throw new InvalidOperationException("步骤不属于要更新的任务。");
+        }
 
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var existing = await dbContext.DownloadJobs
@@ -217,6 +236,30 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         existing.FinishedAtUtc = job.FinishedAtUtc;
         CopyOptions(job.Options, existing.Options);
 
+        if (step is not null)
+        {
+            var existingStep = await dbContext.JobSteps
+                .FirstOrDefaultAsync(candidate => candidate.Id == step.Id, cancellationToken)
+                .ConfigureAwait(false);
+            if (existingStep is null)
+            {
+                dbContext.JobSteps.Add(step);
+            }
+            else
+            {
+                existingStep.JobId = step.JobId;
+                existingStep.StepType = step.StepType;
+                existingStep.Sequence = step.Sequence;
+                existingStep.Status = step.Status;
+                existingStep.ToolName = step.ToolName;
+                existingStep.ExitCode = step.ExitCode;
+                existingStep.ErrorSummary = step.ErrorSummary;
+                existingStep.LogPath = step.LogPath;
+                existingStep.StartedAtUtc = step.StartedAtUtc;
+                existingStep.FinishedAtUtc = step.FinishedAtUtc;
+            }
+        }
+
         var item = await dbContext.PlaylistItems
             .FirstOrDefaultAsync(candidate => candidate.Id == existing.PlaylistItemId, cancellationToken)
             .ConfigureAwait(false);
@@ -237,6 +280,57 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    public async Task<IReadOnlyList<JobStep>> GetStepsAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await dbContext.JobSteps
+            .AsNoTracking()
+            .Where(step => step.JobId == jobId)
+            .OrderBy(step => step.Sequence)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<JobStepSummary>> GetStepSummariesAsync(
+        IReadOnlyCollection<Guid> jobIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(jobIds);
+        if (jobIds.Count == 0)
+        {
+            return [];
+        }
+
+        if (jobIds.Count > 200)
+        {
+            throw new ArgumentOutOfRangeException(nameof(jobIds), "一次最多查询 200 个任务的步骤。");
+        }
+
+        var ids = jobIds.Distinct().ToList();
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await dbContext.JobSteps
+            .AsNoTracking()
+            .Where(step => ids.Contains(step.JobId))
+            .OrderBy(step => step.JobId)
+            .ThenBy(step => step.Sequence)
+            .Select(step => new JobStepSummary(
+                step.Id,
+                step.JobId,
+                step.StepType,
+                step.Sequence,
+                step.Status,
+                step.ToolName,
+                step.ExitCode,
+                step.ErrorSummary,
+                step.LogPath,
+                step.StartedAtUtc,
+                step.FinishedAtUtc))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async Task<bool> UpdateProgressAsync(
@@ -285,6 +379,7 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             return 0;
         }
 
+        const string interruptedMessage = "应用在任务完成前退出，任务已标记为中断。";
         var itemIds = jobs.Select(job => job.PlaylistItemId).Distinct().ToList();
         var items = await dbContext.PlaylistItems
             .Where(item => itemIds.Contains(item.Id))
@@ -297,13 +392,24 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             job.FinishedAtUtc = timestampUtc;
             job.EtaText = null;
             job.RecoveryChecked = false;
-            job.ErrorSummary = "应用在任务完成前退出，任务已标记为中断。";
+            job.ErrorSummary = interruptedMessage;
             if (items.TryGetValue(job.PlaylistItemId, out var item))
             {
                 item.Status = PlaylistItemStatus.Interrupted;
                 item.DownloadProgressPercent = null;
                 item.EtaText = null;
             }
+        }
+
+        var jobIds = jobs.Select(job => job.Id).ToList();
+        var steps = await dbContext.JobSteps
+            .Where(step => jobIds.Contains(step.JobId) &&
+                           (step.Status == JobStepStatus.Queued || step.Status == JobStepStatus.Running))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var step in steps)
+        {
+            step.Interrupt(timestampUtc, interruptedMessage);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

@@ -53,6 +53,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<DatabaseInitializer>();
         services.AddSingleton<IPlaylistRepository, PlaylistRepository>();
         services.AddSingleton<IJobRepository, JobRepository>();
+        services.AddSingleton<ITemplateRepository, TemplateRepository>();
         services.AddSingleton<IAppSettingsService>(_ =>
             new JsonAppSettingsService(Path.Combine(appDataDirectory, "appsettings.json")));
         services.AddSingleton<IProcessRunner, ProcessRunner>();

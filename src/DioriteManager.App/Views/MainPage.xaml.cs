@@ -3,6 +3,7 @@ using System.ComponentModel;
 using DioriteManager.App.ViewModels;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Templates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -23,6 +24,7 @@ public sealed partial class MainPage : Page
     private bool _isCreatePlaylistDialogOpen;
     private bool _initializationScheduled;
     private bool _isSynchronizingNavigationSelection;
+    private bool _isTemplateEditorOpen;
 
     public MainPageViewModel ViewModel { get; }
 
@@ -234,6 +236,7 @@ public sealed partial class MainPage : Page
         object? target = ViewModel.ActiveSection switch
         {
             AppSection.Logs => LogsNavigationItem,
+            AppSection.Templates => TemplatesNavigationItem,
             AppSection.Settings => SettingsNavigationItem,
             _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
                 .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
@@ -263,6 +266,10 @@ public sealed partial class MainPage : Page
             if (ReferenceEquals(item, LogsNavigationItem))
             {
                 _ = ViewModel.NavigateToLogsCommand.ExecuteAsync(null);
+            }
+            else if (ReferenceEquals(item, TemplatesNavigationItem))
+            {
+                _ = ViewModel.NavigateToTemplatesCommand.ExecuteAsync(null);
             }
             else if (ReferenceEquals(item, SettingsNavigationItem))
             {
@@ -303,7 +310,7 @@ public sealed partial class MainPage : Page
         _isCreatePlaylistDialogOpen = true;
         try
         {
-            var editorVm = ViewModel.CreateEditorViewModel();
+            var editorVm = await ViewModel.CreateEditorViewModelAsync();
             var dialog = new CreateEditPlaylistDialog(editorVm)
             {
                 XamlRoot = XamlRoot,
@@ -393,6 +400,34 @@ public sealed partial class MainPage : Page
         {
             // Reuse the row button's menu so right-click and the "..." button stay identical.
             row.ContextFlyout = menu;
+        }
+    }
+
+    private async void OnOpenVideoMenuClick(object sender, RoutedEventArgs e)
+    {
+        await OpenVideoAssetAsync(sender, VideoAssetKind.Video);
+    }
+
+    private async void OnOpenDescriptionMenuClick(object sender, RoutedEventArgs e)
+    {
+        await OpenVideoAssetAsync(sender, VideoAssetKind.RawDescription);
+    }
+
+    private async void OnOpenEnglishSubtitleMenuClick(object sender, RoutedEventArgs e)
+    {
+        await OpenVideoAssetAsync(sender, VideoAssetKind.EnglishSubtitle);
+    }
+
+    private async void OnOpenChineseSubtitleMenuClick(object sender, RoutedEventArgs e)
+    {
+        await OpenVideoAssetAsync(sender, VideoAssetKind.ChineseSubtitle);
+    }
+
+    private async Task OpenVideoAssetAsync(object sender, VideoAssetKind kind)
+    {
+        if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            await ViewModel.OpenVideoAssetAsync(item, kind);
         }
     }
 
@@ -574,6 +609,82 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnAddTemplateClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string kind })
+        {
+            return;
+        }
+
+        var templateKind = kind == "Prompt" ? TemplateKind.Prompt : TemplateKind.Text;
+        await ShowTemplateEditorAsync(ViewModel.CreateTemplateEditorViewModel(templateKind));
+    }
+
+    private async void OnEditTemplateClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: TemplateListItemViewModel item })
+        {
+            await ShowTemplateEditorAsync(ViewModel.CreateTemplateEditorViewModel(item.Kind, item.Template));
+        }
+    }
+
+    private async Task ShowTemplateEditorAsync(TemplateEditorViewModel editor)
+    {
+        if (_isTemplateEditorOpen)
+        {
+            return;
+        }
+
+        _isTemplateEditorOpen = true;
+        try
+        {
+            var dialog = new TemplateEditorDialog(editor)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme
+            };
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary && editor.SavedTemplate is { } saved)
+            {
+                await ViewModel.LoadTemplatesAsync();
+                ViewModel.ShowInfo($"已保存模板“{saved.Name}”。");
+            }
+        }
+        catch (Exception exception)
+        {
+            ViewModel.ShowError($"打开模板编辑窗口失败：{exception.Message}");
+        }
+        finally
+        {
+            _isTemplateEditorOpen = false;
+        }
+    }
+
+    private async void OnDeleteTemplateClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: TemplateListItemViewModel item })
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = "删除模板",
+            Content = $"确定删除模板“{item.Name}”吗？\n已套用到播放列表的文本不会被修改。",
+            PrimaryButtonText = "删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+            CornerRadius = new CornerRadius(10)
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ViewModel.DeleteTemplateAsync(item);
+        }
+    }
+
     private async void OnRetryJobClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: JobListItemViewModel job })
@@ -590,16 +701,34 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        await ShowLogDialogAsync($"任务日志 · 第 {job.AttemptNumber} 次尝试", job.LogPath);
+    }
+
+    private async void OnViewStepLogClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: JobStepListItemViewModel step } ||
+            string.IsNullOrWhiteSpace(step.LogPath))
+        {
+            return;
+        }
+
+        await ShowLogDialogAsync(
+            $"步骤日志 · {step.StepTitle} · 第 {step.AttemptNumber} 次尝试",
+            step.LogPath);
+    }
+
+    private async Task ShowLogDialogAsync(string title, string logPath)
+    {
         string logText;
         try
         {
-            if (!File.Exists(job.LogPath))
+            if (!File.Exists(logPath))
             {
                 ViewModel.ShowError("日志文件不存在或已被移除。");
                 return;
             }
 
-            logText = await File.ReadAllTextAsync(job.LogPath);
+            logText = await File.ReadAllTextAsync(logPath);
             if (logText.Length > 200_000)
             {
                 logText = "…（仅显示末尾 200,000 个字符）…" + Environment.NewLine + logText[^200_000..];
@@ -623,7 +752,7 @@ public sealed partial class MainPage : Page
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = $"任务日志 · 第 {job.AttemptNumber} 次尝试",
+            Title = title,
             CloseButtonText = "关闭",
             Content = new ScrollViewer
             {
@@ -648,7 +777,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var editorVm = ViewModel.CreateEditorViewModel(detail);
+        var editorVm = await ViewModel.CreateEditorViewModelAsync(detail);
         var dialog = new CreateEditPlaylistDialog(editorVm)
         {
             XamlRoot = XamlRoot,

@@ -1,5 +1,6 @@
 using DioriteManager.Core.Playlists;
 using DioriteManager.Core.Jobs;
+using DioriteManager.Core.Templates;
 using DioriteManager.Core.Videos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -21,6 +22,10 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
     public DbSet<PlaylistItem> PlaylistItems => Set<PlaylistItem>();
 
     public DbSet<DownloadJob> DownloadJobs => Set<DownloadJob>();
+
+    public DbSet<JobStep> JobSteps => Set<JobStep>();
+
+    public DbSet<Template> Templates => Set<Template>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -172,6 +177,43 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
 
             entity.HasIndex(j => j.Status)
                 .HasDatabaseName("IX_DownloadJobs_Status");
+        });
+
+        modelBuilder.Entity<JobStep>(entity =>
+        {
+            entity.ToTable("JobSteps");
+            entity.HasKey(step => step.Id);
+
+            entity.Property(step => step.StepType).HasConversion<int>();
+            entity.Property(step => step.Status).HasConversion<int>();
+            entity.Property(step => step.ToolName).IsRequired().HasMaxLength(64);
+            entity.Property(step => step.ErrorSummary).HasMaxLength(2048);
+            entity.Property(step => step.LogPath).HasMaxLength(PlaylistValidation.MaxPathLength);
+            entity.Property(step => step.StartedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
+            entity.Property(step => step.FinishedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
+
+            entity.HasOne<DownloadJob>()
+                .WithMany()
+                .HasForeignKey(step => step.JobId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(step => new { step.JobId, step.Sequence })
+                .IsUnique()
+                .HasDatabaseName("IX_JobSteps_JobId_Sequence");
+        });
+
+        modelBuilder.Entity<Template>(entity =>
+        {
+            entity.ToTable("Templates");
+            entity.HasKey(template => template.Id);
+            entity.Property(template => template.Kind).HasConversion<int>();
+            entity.Property(template => template.Name).IsRequired().HasMaxLength(TemplateValidation.MaxNameLength);
+            entity.Property(template => template.Content).IsRequired().HasMaxLength(TemplateValidation.MaxContentLength);
+            entity.Property(template => template.CreatedAtUtc).HasConversion(dateTimeOffsetConverter);
+            entity.Property(template => template.UpdatedAtUtc).HasConversion(dateTimeOffsetConverter);
+            entity.HasIndex(template => new { template.Kind, template.Name })
+                .IsUnique()
+                .HasDatabaseName("IX_Templates_Kind_Name");
         });
     }
 }

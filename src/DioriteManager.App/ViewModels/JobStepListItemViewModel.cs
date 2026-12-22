@@ -1,0 +1,43 @@
+using DioriteManager.Core.Jobs;
+
+namespace DioriteManager.App.ViewModels;
+
+public sealed class JobStepListItemViewModel
+{
+    public JobStepListItemViewModel(JobStepSummary step, int attemptNumber)
+    {
+        Id = step.Id;
+        StepTitle = step.StepType switch
+        {
+            JobStepType.Download => "下载",
+            _ => step.StepType.ToString()
+        };
+        StatusText = step.Status switch
+        {
+            JobStepStatus.Queued => "排队中",
+            JobStepStatus.Running => "进行中",
+            JobStepStatus.Succeeded => "已完成",
+            JobStepStatus.Failed => "失败",
+            JobStepStatus.Cancelled => "已取消",
+            JobStepStatus.Interrupted => "已中断",
+            _ => step.Status.ToString()
+        };
+        AttemptNumber = attemptNumber;
+        DisplayText = $"{StepTitle} · {StatusText} · {step.ToolName}";
+        ExitCodeText = step.ExitCode.HasValue ? $"退出码 {step.ExitCode.Value}" : string.Empty;
+        ErrorSummary = step.ErrorSummary ?? string.Empty;
+        LogPath = step.LogPath;
+    }
+
+    public Guid Id { get; }
+    public string StepTitle { get; }
+    public string StatusText { get; }
+    public int AttemptNumber { get; }
+    public string DisplayText { get; }
+    public string ExitCodeText { get; }
+    public string ErrorSummary { get; }
+    public string? LogPath { get; }
+    public bool HasExitCode => !string.IsNullOrWhiteSpace(ExitCodeText);
+    public bool HasErrorSummary => !string.IsNullOrWhiteSpace(ErrorSummary);
+    public bool HasLog => !string.IsNullOrWhiteSpace(LogPath);
+}

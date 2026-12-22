@@ -6,6 +6,7 @@ using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Application.Settings;
 using DioriteManager.Application.Synchronization;
+using DioriteManager.Application.Templates;
 using DioriteManager.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,10 +26,13 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPlaylistService, PlaylistService>();
         services.AddSingleton<IPlaylistSyncService, PlaylistSyncService>();
         services.AddSingleton<IVideoMetadataService, VideoMetadataService>();
+        services.AddSingleton<IVideoAssetOpenService, VideoAssetOpenService>();
+        services.AddSingleton<ITemplateService, TemplateService>();
         services.AddSingleton<IDownloadFormatService, DownloadFormatService>();
         services.AddSingleton<IDownloadJobService, DownloadJobService>();
         services.AddSingleton<IFolderPickerService, WinUIFolderPickerService>();
         services.AddSingleton<IFolderLauncher, WinUIFolderLauncher>();
+        services.AddSingleton<IFileLauncher, WinUIFileLauncher>();
         services.AddSingleton<IFilePickerService, WinUIFilePickerService>();
         services.AddSingleton<IThemeApplier, WinUIThemeApplier>();
         services.AddSingleton<SettingsViewModel>();

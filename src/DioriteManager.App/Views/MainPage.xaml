@@ -83,6 +83,15 @@
           </NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItem
+          x:Name="TemplatesNavigationItem"
+          Content="模板库"
+          AutomationProperties.Name="模板库"
+          ToolTipService.ToolTip="模板库">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE8A5;" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem
           x:Name="SettingsNavigationItem"
           Content="设置"
           AutomationProperties.Name="设置"
@@ -448,6 +457,45 @@
                               </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSubItem
+                              Text="打开…"
+                              AutomationProperties.Name="打开视频或字幕">
+                              <MenuFlyoutSubItem.Icon>
+                                <FontIcon Glyph="&#xE8E5;" />
+                              </MenuFlyoutSubItem.Icon>
+                              <MenuFlyoutItem
+                                Text="视频"
+                                Tag="{x:Bind}"
+                                Click="OnOpenVideoMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE714;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                              <MenuFlyoutItem
+                                Text="视频原始说明"
+                                Tag="{x:Bind}"
+                                Click="OnOpenDescriptionMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE7C3;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                              <MenuFlyoutItem
+                                Text="英文字幕"
+                                Tag="{x:Bind}"
+                                Click="OnOpenEnglishSubtitleMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE7F0;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                              <MenuFlyoutItem
+                                Text="中文字幕"
+                                Tag="{x:Bind}"
+                                Click="OnOpenChineseSubtitleMenuClick">
+                                <MenuFlyoutItem.Icon>
+                                  <FontIcon Glyph="&#xE7F0;" />
+                                </MenuFlyoutItem.Icon>
+                              </MenuFlyoutItem>
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSubItem
                               Text="复制..."
                               AutomationProperties.Name="复制视频内容">
                               <MenuFlyoutSubItem.Icon>
@@ -681,6 +729,49 @@
                         Style="{StaticResource CaptionTextBlockStyle}"
                         TextWrapping="Wrap" />
 
+                      <StackPanel Spacing="4" Visibility="{x:Bind HasSteps}">
+                        <TextBlock
+                          Text="步骤"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          Style="{StaticResource CaptionTextBlockStyle}" />
+                        <ItemsControl ItemsSource="{x:Bind Steps}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:JobStepListItemViewModel">
+                              <Grid ColumnSpacing="12" Padding="0,4">
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="*" />
+                                  <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                  <TextBlock
+                                    Text="{x:Bind DisplayText}"
+                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                  <TextBlock
+                                    Text="{x:Bind ExitCodeText}"
+                                    Visibility="{x:Bind HasExitCode}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}" />
+                                  <TextBlock
+                                    Text="{x:Bind ErrorSummary}"
+                                    Visibility="{x:Bind HasErrorSummary}"
+                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button
+                                  Grid.Column="1"
+                                  Content="查看步骤日志"
+                                  Tag="{x:Bind}"
+                                  Click="OnViewStepLogClick"
+                                  Visibility="{x:Bind HasLog}"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="查看步骤日志" />
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+
                       <StackPanel
                         Orientation="Horizontal"
                         HorizontalAlignment="Right"
@@ -739,6 +830,137 @@
               Visibility="{x:Bind ViewModel.IsLoadingJobs, Mode=OneWay}"
               AutomationProperties.Name="正在加载任务记录" />
           </Grid>
+        </Grid>
+
+        <!-- Template library view -->
+        <Grid
+          Grid.Row="1"
+          RowSpacing="12"
+          Visibility="{x:Bind ViewModel.IsTemplatesSectionVisible, Mode=OneWay}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="2">
+              <TextBlock Text="模板库" Style="{StaticResource TitleTextBlockStyle}" />
+              <TextBlock
+                Text="保存可复用的简介文本和翻译提示词；套用后仍可在播放列表中编辑。"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource BodyTextBlockStyle}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button
+                Content="新建简介文本模板"
+                Tag="Text"
+                Click="OnAddTemplateClick"
+                AutomationProperties.Name="新建简介文本模板" />
+              <Button
+                Content="新建翻译提示词模板"
+                Tag="Prompt"
+                Click="OnAddTemplateClick"
+                AutomationProperties.Name="新建翻译提示词模板" />
+            </StackPanel>
+          </Grid>
+
+          <ListView
+            Grid.Row="1"
+            ItemsSource="{x:Bind ViewModel.Templates, Mode=OneWay}"
+            SelectionMode="None"
+            IsItemClickEnabled="False"
+            AutomationProperties.Name="模板库列表">
+            <ListView.ItemContainerStyle>
+              <Style TargetType="ListViewItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0,0,0,8" />
+              </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+              <DataTemplate x:DataType="vm:TemplateListItemViewModel">
+                <Border
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="16">
+                  <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4">
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock
+                          Text="{x:Bind KindLabel}"
+                          Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                          Style="{StaticResource CaptionTextBlockStyle}"
+                          VerticalAlignment="Center" />
+                        <TextBlock
+                          Text="{x:Bind Name}"
+                          Style="{StaticResource BodyStrongTextBlockStyle}"
+                          TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <TextBlock
+                        Text="{x:Bind Preview}"
+                        TextWrapping="Wrap"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                      <TextBlock
+                        Text="{x:Bind UpdatedText}"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                    </StackPanel>
+                    <StackPanel
+                      Grid.Column="1"
+                      Orientation="Horizontal"
+                      Spacing="8"
+                      VerticalAlignment="Center">
+                      <Button
+                        Content="编辑"
+                        Tag="{x:Bind}"
+                        Click="OnEditTemplateClick"
+                        AutomationProperties.Name="编辑模板" />
+                      <Button
+                        Content="删除"
+                        Tag="{x:Bind}"
+                        Click="OnDeleteTemplateClick"
+                        AutomationProperties.Name="删除模板" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListView.ItemTemplate>
+          </ListView>
+
+          <StackPanel
+            Grid.Row="1"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Spacing="10"
+            Visibility="{x:Bind ViewModel.ShowEmptyTemplatesState, Mode=OneWay}">
+            <FontIcon Glyph="&#xE8A5;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="模板库还是空的" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            <TextBlock
+              Text="新建简介文本或翻译提示词模板后，可在编辑播放列表时选用。"
+              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+              Style="{StaticResource CaptionTextBlockStyle}" />
+          </StackPanel>
+
+          <ProgressRing
+            Grid.Row="1"
+            Width="32"
+            Height="32"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            IsActive="{x:Bind ViewModel.IsLoadingTemplates, Mode=OneWay}"
+            Visibility="{x:Bind ViewModel.IsLoadingTemplates, Mode=OneWay}"
+            AutomationProperties.Name="正在加载模板库" />
         </Grid>
 
         <!-- Settings View -->

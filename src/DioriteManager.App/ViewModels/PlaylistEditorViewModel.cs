@@ -2,6 +2,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Abstractions;
 using DioriteManager.Application.Playlists;
+using DioriteManager.Application.Templates;
+using DioriteManager.Core.Templates;
 
 namespace DioriteManager.App.ViewModels;
 
@@ -38,6 +40,17 @@ public sealed partial class PlaylistEditorViewModel : ObservableObject
     [ObservableProperty]
     public partial string TranslationPromptTemplate { get; set; } = string.Empty;
 
+    public IReadOnlyList<TemplateDto> TextTemplates { get; }
+    public IReadOnlyList<TemplateDto> PromptTemplates { get; }
+    public bool HasTextTemplates => TextTemplates.Count > 0;
+    public bool HasPromptTemplates => PromptTemplates.Count > 0;
+
+    [ObservableProperty]
+    public partial TemplateDto? SelectedTextTemplate { get; set; }
+
+    [ObservableProperty]
+    public partial TemplateDto? SelectedPromptTemplate { get; set; }
+
     [ObservableProperty]
     public partial string NameError { get; set; } = string.Empty;
 
@@ -67,11 +80,14 @@ public sealed partial class PlaylistEditorViewModel : ObservableObject
     public PlaylistEditorViewModel(
         IPlaylistService playlistService,
         IFolderPickerService folderPickerService,
-        PlaylistDetailDto? existing = null)
+        PlaylistDetailDto? existing = null,
+        IReadOnlyList<TemplateDto>? templates = null)
     {
         _playlistService = playlistService;
         _folderPickerService = folderPickerService;
         _editingPlaylistId = existing?.Id;
+        TextTemplates = (templates ?? []).Where(template => template.Kind == TemplateKind.Text).ToList();
+        PromptTemplates = (templates ?? []).Where(template => template.Kind == TemplateKind.Prompt).ToList();
 
         if (existing is not null)
         {
@@ -117,6 +133,22 @@ public sealed partial class PlaylistEditorViewModel : ObservableObject
     partial void OnDescriptionTemplateChanged(string value) => ClearGeneralError();
 
     partial void OnTranslationPromptTemplateChanged(string value) => ClearGeneralError();
+
+    partial void OnSelectedTextTemplateChanged(TemplateDto? value)
+    {
+        if (value is not null)
+        {
+            DescriptionTemplate = value.Content;
+        }
+    }
+
+    partial void OnSelectedPromptTemplateChanged(TemplateDto? value)
+    {
+        if (value is not null)
+        {
+            TranslationPromptTemplate = value.Content;
+        }
+    }
 
     [RelayCommand]
     private async Task BrowseWorkingDirectoryAsync()

@@ -38,7 +38,7 @@
 | 后台通信 | `System.Threading.Channels` | 任务队列与后台工作者之间的异步通信 |
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
-| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务已有独立运行日志（`logs/jobs/{jobId}.log`）；通用应用的日志管道与日志浏览器为后续项 |
+| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；任务中心可查看两类日志；日志筛选 / 搜索暂缓，等待界面重做 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
 | 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后自动写入 `appsettings.json`；主题立即应用，无保存按钮 |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
@@ -102,8 +102,8 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
 | 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
-| 任务步骤与尝试记录 | SQLite | 重试会新增 `DownloadJob` 行，递增 `AttemptNumber` 并用 `RetryOfJobId` 关联旧任务；独立 JobStep / JobAttempt 表为规划项 |
-| 文本模板 / 提示词模板 | SQLite | 当前为 Playlist 上的模板文本字段与 `{custom}` 条目字段；视频简介模板已支持占位符渲染与复制，独立模板库仍为规划项 |
+| 任务步骤与尝试记录 | SQLite | 重试会新增带递增 `AttemptNumber` 和 `RetryOfJobId` 的 `DownloadJob`；每次尝试原子创建一条 `JobStep`（当前为 Download），状态变更、恢复和专属日志路径均已落库；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项 |
+| 模板库 | SQLite | 独立 `Templates` 表以 `Kind` 区分简介文本 / 翻译提示词，含名称、正文、创建 / 更新时间；可在模板库页面 CRUD 并在播放列表编辑器套用。播放列表仍保存自己的模板文本快照，原视频简介占位符渲染与复制行为不变 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |

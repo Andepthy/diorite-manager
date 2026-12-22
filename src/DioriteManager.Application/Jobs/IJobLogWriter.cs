@@ -7,5 +7,7 @@ public interface IJobLogWriter
 {
     string GetLogPath(Guid jobId);
 
+    string GetStepLogPath(Guid jobId, Guid stepId);
+
     Task AppendAsync(string logPath, string content, CancellationToken cancellationToken = default);
 }
