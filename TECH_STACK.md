@@ -38,7 +38,7 @@
 | 后台通信 | `System.Threading.Channels` | 任务队列与后台工作者之间的异步通信 |
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
-| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（含 Shift + 滚轮）的方式查看末尾片段，并在任务运行中自动刷新 / 支持系统关联打开与移除任务记录；系统打开前解析打包虚拟路径的真实物理路径；日志筛选 / 搜索尚未实现 |
+| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新 / 支持系统关联打开与移除任务记录；系统打开前解析打包虚拟路径的真实物理路径；日志筛选 / 搜索尚未实现 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
 | 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后自动写入 `appsettings.json`；主题立即应用，无保存按钮 |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |

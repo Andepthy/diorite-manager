@@ -9,9 +9,13 @@ namespace DioriteManager.App.Views;
 public sealed partial class JobLogDialog : ContentDialog
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMilliseconds(700);
+    private const double MouseWheelDeltaPerNotch = 120;
+    private const double LinesPerWheelNotch = 3;
 
     private DispatcherQueueTimer? _refreshTimer;
     private CancellationTokenSource? _lifetime;
+    private double _horizontalScrollTarget;
+    private bool _hasPendingHorizontalScroll;
 
     public JobLogViewModel ViewModel { get; }
 
@@ -19,6 +23,7 @@ public sealed partial class JobLogDialog : ContentDialog
     {
         ViewModel = viewModel;
         InitializeComponent();
+        LogScrollViewer.ViewChanged += OnLogScrollViewerViewChanged;
     }
 
     private void OnLogContentPointerWheelChanged(object sender, PointerRoutedEventArgs e)
@@ -34,12 +39,27 @@ public sealed partial class JobLogDialog : ContentDialog
             return;
         }
 
+        var lineHeight = LogTextBlock.LineHeight > 0 ? LogTextBlock.LineHeight : 20;
+        var horizontalDelta = wheelDelta / MouseWheelDeltaPerNotch * lineHeight * LinesPerWheelNotch;
+        var currentTarget = _hasPendingHorizontalScroll
+            ? _horizontalScrollTarget
+            : LogScrollViewer.HorizontalOffset;
         var targetOffset = Math.Clamp(
-            LogScrollViewer.HorizontalOffset - wheelDelta,
+            currentTarget - horizontalDelta,
             0,
             LogScrollViewer.ScrollableWidth);
-        LogScrollViewer.ChangeView(targetOffset, null, null, disableAnimation: true);
+        _horizontalScrollTarget = targetOffset;
+        _hasPendingHorizontalScroll = true;
+        LogScrollViewer.ChangeView(targetOffset, null, null, disableAnimation: false);
         e.Handled = true;
+    }
+
+    private void OnLogScrollViewerViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (!e.IsIntermediate)
+        {
+            _hasPendingHorizontalScroll = false;
+        }
     }
 
     private void OnDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)

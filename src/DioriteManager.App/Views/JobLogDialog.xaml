@@ -9,8 +9,6 @@
   PrimaryButtonText="打开文件"
   CloseButtonText="确定"
   DefaultButton="Close"
-  PrimaryButtonStyle="{StaticResource DioriteDialogButtonStyle}"
-  CloseButtonStyle="{StaticResource DioriteDialogButtonStyle}"
   IsPrimaryButtonEnabled="{x:Bind ViewModel.CanOpenFile, Mode=OneWay}"
   PrimaryButtonClick="OnOpenFileButtonClick"
   Opened="OnDialogOpened"

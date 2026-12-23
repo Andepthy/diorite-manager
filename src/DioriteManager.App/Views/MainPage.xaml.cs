@@ -592,8 +592,6 @@ public sealed partial class MainPage : Page
             PrimaryButtonText = "移除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,
-            PrimaryButtonStyle = DialogButtonStyle,
-            CloseButtonStyle = DialogButtonStyle,
             CornerRadius = new CornerRadius(10)
         };
 
@@ -679,8 +677,6 @@ public sealed partial class MainPage : Page
             PrimaryButtonText = "删除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,
-            PrimaryButtonStyle = DialogButtonStyle,
-            CloseButtonStyle = DialogButtonStyle,
             CornerRadius = new CornerRadius(10)
         };
 
@@ -812,8 +808,6 @@ public sealed partial class MainPage : Page
             PrimaryButtonText = "移除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,
-            PrimaryButtonStyle = DialogButtonStyle,
-            CloseButtonStyle = DialogButtonStyle,
             CornerRadius = new CornerRadius(10)
         };
 
@@ -857,8 +851,6 @@ public sealed partial class MainPage : Page
             PrimaryButtonText = "删除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,
-            PrimaryButtonStyle = DialogButtonStyle,
-            CloseButtonStyle = DialogButtonStyle,
             CornerRadius = new CornerRadius(10)
         };
 
@@ -869,6 +861,4 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private static Style DialogButtonStyle =>
-        (Style)Microsoft.UI.Xaml.Application.Current.Resources["DioriteDialogButtonStyle"];
 }
