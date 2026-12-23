@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using System.Threading.Channels;
 using DioriteManager.Application.Downloads;
+using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Core.Jobs;
@@ -32,6 +34,14 @@ public interface IDownloadJobService
         Guid jobId,
         CancellationToken cancellationToken = default);
 
+    Task<DownloadJobOperationResult> RemoveJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default);
+
+    Task<DownloadJob?> GetJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DownloadJobSummary>> GetRecentJobsAsync(
         int take,
         CancellationToken cancellationToken = default);
@@ -50,6 +60,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 {
     private const int DownloadWorkerCount = 2;
     private const int QueueCapacity = 64;
+    public const int MaxStreamedOutputCharacters = 2_000_000;
     private static readonly TimeSpan ProgressWriteInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly IJobRepository _jobRepository;
@@ -266,6 +277,40 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         }
     }
 
+    public async Task<DownloadJobOperationResult> RemoveJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default)
+    {
+        await _transitionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var job = await _jobRepository.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
+            if (job is null)
+            {
+                return DownloadJobOperationResult.Failure("未找到要移除的任务记录。");
+            }
+
+            if (job.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or
+                DownloadJobStatus.Running or DownloadJobStatus.CancelRequested)
+            {
+                return DownloadJobOperationResult.Failure("只能移除已经结束的任务记录。");
+            }
+
+            return await _jobRepository.RemoveAsync(jobId, cancellationToken).ConfigureAwait(false)
+                ? DownloadJobOperationResult.Success(jobId, job.AttemptNumber)
+                : DownloadJobOperationResult.Failure("任务记录已不存在。");
+        }
+        finally
+        {
+            _transitionGate.Release();
+        }
+    }
+
+    public Task<DownloadJob?> GetJobAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default) =>
+        _jobRepository.GetAsync(jobId, cancellationToken);
+
     public Task<IReadOnlyList<DownloadJobSummary>> GetRecentJobsAsync(
         int take,
         CancellationToken cancellationToken = default) =>
@@ -424,6 +469,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             var jobToken = jobCancellation.Token;
             YtDlpDownloadResult? result = null;
             string? failure = null;
+            Exception? outputLogFailure = null;
 
             try
             {
@@ -496,19 +542,32 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     SingleWriter = false,
                     AllowSynchronousContinuations = false
                 });
+                var outputChannel = Channel.CreateUnbounded<ProcessOutputLine>(new UnboundedChannelOptions
+                {
+                    SingleReader = true,
+                    SingleWriter = false,
+                    AllowSynchronousContinuations = false
+                });
 
                 var pumpTask = PumpProgressAsync(jobId, job.PlaylistId, progressChannel.Reader);
+                var outputPumpTask = PumpOutputToLogsAsync(
+                    outputChannel.Reader,
+                    logPath,
+                    stepLogPathForRun);
                 try
                 {
                     result = await _downloader.DownloadAsync(
                         request,
                         progress => progressChannel.Writer.TryWrite(progress),
+                        line => outputChannel.Writer.TryWrite(line),
                         jobToken).ConfigureAwait(false);
                 }
                 finally
                 {
                     progressChannel.Writer.TryComplete();
+                    outputChannel.Writer.TryComplete();
                     await pumpTask.ConfigureAwait(false);
+                    outputLogFailure = await outputPumpTask.ConfigureAwait(false);
                 }
 
                 if (!result.IsSuccess)
@@ -532,8 +591,13 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
             if (result is not null)
             {
-                await AppendDownloadOutputAsync(logPath, result).ConfigureAwait(false);
-                await AppendDownloadOutputAsync(stepLogPathForRun, result).ConfigureAwait(false);
+                await AppendDownloadSummaryAsync(logPath, result).ConfigureAwait(false);
+                await AppendDownloadSummaryAsync(stepLogPathForRun, result).ConfigureAwait(false);
+            }
+
+            if (outputLogFailure is not null && failure is null)
+            {
+                failure = $"写入运行日志失败：{outputLogFailure.Message}";
             }
 
             await _transitionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -688,17 +752,67 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         }
     }
 
-    private async Task AppendDownloadOutputAsync(string logPath, YtDlpDownloadResult result)
+    private async Task<Exception?> PumpOutputToLogsAsync(
+        ChannelReader<ProcessOutputLine> reader,
+        string logPath,
+        string stepLogPath)
+    {
+        var batch = new StringBuilder();
+        var streamedCharacters = 0;
+        var outputLimitReached = false;
+        try
+        {
+            while (await reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                while (reader.TryRead(out var line))
+                {
+                    if (outputLimitReached)
+                    {
+                        continue;
+                    }
+
+                    var prefix = line.Channel == ProcessOutputChannel.StandardError ? "[stderr] " : "[stdout] ";
+                    var formattedLength = prefix.Length + line.Text.Length + Environment.NewLine.Length;
+                    if (streamedCharacters + formattedLength > MaxStreamedOutputCharacters)
+                    {
+                        outputLimitReached = true;
+                        batch.AppendLine("[output truncated: streamed log character limit reached]");
+                        continue;
+                    }
+
+                    batch.Append(prefix);
+                    batch.AppendLine(line.Text);
+                    streamedCharacters += formattedLength;
+                }
+
+                if (batch.Length == 0)
+                {
+                    continue;
+                }
+
+                var text = batch.ToString();
+                batch.Clear();
+                await _logWriter.AppendAsync(logPath, text, CancellationToken.None).ConfigureAwait(false);
+                await _logWriter.AppendAsync(stepLogPath, text, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return null;
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Unable to stream process output to logs: {exception}");
+            return exception;
+        }
+    }
+
+    private async Task AppendDownloadSummaryAsync(string logPath, YtDlpDownloadResult result)
     {
         try
         {
             await _logWriter.AppendAsync(
                 logPath,
-                $"Exit code: {result.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
                 $"Duration: {result.Duration}{Environment.NewLine}" +
-                $"Output files found: {result.OutputFileCount}{Environment.NewLine}" +
-                $"--- stdout ---{Environment.NewLine}{result.StandardOutput}{Environment.NewLine}" +
-                $"--- stderr ---{Environment.NewLine}{result.StandardError}{Environment.NewLine}").ConfigureAwait(false);
+                $"Output files found: {result.OutputFileCount}{Environment.NewLine}").ConfigureAwait(false);
         }
         catch (Exception exception)
         {

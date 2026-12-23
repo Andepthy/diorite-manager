@@ -1,4 +1,5 @@
 using DioriteManager.Core.Jobs;
+using DioriteManager.Application.Processes;
 
 namespace DioriteManager.Application.Downloads;
 
@@ -25,5 +26,6 @@ public interface IYtDlpDownloader
     Task<YtDlpDownloadResult> DownloadAsync(
         YtDlpDownloadRequest request,
         Action<YtDlpDownloadProgress>? onProgress = null,
+        Action<ProcessOutputLine>? onOutputLine = null,
         CancellationToken cancellationToken = default);
 }

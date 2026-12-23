@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using DioriteManager.Application.Downloads;
+using DioriteManager.Application.Processes;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Infrastructure.Downloads;
 using DioriteManager.Infrastructure.Processes;
@@ -97,6 +98,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Directory.CreateDirectory(_tempDirectory);
         var downloader = new YtDlpDownloader(new ProcessRunner());
         var progress = new ConcurrentBag<YtDlpDownloadProgress>();
+        var outputLines = new ConcurrentBag<ProcessOutputLine>();
         var request = new YtDlpDownloadRequest(
             "https://www.youtube.com/watch?v=fake-download-id",
             "fake-download-id",
@@ -104,13 +106,14 @@ public sealed class YtDlpDownloaderTests : IDisposable
             new DownloadJobOptions(),
             FakeProcessLocator.ExecutablePath);
 
-        var result = await downloader.DownloadAsync(request, progress.Add);
+        var result = await downloader.DownloadAsync(request, progress.Add, outputLines.Add);
 
         Assert.True(result.IsSuccess, result.ErrorMessage);
         Assert.Equal(0, result.ExitCode);
         Assert.True(result.OutputFileCount >= 1);
         Assert.Contains(progress, item => item.Percent == 45.5 && item.EtaText == "0:30");
         Assert.Contains(progress, item => item.Percent == 100);
+        Assert.Contains(outputLines, line => line.Text.Contains("45.5%", StringComparison.Ordinal));
         Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture [fake-download-id].mp4")));
     }
 

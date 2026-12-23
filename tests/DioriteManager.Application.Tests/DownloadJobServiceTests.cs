@@ -1,6 +1,7 @@
 using System.Text;
 using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
+using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Core.Jobs;
@@ -69,9 +70,11 @@ public sealed class DownloadJobServiceTests
     public async Task InitializeAsync_RunsTaskReportsProgressAndPersistsCompletion()
     {
         var repository = new InMemoryJobRepository();
-        var handler = new StubDownloader(async (request, report, cancellationToken) =>
+        var handler = new StubDownloader(async (request, report, output, cancellationToken) =>
         {
             report?.Invoke(new YtDlpDownloadProgress(45.5, "8:30"));
+            output?.Invoke(new ProcessOutputLine(ProcessOutputChannel.StandardOutput, "stdout line"));
+            output?.Invoke(new ProcessOutputLine(ProcessOutputChannel.StandardError, "stderr line"));
             await Task.Delay(350, cancellationToken);
             report?.Invoke(new YtDlpDownloadProgress(100, null));
             return new YtDlpDownloadResult(true, 0, "stdout line", "stderr line", TimeSpan.FromSeconds(1), null, 1);
@@ -84,10 +87,13 @@ public sealed class DownloadJobServiceTests
 
         var observedProgress = await WaitUntilAsync(() =>
             repository.Items[seeded.ItemId].DownloadProgressPercent == 45.5);
+        var streamedBeforeCompletion = await WaitUntilAsync(() =>
+            logs.Get(created.JobId).Contains("[stdout] stdout line"));
         var completed = await WaitUntilAsync(() =>
             repository.Jobs[created.JobId].Status == DownloadJobStatus.Completed);
 
         Assert.True(observedProgress, "Expected the progress pump to persist 45.5% while the tool was running.");
+        Assert.True(streamedBeforeCompletion, "Expected stdout to be appended while the tool was still running.");
         Assert.True(completed, "Expected the queued task to finish.");
         Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
         Assert.Null(repository.Items[seeded.ItemId].DownloadProgressPercent);
@@ -97,7 +103,8 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("Tool: yt-dlp", log);
         Assert.Contains("Exit code: 0", log);
         Assert.Contains("Status: Completed", log);
-        Assert.Contains("stdout line", log);
+        Assert.Contains("[stdout] stdout line", log);
+        Assert.Contains("[stderr] stderr line", log);
 
         var completedStep = Assert.Single(repository.Steps.Values);
         Assert.Equal(JobStepStatus.Succeeded, completedStep.Status);
@@ -105,7 +112,7 @@ public sealed class DownloadJobServiceTests
         Assert.NotNull(completedStep.LogPath);
         Assert.Contains("Step ID:", logs.GetAt(completedStep.LogPath!));
         Assert.Contains("Status: Succeeded", logs.GetAt(completedStep.LogPath!));
-        Assert.Contains("stdout line", logs.GetAt(completedStep.LogPath!));
+        Assert.Contains("[stdout] stdout line", logs.GetAt(completedStep.LogPath!));
 
         await service.DisposeAsync();
     }
@@ -114,7 +121,7 @@ public sealed class DownloadJobServiceTests
     public async Task InitializeAsync_MarksFailedToolResultOnJobAndItem()
     {
         var repository = new InMemoryJobRepository();
-        var handler = new StubDownloader((_, _, _) => Task.FromResult(new YtDlpDownloadResult(
+        var handler = new StubDownloader((_, _, _, _) => Task.FromResult(new YtDlpDownloadResult(
             false, 1, string.Empty, "ERROR: network unavailable", TimeSpan.FromMilliseconds(10),
             "yt-dlp 下载失败（退出码 1）：ERROR: network unavailable", 0)));
         var logs = new MemoryLogWriter();
@@ -141,7 +148,7 @@ public sealed class DownloadJobServiceTests
     {
         var repository = new InMemoryJobRepository();
         var calls = 0;
-        var handler = new StubDownloader(async (_, report, cancellationToken) =>
+        var handler = new StubDownloader(async (_, report, _, cancellationToken) =>
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
@@ -243,6 +250,83 @@ public sealed class DownloadJobServiceTests
         await service.DisposeAsync();
     }
 
+    [Fact]
+    public async Task RemoveJobAsync_RejectsActiveJobsAndRemovesFinishedJobWithItsSteps()
+    {
+        var repository = new InMemoryJobRepository();
+        var service = new DownloadJobService(
+            repository,
+            new StubSettings(),
+            new StubDownloader(),
+            new MemoryLogWriter());
+        var seeded = repository.Seed();
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemId,
+            AttemptNumber = 2,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+            Options = ValidOptions()
+        };
+        var step = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Download,
+            Sequence = 0,
+            Status = JobStepStatus.Queued,
+            ToolName = "yt-dlp"
+        };
+        Assert.True(await repository.AddAsync(job, step));
+
+        repository.Jobs[job.Id].Status = DownloadJobStatus.Running;
+        var active = await service.RemoveJobAsync(job.Id);
+        Assert.False(active.IsSuccess);
+        Assert.Contains("已经结束", active.ErrorMessage);
+        Assert.True(repository.Jobs.ContainsKey(job.Id));
+
+        repository.Jobs[job.Id].Status = DownloadJobStatus.Failed;
+        var removed = await service.RemoveJobAsync(job.Id);
+        Assert.True(removed.IsSuccess);
+        Assert.Equal(2, removed.AttemptNumber);
+        Assert.Empty(repository.Jobs);
+        Assert.Empty(repository.Steps);
+
+        var missing = await service.RemoveJobAsync(job.Id);
+        Assert.False(missing.IsSuccess);
+        Assert.Contains("未找到", missing.ErrorMessage);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task InitializeAsync_CapsStreamedOutputWithoutFailingTheDownload()
+    {
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var oversizedLine = new string('x', DownloadJobService.MaxStreamedOutputCharacters + 1);
+        var handler = new StubDownloader((_, _, output, _) =>
+        {
+            output?.Invoke(new ProcessOutputLine(ProcessOutputChannel.StandardOutput, oversizedLine));
+            output?.Invoke(new ProcessOutputLine(ProcessOutputChannel.StandardOutput, "after-limit"));
+            return Task.FromResult(new YtDlpDownloadResult(true, 0, string.Empty, string.Empty, TimeSpan.Zero, null, 1));
+        });
+        var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+
+        var completed = await WaitUntilAsync(() =>
+            repository.Jobs[created.JobId].Status == DownloadJobStatus.Completed);
+
+        Assert.True(completed);
+        var log = logs.Get(created.JobId);
+        Assert.Contains("output truncated", log);
+        Assert.DoesNotContain("after-limit", log);
+        Assert.True(log.Length < DownloadJobService.MaxStreamedOutputCharacters + 2_000);
+        await service.DisposeAsync();
+    }
+
     private static DownloadJobOptions ValidOptions() => new()
     {
         VideoFormatId = "137",
@@ -338,6 +422,24 @@ public sealed class DownloadJobServiceTests
 
         public Task<DownloadJob?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Jobs.TryGetValue(id, out var job) ? Clone(job) : null);
+
+        public Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            if (!Jobs.TryGetValue(id, out var job) ||
+                job.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or
+                    DownloadJobStatus.Running or DownloadJobStatus.CancelRequested)
+            {
+                return Task.FromResult(false);
+            }
+
+            Jobs.Remove(id);
+            foreach (var stepId in Steps.Values.Where(step => step.JobId == id).Select(step => step.Id).ToList())
+            {
+                Steps.Remove(stepId);
+            }
+
+            return Task.FromResult(true);
+        }
 
         public Task<DownloadJobContext?> GetContextAsync(Guid id, CancellationToken cancellationToken = default)
         {
@@ -573,22 +675,38 @@ public sealed class DownloadJobServiceTests
 
     private sealed class StubDownloader : IYtDlpDownloader
     {
-        private readonly Func<YtDlpDownloadRequest, Action<YtDlpDownloadProgress>?, CancellationToken, Task<YtDlpDownloadResult>> _handler;
+        private readonly Func<
+            YtDlpDownloadRequest,
+            Action<YtDlpDownloadProgress>?,
+            Action<ProcessOutputLine>?,
+            CancellationToken,
+            Task<YtDlpDownloadResult>> _handler;
         public int Calls { get; private set; }
 
-        public StubDownloader() : this((_, _, _) => throw new InvalidOperationException("No download expected in this test."))
+        public StubDownloader() : this((_, _, _, _) =>
+            throw new InvalidOperationException("No download expected in this test."))
         {
         }
 
-        public StubDownloader(Func<YtDlpDownloadRequest, Action<YtDlpDownloadProgress>?, CancellationToken, Task<YtDlpDownloadResult>> handler)
+        public StubDownloader(
+            Func<
+                YtDlpDownloadRequest,
+                Action<YtDlpDownloadProgress>?,
+                Action<ProcessOutputLine>?,
+                CancellationToken,
+                Task<YtDlpDownloadResult>> handler)
         {
             _handler = handler;
         }
 
-        public Task<YtDlpDownloadResult> DownloadAsync(YtDlpDownloadRequest request, Action<YtDlpDownloadProgress>? onProgress = null, CancellationToken cancellationToken = default)
+        public Task<YtDlpDownloadResult> DownloadAsync(
+            YtDlpDownloadRequest request,
+            Action<YtDlpDownloadProgress>? onProgress = null,
+            Action<ProcessOutputLine>? onOutputLine = null,
+            CancellationToken cancellationToken = default)
         {
             Calls++;
-            return _handler(request, onProgress, cancellationToken);
+            return _handler(request, onProgress, onOutputLine, cancellationToken);
         }
     }
 

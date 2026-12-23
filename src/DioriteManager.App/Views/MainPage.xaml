@@ -637,23 +637,18 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Spacing="2">
-              <TextBlock Text="日志" Style="{StaticResource TitleTextBlockStyle}" />
-              <TextBlock
-                Text="下载任务历史与运行日志"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource BodyTextBlockStyle}" />
-            </StackPanel>
+            <TextBlock
+              Text="日志"
+              Style="{StaticResource TitleTextBlockStyle}"
+              VerticalAlignment="Center" />
             <Button
               Grid.Column="1"
               HorizontalAlignment="Right"
               VerticalAlignment="Center"
               Command="{x:Bind ViewModel.RefreshJobsCommand}"
-              AutomationProperties.Name="刷新任务记录">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <FontIcon Glyph="&#xE72C;" FontSize="14" />
-                <TextBlock Text="刷新" />
-              </StackPanel>
+              AutomationProperties.Name="刷新任务记录"
+              ToolTipService.ToolTip="刷新任务记录">
+              <FontIcon Glyph="&#xE72C;" FontSize="14" />
             </Button>
           </Grid>
 
@@ -678,48 +673,96 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="16">
+                    Padding="18,14"
+                    Tag="{x:Bind}"
+                    Loaded="OnJobCardLoaded">
                     <StackPanel Spacing="8">
-                      <Grid ColumnSpacing="12">
+                      <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="*" />
                           <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                          <TextBlock
-                            Text="{x:Bind VideoTitle}"
-                            Style="{StaticResource BodyStrongTextBlockStyle}"
-                            TextTrimming="CharacterEllipsis"
-                            ToolTipService.ToolTip="{x:Bind VideoTitle}" />
-                          <TextBlock
-                            Text="{x:Bind Subtitle}"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}" />
-                        </StackPanel>
                         <TextBlock
-                          Grid.Column="1"
-                          Text="{x:Bind StatusText}"
+                          Text="{x:Bind VideoTitle}"
                           Style="{StaticResource BodyStrongTextBlockStyle}"
-                          VerticalAlignment="Top" />
+                          VerticalAlignment="Center"
+                          TextTrimming="CharacterEllipsis"
+                          ToolTipService.ToolTip="{x:Bind VideoTitle}" />
+                        <Grid
+                          Grid.Column="1"
+                          VerticalAlignment="Center"
+                          ToolTipService.ToolTip="{x:Bind StatusText}"
+                          AutomationProperties.Name="{x:Bind StatusAutomationText}">
+                          <ProgressRing
+                            Width="26"
+                            Height="26"
+                            IsActive="{x:Bind IsInProgress}"
+                            Visibility="{x:Bind IsInProgress}"
+                            AutomationProperties.AccessibilityView="Raw" />
+                          <Border
+                            Width="26"
+                            Height="26"
+                            CornerRadius="13"
+                            Background="{ThemeResource SystemFillColorSuccessBrush}"
+                            Visibility="{x:Bind IsCompleted}"
+                            AutomationProperties.AccessibilityView="Raw">
+                            <FontIcon
+                              Glyph="&#xE73E;"
+                              FontSize="12"
+                              Foreground="White"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                          </Border>
+                          <Border
+                            Width="26"
+                            Height="26"
+                            CornerRadius="13"
+                            Background="{ThemeResource SystemFillColorCriticalBrush}"
+                            Visibility="{x:Bind IsFailure}"
+                            AutomationProperties.AccessibilityView="Raw">
+                            <FontIcon
+                              Glyph="&#xE711;"
+                              FontSize="10"
+                              Foreground="White"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                          </Border>
+                        </Grid>
+                        <Button
+                          Grid.Column="2"
+                          Content="查看日志"
+                          Tag="{x:Bind}"
+                          Click="OnViewJobLogClick"
+                          IsEnabled="{x:Bind HasLog}"
+                          VerticalAlignment="Center"
+                          AutomationProperties.Name="查看任务日志" />
+                        <Button
+                          Grid.Column="3"
+                          Width="34"
+                          Height="34"
+                          Padding="0"
+                          Tag="{x:Bind}"
+                          Click="OnJobMoreActionsClick"
+                          VerticalAlignment="Center"
+                          AutomationProperties.Name="更多任务操作"
+                          ToolTipService.ToolTip="更多操作">
+                          <FontIcon Glyph="&#xE712;" FontSize="14" />
+                        </Button>
                       </Grid>
 
-                      <ProgressBar
-                        Maximum="100"
-                        Value="{x:Bind ProgressValue}"
-                        Visibility="{x:Bind ShowProgress}"
-                        Height="4" />
-
-                      <StackPanel Orientation="Horizontal" Spacing="16">
+                      <StackPanel Spacing="2">
                         <TextBlock
-                          Text="{x:Bind EtaText}"
-                          Visibility="{x:Bind HasEta}"
+                          Text="{x:Bind MetadataText}"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                          Style="{StaticResource CaptionTextBlockStyle}" />
+                          Style="{StaticResource BodyTextBlockStyle}" />
                         <TextBlock
-                          Text="{x:Bind ExitCodeText}"
-                          Visibility="{x:Bind HasExitCode}"
+                          Text="{x:Bind DetailsText}"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                          Style="{StaticResource CaptionTextBlockStyle}" />
+                          Style="{StaticResource CaptionTextBlockStyle}"
+                          TextTrimming="CharacterEllipsis"
+                          ToolTipService.ToolTip="{x:Bind DetailsText}" />
                       </StackPanel>
 
                       <TextBlock
@@ -727,74 +770,97 @@
                         Visibility="{x:Bind HasErrorSummary}"
                         Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        TextWrapping="Wrap" />
-
-                      <StackPanel Spacing="4" Visibility="{x:Bind HasSteps}">
-                        <TextBlock
-                          Text="步骤"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                          Style="{StaticResource CaptionTextBlockStyle}" />
-                        <ItemsControl ItemsSource="{x:Bind Steps}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:JobStepListItemViewModel">
-                              <Grid ColumnSpacing="12" Padding="0,4">
-                                <Grid.ColumnDefinitions>
-                                  <ColumnDefinition Width="*" />
-                                  <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                  <TextBlock
-                                    Text="{x:Bind DisplayText}"
-                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                  <TextBlock
-                                    Text="{x:Bind ExitCodeText}"
-                                    Visibility="{x:Bind HasExitCode}"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Style="{StaticResource CaptionTextBlockStyle}" />
-                                  <TextBlock
-                                    Text="{x:Bind ErrorSummary}"
-                                    Visibility="{x:Bind HasErrorSummary}"
-                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                    TextWrapping="Wrap" />
-                                </StackPanel>
-                                <Button
-                                  Grid.Column="1"
-                                  Content="查看步骤日志"
-                                  Tag="{x:Bind}"
-                                  Click="OnViewStepLogClick"
-                                  Visibility="{x:Bind HasLog}"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="查看步骤日志" />
-                              </Grid>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                      </StackPanel>
+                        TextWrapping="Wrap"
+                        MaxLines="2"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind ErrorSummary}" />
 
                       <StackPanel
-                        Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        Spacing="8">
-                        <Button
-                          Content="取消"
-                          Tag="{x:Bind}"
-                          Click="OnCancelJobClick"
-                          Visibility="{x:Bind CanCancel}"
-                          AutomationProperties.Name="取消下载任务" />
-                        <Button
-                          Content="重试"
-                          Tag="{x:Bind}"
-                          Click="OnRetryJobClick"
-                          Visibility="{x:Bind CanRetry}"
-                          AutomationProperties.Name="重试下载任务" />
-                        <Button
-                          Content="查看日志"
-                          Tag="{x:Bind}"
-                          Click="OnViewJobLogClick"
-                          Visibility="{x:Bind HasLog}"
-                          AutomationProperties.Name="查看任务日志" />
+                        Spacing="4"
+                        Visibility="{x:Bind ShowProgress}">
+                        <ProgressBar
+                          Maximum="100"
+                          Value="{x:Bind ProgressValue}"
+                          Height="4" />
+                        <TextBlock
+                          Text="{x:Bind EtaText}"
+                          Visibility="{x:Bind HasEta}"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          Style="{StaticResource CaptionTextBlockStyle}" />
                       </StackPanel>
+
+                      <Grid>
+                        <Button
+                          HorizontalAlignment="Left"
+                          Content="{x:Bind StepsHeader}"
+                          Visibility="{x:Bind HasSteps}"
+                          Padding="10,4"
+                          MinHeight="32"
+                          AutomationProperties.Name="查看任务步骤">
+                          <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedLeft">
+                              <StackPanel Spacing="8" MinWidth="400" MaxWidth="620">
+                                <TextBlock
+                                  Text="步骤详情"
+                                  Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <ItemsControl ItemsSource="{x:Bind Steps}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:JobStepListItemViewModel">
+                                      <Grid ColumnSpacing="12" Padding="0,4">
+                                        <Grid.ColumnDefinitions>
+                                          <ColumnDefinition Width="*" />
+                                          <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2">
+                                          <TextBlock
+                                            Text="{x:Bind DisplayText}"
+                                            Style="{StaticResource BodyTextBlockStyle}" />
+                                          <TextBlock
+                                            Text="{x:Bind ExitCodeText}"
+                                            Visibility="{x:Bind HasExitCode}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}" />
+                                          <TextBlock
+                                            Text="{x:Bind ErrorSummary}"
+                                            Visibility="{x:Bind HasErrorSummary}"
+                                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button
+                                          Grid.Column="1"
+                                          Content="查看步骤日志"
+                                          Tag="{x:Bind}"
+                                          Click="OnViewStepLogClick"
+                                          Visibility="{x:Bind HasLog}"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="查看步骤日志" />
+                                      </Grid>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </Flyout>
+                          </Button.Flyout>
+                        </Button>
+                        <StackPanel
+                          Orientation="Horizontal"
+                          HorizontalAlignment="Right"
+                          Spacing="8">
+                          <Button
+                            Content="取消"
+                            Tag="{x:Bind}"
+                            Click="OnCancelJobClick"
+                            Visibility="{x:Bind CanCancel}"
+                            AutomationProperties.Name="取消下载任务" />
+                          <Button
+                            Content="重试"
+                            Tag="{x:Bind}"
+                            Click="OnRetryJobClick"
+                            Visibility="{x:Bind CanRetry}"
+                            AutomationProperties.Name="重试下载任务" />
+                        </StackPanel>
+                      </Grid>
                     </StackPanel>
                   </Border>
                 </DataTemplate>

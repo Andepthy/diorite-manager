@@ -274,6 +274,57 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.Equal(DownloadJobStatus.Interrupted, (await repository.GetAsync(job.Id))!.Status);
     }
 
+    [Fact]
+    public async Task JobRepository_RemoveRejectsActiveAndCascadesFinishedJobStepsWithoutChangingItem()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 1);
+        var now = new DateTimeOffset(2026, 12, 23, 4, 0, 0, TimeSpan.Zero);
+        var logPath = Path.Combine(_tempDirectory, "logs", "finished-job.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+        await File.WriteAllTextAsync(logPath, "log fixture");
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            CreatedAtUtc = now
+        };
+        var step = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Download,
+            Sequence = 0,
+            Status = JobStepStatus.Queued,
+            ToolName = "yt-dlp"
+        };
+        Assert.True(await repository.AddAsync(job, step));
+
+        job.Status = DownloadJobStatus.Running;
+        step.Begin(now, Path.Combine(_tempDirectory, "logs", "step.log"));
+        Assert.True(await repository.UpdateAsync(job, step));
+        Assert.False(await repository.RemoveAsync(job.Id));
+        Assert.NotNull(await repository.GetAsync(job.Id));
+
+        job.Status = DownloadJobStatus.Completed;
+        job.FinishedAtUtc = now.AddMinutes(1);
+        job.ProgressPercent = 100;
+        job.ExitCode = 0;
+        job.LogPath = logPath;
+        step.Complete(JobStepStatus.Succeeded, job.FinishedAtUtc.Value, 0, null);
+        Assert.True(await repository.UpdateAsync(job, step));
+
+        Assert.True(await repository.RemoveAsync(job.Id));
+        Assert.Null(await repository.GetAsync(job.Id));
+        Assert.Empty(await repository.GetStepsAsync(job.Id));
+        Assert.True(File.Exists(logPath));
+        var item = await GetItemAsync(seeded.ItemIds[0]);
+        Assert.Equal(PlaylistItemStatus.Completed, item.Status);
+        Assert.Null(item.DownloadProgressPercent);
+    }
+
     private async Task<SeededPlaylist> SeedAsync(int itemCount)
     {
         var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);

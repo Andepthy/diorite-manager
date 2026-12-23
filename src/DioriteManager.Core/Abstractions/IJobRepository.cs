@@ -17,6 +17,12 @@ public interface IJobRepository
 
     Task<DownloadJob?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Removes a finished job and its steps from task history. Active jobs are not
+    /// removable, and log files on disk are left untouched.
+    /// </summary>
+    Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default);
+
     Task<DownloadJobContext?> GetContextAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DownloadJob>> GetQueuedAsync(CancellationToken cancellationToken = default);

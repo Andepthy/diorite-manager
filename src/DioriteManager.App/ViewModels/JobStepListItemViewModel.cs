@@ -7,6 +7,7 @@ public sealed class JobStepListItemViewModel
     public JobStepListItemViewModel(JobStepSummary step, int attemptNumber)
     {
         Id = step.Id;
+        JobId = step.JobId;
         StepTitle = step.StepType switch
         {
             JobStepType.Download => "下载",
@@ -30,6 +31,7 @@ public sealed class JobStepListItemViewModel
     }
 
     public Guid Id { get; }
+    public Guid JobId { get; }
     public string StepTitle { get; }
     public string StatusText { get; }
     public int AttemptNumber { get; }

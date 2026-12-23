@@ -84,6 +84,24 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ConfigureAwait(false);
     }
 
+    public async Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var job = await dbContext.DownloadJobs
+            .FirstOrDefaultAsync(candidate => candidate.Id == id, cancellationToken)
+            .ConfigureAwait(false);
+        if (job is null ||
+            job.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or
+                DownloadJobStatus.Running or DownloadJobStatus.CancelRequested)
+        {
+            return false;
+        }
+
+        dbContext.DownloadJobs.Remove(job);
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     public async Task<DownloadJobContext?> GetContextAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);

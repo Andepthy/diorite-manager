@@ -19,6 +19,7 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
     public async Task<YtDlpDownloadResult> DownloadAsync(
         YtDlpDownloadRequest request,
         Action<YtDlpDownloadProgress>? onProgress = null,
+        Action<ProcessOutputLine>? onOutputLine = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -54,6 +55,7 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
                 MaxErrorCharacters: 1_000_000),
             line =>
             {
+                onOutputLine?.Invoke(line);
                 if (onProgress is not null && TryParseProgress(line.Text, out var progress))
                 {
                     onProgress(progress);

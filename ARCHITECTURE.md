@@ -209,7 +209,9 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 模板相关字段与占位符约定见 5.5。
 
-**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条下载任务（按创建时间倒序），每条显示视频标题、播放列表名、尝试次数、创建时间、状态、下载中的百分比 / ETA、退出码与错误摘要。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”，有日志路径的任务提供“查看日志”（在只读滚动对话框中显示最多末尾 200,000 个字符）。页面支持手动刷新，并在任务状态事件到达且当前位于日志页时自动刷新。
+**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条下载任务（按创建时间倒序），按概念图重做为紧凑任务卡片：标题行显示视频标题、状态图标（完成绿勾 / 活动进度环 / 失败、取消或中断的红叉）、“查看日志”和“…”菜单；下方显示由实际步骤名组成的步骤摘要、创建时间、播放列表 / 尝试次数、可选退出码、错误摘要与活动进度 / ETA。“步骤详情（N）”浮层列出各步骤状态、退出码、错误摘要和独立“查看步骤日志”入口；没有步骤的旧任务仍保留“下载”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”。列表支持顶部刷新按钮；任务状态事件到达且当前位于日志页时自动重载。右键卡片和“…”打开同一菜单，其中的“移除”仅对终态任务启用：确认后删除数据库中的任务及其级联步骤，不删除磁盘日志，也不改变播放列表条目状态；活动任务禁用该项，避免与 worker 竞争。
+
+“查看日志”打开专用的任务日志 `ContentDialog`（步骤日志共用同一窗口并改用“步骤日志 · 步骤名”标题）：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行，`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。
 
 ## 5. 核心领域模型
 
@@ -285,7 +287,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `Status`（`Queued` / `Running` / `Succeeded` / `Failed` / `Cancelled` / `Interrupted`）、`ToolName`（当前为 `yt-dlp`）、`ExitCode`、`ErrorSummary`。
 - `LogPath`、`StartedAtUtc`、`FinishedAtUtc`。当前每种尝试只有 Sequence 0 的 `Download` 步骤；一次 yt-dlp 调用产生的媒体 / 缩略图 / 描述都归这一步骤，不按输出文件拆步骤。没有步骤级 `ProgressPercent` / `InputPath` / `OutputPath`，进度仍以任务及播放列表条目上的快照为准。
 
-生命周期与任务状态在同一 `SaveChanges` 中更新：创建 / 重试插入 `Queued` 步骤；worker 从 `Queued` 启动时步骤 `Queued → Running`、写入开始时间和专属日志路径；成功 → `Succeeded`（退出码 0）、失败 → `Failed`、用户取消 → `Cancelled`；运行中取消先只把任务标 `CancelRequested`，步骤仍 `Running` 直到进程真正结束。启动恢复把 Running / CancelRequested 任务的未结束步骤也标 `Interrupted`，不把候选文件存在当作成功。升级前已有的任务不补造步骤；升级前遗留的 Queued 任务真正开始执行时创建其第一条步骤。旧任务的卡片没有步骤区，新任务显示步骤状态、退出码、错误摘要和“查看步骤日志”。步骤日志写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}\{stepId:N}.log`，任务日志仍保留 `logs/jobs/{jobId:N}.log`；两种日志都不随任务删除而自动删除。日志筛选 / 搜索本轮明确不做，未来等日志页整体重做。
+生命周期与任务状态在同一 `SaveChanges` 中更新：创建 / 重试插入 `Queued` 步骤；worker 从 `Queued` 启动时步骤 `Queued → Running`、写入开始时间和专属日志路径；成功 → `Succeeded`（退出码 0）、失败 → `Failed`、用户取消 → `Cancelled`；运行中取消先只把任务标 `CancelRequested`，步骤仍 `Running` 直到进程真正结束。启动恢复把 Running / CancelRequested 任务的未结束步骤也标 `Interrupted`，不把候选文件存在当作成功。升级前已有的任务不补造步骤；升级前遗留的 Queued 任务真正开始执行时创建其第一条步骤。旧任务的卡片没有步骤详情浮层，新任务通过它显示步骤状态、退出码、错误摘要和“查看步骤日志”。步骤日志写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}\{stepId:N}.log`，任务日志仍保留 `logs/jobs/{jobId:N}.log`；两种日志都不随任务记录移除而自动删除。用户从日志卡片“移除”任务时，`DownloadJobService.RemoveJobAsync` 在任务状态转换 gate 下校验终态并调用 `IJobRepository.RemoveAsync`，删除任务记录及级联步骤；不修改 PlaylistItem 状态，也不触碰磁盘日志。日志筛选 / 搜索仍未实现。
 
 ### 5.5 Templates
 
@@ -404,7 +406,7 @@ stateDiagram-v2
 
 原始 stdout / stderr 应写入任务日志。UI 只展示最新若干行或经过节流的摘要，避免高频输出拖慢界面。
 
-当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情（以及日志页的最近 100 条任务），不直接从后台线程改控件。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析；多流下载的进度单调不回退，避免第二个流的 0% 覆盖第一个流的 100%。JobStep 状态随对应任务状态在一次数据库更新中持久化，并在下一次 `PlaylistChanged` 刷新时批量读出（`GetJobStepsAsync`）；通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线仍未实现。
+当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情（以及日志页的最近 100 条任务），不直接从后台线程改控件。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析；多流下载的进度单调不回退，避免第二个流的 0% 覆盖第一个流的 100%。`IYtDlpDownloader.DownloadAsync` 同时把原始 stdout / stderr 行回调给应用层，`DownloadJobService` 用有界生命周期内的无界输出 channel 与单一泵串行追加到任务 / 步骤日志；这是日志文件增量，不是新的 UI 事件总线。JobStep 状态随对应任务状态在一次数据库更新中持久化，并在下一次 `PlaylistChanged` 刷新时批量读出（`GetJobStepsAsync`）；通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线仍未实现。
 
 ## 7. 外部进程管理
 
@@ -509,7 +511,7 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 
 日志不能记录 API 密钥、授权令牌或用户不希望记录的敏感信息。日志写入失败时也不能递归触发无限异常。
 
-任务日志由 `FileJobLogWriter` 写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}.log`（打包运行时使用应用本地重定向目录）。已写入的内容包括 Job ID、Attempt、Tool、Started、步骤指针、Video ID、工作目录、选项摘要、退出码、耗时、找到的输出文件数、stdout / stderr、Finished、Status 与错误摘要；数据库 `DownloadJobs.LogPath` 保存路径。新任务的步骤日志写入 `logs\jobs\{jobId:N}\{stepId:N}.log`，包含 Job/Step ID、步骤类型与序号、Attempt、工具、开始 / 结束时间、输入摘要、输出结果、错误和步骤状态，路径保存在 `JobSteps.LogPath`；当前任务日志与步骤日志都包含输出信息，尚未做重复内容瘦身。两类日志在开始与结束时写入，不是 stdout 每一行的实时落盘；日志文件不会在删除播放列表 / 任务时自动删除。
+任务日志由 `FileJobLogWriter` 写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}.log`（打包运行时使用应用本地重定向目录）。已写入的内容包括 Job ID、Attempt、Tool、Started、步骤指针、Video ID、工作目录、选项摘要、运行中的 `[stdout]` / `[stderr]` 输出行、耗时、找到的输出文件数、Finished、Status、退出码与错误摘要；数据库 `DownloadJobs.LogPath` 保存路径。新任务的步骤日志写入 `logs\jobs\{jobId:N}\{stepId:N}.log`，包含 Job/Step ID、步骤类型与序号、Attempt、工具、开始 / 结束时间、输入摘要、流式输出行、耗时、输出数量、错误和步骤状态，路径保存在 `JobSteps.LogPath`。两类日志都包含同一份步骤输出（尚未做重复内容瘦身），不再在结尾重复追加整段 stdout / stderr。`YtDlpDownloader` 通过 `ProcessRunner` 逐行回调把输出交给 `DownloadJobService` 的单一泵，按当前已排队行成批追加；单任务流式正文上限为 `DownloadJobService.MaxStreamedOutputCharacters`（2,000,000 字符），达到后继续读取并丢弃后续输出行、写入 `output truncated` 标记，不会因截断日志而让下载任务失败；结尾先等待泵处理完所有行，再追加汇总和最终状态。`FileJobLogReader` 用 `FileShare.ReadWrite | FileShare.Delete` 共享读取末尾最多 200,000 个字符，因此活动任务仍在写时 UI 可以刷新。日志文件不会在移除任务记录或删除播放列表时自动删除。
 
 ## 12. 测试策略
 
@@ -561,11 +563,11 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
 3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、按需刷新原始说明 / 发布日期 / 章节、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按 videoId 或二位代码定位真实文件）。
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
-5. 任务中心、状态、进度和日志 —— 已完成第一阶段范围：行内状态 / 进度 / ETA、专用任务中心、最近任务列表、状态 / 退出码 / 错误摘要、取消、重试、任务日志和步骤级 JobStep / 日志已实现；日志筛选 / 搜索明确暂缓，等待后续日志界面整体重做。
+5. 任务中心、状态、进度和日志 —— 已完成日志界面重做：卡片式任务列表、完成 / 活动 / 失败状态图标、步骤详情浮层、上下文移除、等宽不换行日志窗口、运行中自动刷新、系统关联“打开文件”和下载期间真实逐行落盘；取消、重试和 JobStep / 步骤日志保留。日志筛选 / 搜索仍未实现。
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
 7. 文本模板保存和一键复制 —— 已完成：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制；独立 `Templates` 库（Kind 区分 Text / Prompt）、命名、时间戳、增删改及播放列表编辑时的模板套用也已实现。
 
-第一阶段原规划中尚未完成的只有日志筛选 / 搜索（用户决定暂缓，日志界面后续可能整体重做）。完整转录 / 翻译步骤仍属第二阶段规划；它们不得显示成可点击但没有实际行为的入口。
+第一阶段原规划中尚未完成的只剩日志筛选 / 搜索（日志页重做本轮未加入该能力）。完整转录 / 翻译步骤仍属第二阶段规划；它们不得显示成可点击但没有实际行为的入口。
 
 第二阶段加入 faster-whisper 与字幕预览；随后再做自定义脚本、LLM 翻译和更复杂的工作流。
 
@@ -591,3 +593,4 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-014 | 下载重试通过新的 `DownloadJob` 行保留尝试历史 | `AttemptNumber` 递增 + `RetryOfJobId` 指向旧行即可保留原失败 / 取消记录；避免为当前单一任务类型提前建立独立 JobAttempt 表 | Accepted for MVP |
 | ADR-015 | 主壳使用 WinUI 原生 `TitleBar` + `NavigationView` | 标题栏内建面板开关含 `AnimatedGlobalNavigationButtonVisualSource`，NavigationView 提供一致的展开 / 收起过渡、分层分组、选中指示器、键盘与无障碍行为；复用 Gallery 同款标准控件，移除自绘双侧栏和手写 Storyboard | Accepted |
 | ADR-016 | 播放列表同步保持轻量；完整视频元数据按需经统一 `YtDlpAdapter` 刷新，模板渲染放在 Application 层 | 每个视频描述 / 章节的完整探测耗时且数据量大；只有复制原始说明、日期或章节时才需要。原始 `Description` 与模板输出保持分离，渲染器单次替换并在缺失必填数据时失败，避免写入半成品或二次展开用户数据 | Accepted |
+| ADR-017 | 日志“移除”只删数据库中的终态任务和级联步骤，保留磁盘日志与播放列表下载状态 | 符合“只移除引用，不擅自删除用户磁盘文件”的规则；活动任务禁止移除以避免与 worker 竞争，日志仍可用系统关联程序打开 | Accepted for MVP |

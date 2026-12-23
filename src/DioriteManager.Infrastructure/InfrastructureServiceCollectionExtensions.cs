@@ -63,6 +63,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IYtDlpVideoMetadataProbe>(provider => provider.GetRequiredService<YtDlpAdapter>());
         services.AddSingleton<IYtDlpDownloader, YtDlpDownloader>();
         services.AddSingleton<IJobLogWriter>(_ => new FileJobLogWriter(appDataDirectory));
+        services.AddSingleton<IJobLogReader, FileJobLogReader>();
         services.AddSingleton<IThumbnailDownloader>(_ =>
             new HttpThumbnailDownloader(
                 new HttpClient { Timeout = TimeSpan.FromSeconds(20) },

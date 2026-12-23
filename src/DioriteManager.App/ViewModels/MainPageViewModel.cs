@@ -39,6 +39,8 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IVideoMetadataService _videoMetadataService;
     private readonly IVideoAssetOpenService _videoAssetOpenService;
     private readonly ITemplateService _templateService;
+    private readonly IJobLogReader _jobLogReader;
+    private readonly IFileLauncher _fileLauncher;
     private readonly DatabaseInitializer _databaseInitializer;
     private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
@@ -201,6 +203,8 @@ public sealed partial class MainPageViewModel : ObservableObject
         IVideoMetadataService videoMetadataService,
         IVideoAssetOpenService videoAssetOpenService,
         ITemplateService templateService,
+        IJobLogReader jobLogReader,
+        IFileLauncher fileLauncher,
         IFolderPickerService folderPickerService,
         IFolderLauncher folderLauncher,
         DatabaseInitializer databaseInitializer,
@@ -213,6 +217,8 @@ public sealed partial class MainPageViewModel : ObservableObject
         _videoMetadataService = videoMetadataService;
         _videoAssetOpenService = videoAssetOpenService;
         _templateService = templateService;
+        _jobLogReader = jobLogReader;
+        _fileLauncher = fileLauncher;
         _folderPickerService = folderPickerService;
         _folderLauncher = folderLauncher;
         _databaseInitializer = databaseInitializer;
@@ -765,6 +771,31 @@ public sealed partial class MainPageViewModel : ObservableObject
             ShowError($"重试任务失败：{exception.Message}");
         }
     }
+
+    public async Task RemoveJobAsync(JobListItemViewModel job)
+    {
+        try
+        {
+            var result = await _downloadJobService.RemoveJobAsync(job.Id);
+            if (result.IsSuccess)
+            {
+                ShowInfo("已移除任务记录；磁盘上的日志文件已保留。");
+            }
+            else
+            {
+                ShowError(result.ErrorMessage ?? "移除任务记录失败。");
+            }
+
+            await LoadJobsAsync();
+        }
+        catch (Exception exception)
+        {
+            ShowError($"移除任务记录失败：{exception.Message}");
+        }
+    }
+
+    public JobLogViewModel CreateJobLogViewModel(Guid jobId, string logPath, string dialogTitle) =>
+        new(_jobLogReader, _fileLauncher, _downloadJobService, jobId, logPath, dialogTitle);
 
     [RelayCommand(CanExecute = nameof(CanSyncCurrentPlaylist))]
     private async Task SyncCurrentPlaylistAsync()

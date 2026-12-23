@@ -25,6 +25,7 @@ public sealed partial class MainPage : Page
     private bool _initializationScheduled;
     private bool _isSynchronizingNavigationSelection;
     private bool _isTemplateEditorOpen;
+    private bool _isLogDialogOpen;
 
     public MainPageViewModel ViewModel { get; }
 
@@ -701,7 +702,10 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        await ShowLogDialogAsync($"任务日志 · 第 {job.AttemptNumber} 次尝试", job.LogPath);
+        await ShowLogDialogAsync(ViewModel.CreateJobLogViewModel(
+            job.Id,
+            job.LogPath,
+            "任务日志"));
     }
 
     private async void OnViewStepLogClick(object sender, RoutedEventArgs e)
@@ -712,61 +716,105 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        await ShowLogDialogAsync(
-            $"步骤日志 · {step.StepTitle} · 第 {step.AttemptNumber} 次尝试",
-            step.LogPath);
+        foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper
+                     .GetOpenPopupsForXamlRoot(XamlRoot).ToList())
+        {
+            popup.IsOpen = false;
+        }
+
+        await ShowLogDialogAsync(ViewModel.CreateJobLogViewModel(
+            step.JobId,
+            step.LogPath,
+            $"步骤日志 · {step.StepTitle}"));
     }
 
-    private async Task ShowLogDialogAsync(string title, string logPath)
+    private async Task ShowLogDialogAsync(JobLogViewModel logViewModel)
     {
-        string logText;
-        try
+        if (_isLogDialogOpen)
         {
-            if (!File.Exists(logPath))
-            {
-                ViewModel.ShowError("日志文件不存在或已被移除。");
-                return;
-            }
-
-            logText = await File.ReadAllTextAsync(logPath);
-            if (logText.Length > 200_000)
-            {
-                logText = "…（仅显示末尾 200,000 个字符）…" + Environment.NewLine + logText[^200_000..];
-            }
-        }
-        catch (Exception exception)
-        {
-            ViewModel.ShowError($"读取任务日志失败：{exception.Message}");
             return;
         }
 
-        var logView = new TextBlock
+        _isLogDialogOpen = true;
+        try
         {
-            Text = logText,
-            TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true,
-            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
-            FontSize = 12
+            var dialog = new JobLogDialog(logViewModel)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            ViewModel.ShowError($"打开任务日志失败：{exception.Message}");
+        }
+        finally
+        {
+            _isLogDialogOpen = false;
+        }
+    }
+
+    private void OnJobCardLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: JobListItemViewModel job } card)
+        {
+            card.ContextFlyout = CreateJobContextMenu(job);
+        }
+    }
+
+    private void OnJobMoreActionsClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: JobListItemViewModel job } button)
+        {
+            CreateJobContextMenu(job).ShowAt(button);
+        }
+    }
+
+    private MenuFlyout CreateJobContextMenu(JobListItemViewModel job)
+    {
+        var removeItem = new MenuFlyoutItem
+        {
+            Text = "移除",
+            Tag = job,
+            IsEnabled = job.CanRemove,
+            Icon = new FontIcon { Glyph = "\uE74D" }
         };
+        if (!job.CanRemove)
+        {
+            ToolTipService.SetToolTip(removeItem, "任务仍处于活动状态，结束后可以移除。");
+        }
+
+        removeItem.Click += OnRemoveJobClick;
+        var menu = new MenuFlyout();
+        menu.Items.Add(removeItem);
+        return menu;
+    }
+
+    private async void OnRemoveJobClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: JobListItemViewModel job })
+        {
+            return;
+        }
+
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = title,
-            CloseButtonText = "关闭",
-            Content = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                MinWidth = 480,
-                MaxWidth = 760,
-                MinHeight = 200,
-                MaxHeight = 420,
-                Content = logView
-            },
+            Title = "移除任务记录",
+            Content = $"确定从日志中移除“{job.VideoTitle}”的这条任务记录吗？\n" +
+                "只会删除数据库中的任务和步骤记录，不会删除磁盘上的日志文件，也不会更改视频的下载状态。",
+            PrimaryButtonText = "移除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
             CornerRadius = new CornerRadius(10)
         };
-        await dialog.ShowAsync();
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ViewModel.RemoveJobAsync(job);
+        }
     }
 
     private async Task ShowEditDialogAsync(Guid playlistId)
