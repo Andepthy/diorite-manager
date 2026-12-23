@@ -169,6 +169,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - 应用界面文案为简体中文，`DioriteManager.App.csproj` 的 `DefaultLanguage=zh-CN` 决定生成的 AppX 语言为 `ZH-CN`，使 WinUI 文本的默认 `Language` 为 `zh-Hans-CN`，从而把不含汉字的默认 Segoe UI Variable 正确回退到 Microsoft YaHei UI。不要用逐控件硬编码 `FontFamily` 来修字体；`MenuFlyout` 等内容位于独立弹出窗口，曾因包默认语言为 `en-US` 而回退成日文字形。修改语言设置后应在页面文字和弹出菜单中同时回归。
 - 设置无需单独的保存操作：文本字段和颜色模式修改由 `SettingsViewModel` 校验；合法配置在约 450ms 防抖后自动保存到 `appsettings.json`，颜色模式在选中时立即应用。无效路径只在字段下方显示错误，不覆盖已保存配置；同时到达的写入通过串行化 gate 处理。
 - 成功 / 错误反馈使用应用内 `InfoBar` 浮层，锚定窗口右上角，带淡入 / 右滑入动画；成功约 4 秒、错误约 6 秒后自动关闭，也可手动关闭。设置通知和业务通知共用同一通道。这是应用内临时通知，不是 Windows 系统 Toast / AppNotification，不应用于后台或跨应用提醒。
+- 应用为单实例。`DioriteManager.App.csproj` 定义 `DISABLE_XAML_GENERATED_MAIN`，由 `Program.Main` 在调用 `Application.Start` 前使用 Windows App SDK `AppInstance.FindOrRegisterForKey("DioriteManager.App.MainInstance")` 做实例判定。第一个实例注册 `Activated` 事件并正常启动 WinUI；后续实例只调用 `RedirectActivationToAsync` 把激活转发给主实例，然后退出，因此不会构造 `App`、服务容器或窗口。主实例在 `Activated` 回调中通过 `DispatcherQueue` 回 UI 线程，对最小化窗口执行 `ShowWindow(SW_RESTORE)` 并 `Activate` / `SetForegroundWindow`。重定向用 Win32 事件与 `CoWaitForMultipleObjects` 等待完成。当前只承诺单窗口激活，不承担打开文件 / 深链参数。
 - 不在实际界面中展示概念图的设计注释或“后续添加”占位文案；尚未实现的功能不应做成点击无反馈的按钮。
 
 ### 4.5 视频行操作与对话框（当前实现）
@@ -214,7 +215,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 模板相关字段与占位符约定见 5.5。
 
-**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条任务（下载与转录按创建时间倒序），按概念图重做为紧凑任务卡片：标题行显示视频标题、小型状态图标（20 DIP：完成绿勾 / 活动转圈动画 `ProgressRing` / 失败、取消或中断的红叉）、“查看日志”和“…”菜单；下方仅显示由实际步骤名组成的步骤摘要、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。“步骤详情（N）”浮层列出各步骤状态、退出码、错误摘要和独立“查看步骤日志”入口；没有步骤的旧任务仍保留“下载”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”。列表支持顶部刷新按钮；任务状态事件到达且当前位于日志页时自动重载。右键卡片和“…”打开同一菜单，其中的“移除”仅对终态任务启用：确认后删除数据库中的任务及其级联步骤，不删除磁盘日志，也不改变播放列表条目状态；活动任务禁用该项，避免与 worker 竞争。
+**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条任务（下载与转录按创建时间倒序），按概念图重做为紧凑任务卡片：标题行显示视频标题、状态图标、“查看日志”和“…”菜单；下方仅显示由实际步骤名组成的步骤摘要、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。状态图标固定占用 20 DIP 槽位：完成 / 失败直接使用与全局 `InfoBar` 相同的原生叠层符号（`SymbolThemeFontFamily`，16 DIP；圆底 `F136` + 成功勾 `F13E` / 失败叉 `F13D`，前景使用 `TextFillColorInverseBrush`，底色使用相同的 Success / Critical 严重性色）；活动状态为 16 DIP `ProgressRing`。这套符号与警告提示、设置保存通知中的内置 InfoBar 图标同源同尺寸，不再使用自绘 `Border` + 小字号 `FontIcon`。“步骤详情（N）”浮层列出各步骤状态、退出码、错误摘要和独立“查看步骤日志”入口；没有步骤的旧任务仍保留“下载”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”。列表支持顶部刷新按钮；任务状态事件到达且当前位于日志页时自动重载。右键卡片和“…”打开同一菜单，其中的“移除”仅对终态任务启用：确认后删除数据库中的任务及其级联步骤，不删除磁盘日志，也不改变播放列表条目状态；活动任务禁用该项，避免与 worker 竞争。
 
 “查看日志”打开专用的任务日志 `ContentDialog`（步骤日志共用同一窗口并改用“步骤日志 · 步骤名”标题）：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行；WinUI `ScrollViewer` 没有公开的 Shift+滚轮水平映射，所以内部日志内容区的 `PointerWheelChanged` 在 Shift 按下时将滚轮增量换算为约 3 行日志高度，累计到目标水平偏移并调用 `ChangeView(target, null, null, disableAnimation: false)`。保留 `ChangeView` 的原生动画（`ViewChanged.IsIntermediate` 为 true）与惯性过渡，连续滚轮按目标累计，标记 `Handled` 后不触发原生纵向滚动。`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。所有对话框按钮继续使用 WinUI `ContentDialog` 的原生 `DefaultButtonStyle` 与原生圆角，不覆写 `PrimaryButtonStyle` / `CloseButtonStyle`；键盘、焦点和主题行为保持原生。
 
@@ -580,7 +581,7 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 
 第一版范围及截至 2026-12-23 的落地状态：
 
-1. 主窗口、导航壳和播放列表 CRUD —— 已完成（原生 TitleBar + 可展开 / 收起的 NavigationView、动态播放列表分组、菜单入口、自适应设置和临时通知）。
+1. 主窗口、导航壳和播放列表 CRUD —— 已完成（原生 TitleBar + 可展开 / 收起的 NavigationView、动态播放列表分组、菜单入口、自适应设置和临时通知；通过 Windows App SDK 重定向保证单实例，只激活已有主窗口）。
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
 3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、按需刷新原始说明 / 发布日期 / 章节、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按 videoId 或二位代码定位真实文件）。
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
@@ -616,3 +617,4 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-018 | `IFileLauncher` 交给 Windows 前解析打包虚拟路径的最终物理路径 | MSIX 的 LocalAppData 虚拟重定向只对包内进程有效；外部查看器收到虚拟别名会显示空内容，解析至物理路径后无需迁移数据并可打开真实非空日志 | Accepted for MVP |
 | ADR-019 | 转录复用 `DownloadJobs` + `JobSteps`，以 `Kind` / `StepType` 区分而不新建第二套任务表 | 复用已有队列状态机、重试链、移除、日志和历史展示；表/类名保留为历史名称，旧行迁移为 Download。两类任务仍各有独立队列和 worker | Accepted for MVP |
 | ADR-020 | 转录采用旧工作流的 faster-whisper 参数、跳过已有 SRT 和已知崩溃容错，但输出到现有字幕目录 `{Code}.srt` | 保留用户已验证的 GPU / 模型约定和异常退出语义，同时兼容现有英文字幕打开路径；暂存 + SRT 校验 + 不覆盖已有文件保证不写坏源字幕 | Accepted for MVP |
+| ADR-021 | 使用自定义 `Program.Main` + Windows App SDK `AppInstance` 重定向实现单实例，并以 InfoBar 的原生叠层符号统一任务状态图标 | 在创建窗口、DI 和数据库上下文之前判定实例，第二次启动不做无效初始化；原生符号避免自绘图标与全局通知在尺寸、形状和主题色上不一致 | Accepted for MVP |

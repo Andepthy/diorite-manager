@@ -2,6 +2,7 @@ using DioriteManager.App.Composition;
 using DioriteManager.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using System.Runtime.InteropServices;
 
 namespace DioriteManager.App;
 
@@ -10,14 +11,18 @@ namespace DioriteManager.App;
 /// </summary>
 public partial class App : Microsoft.UI.Xaml.Application
 {
-    public static Window Window { get; private set; } = null!;
+    public static Window? Window { get; private set; }
 
     public static Microsoft.UI.Dispatching.DispatcherQueue DispatcherQueue { get; private set; } = null!;
 
     public static ServiceProvider Services { get; private set; } = null!;
 
-    public static nint WindowHandle =>
-        WinRT.Interop.WindowNative.GetWindowHandle(Window);
+    public static nint WindowHandle => WinRT.Interop.WindowNative.GetWindowHandle(
+        Window ?? throw new InvalidOperationException("主窗口尚未创建。"));
+
+    private static bool _activationPending;
+
+    private const int SwRestore = 9;
 
     public App()
     {
@@ -29,6 +34,34 @@ public partial class App : Microsoft.UI.Xaml.Application
     private static void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
     {
         TryAppendErrorLog("app-error.log", $"[{DateTimeOffset.Now:O}] {e.Message}{Environment.NewLine}{e.Exception}{Environment.NewLine}");
+    }
+
+    public static void ActivateMainWindowFromExternalInstance()
+    {
+        var dispatcher = DispatcherQueue;
+        if (Window is null || dispatcher is null || !dispatcher.TryEnqueue(BringMainWindowToForeground))
+        {
+            _activationPending = true;
+            return;
+        }
+    }
+
+    private static void BringMainWindowToForeground()
+    {
+        _activationPending = false;
+        if (Window is null)
+        {
+            return;
+        }
+
+        var windowHandle = WindowHandle;
+        if (IsIconic(windowHandle))
+        {
+            ShowWindow(windowHandle, SwRestore);
+        }
+
+        Window.Activate();
+        SetForegroundWindow(windowHandle);
     }
 
     private static void TryAppendErrorLog(string fileName, string entry)
@@ -55,6 +88,10 @@ public partial class App : Microsoft.UI.Xaml.Application
             Window = new MainWindow();
             DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             Window.Activate();
+            if (_activationPending)
+            {
+                BringMainWindowToForeground();
+            }
         }
         catch (Exception ex)
         {
@@ -62,4 +99,16 @@ public partial class App : Microsoft.UI.Xaml.Application
             throw;
         }
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr windowHandle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr windowHandle, int command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr windowHandle);
 }

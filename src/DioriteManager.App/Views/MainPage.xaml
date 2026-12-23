@@ -700,43 +700,53 @@
                           ToolTipService.ToolTip="{x:Bind VideoTitle}" />
                         <Grid
                           Grid.Column="1"
+                          Width="20"
+                          Height="20"
                           VerticalAlignment="Center"
                           ToolTipService.ToolTip="{x:Bind StatusText}"
                           AutomationProperties.Name="{x:Bind StatusAutomationText}">
                           <ProgressRing
-                            Width="20"
-                            Height="20"
+                            Width="16"
+                            Height="16"
                             IsActive="{x:Bind IsInProgress}"
                             Visibility="{x:Bind IsInProgress}"
                             AutomationProperties.AccessibilityView="Raw" />
-                          <Border
-                            Width="20"
-                            Height="20"
-                            CornerRadius="10"
-                            Background="{ThemeResource SystemFillColorSuccessBrush}"
+                          <Grid
                             Visibility="{x:Bind IsCompleted}"
                             AutomationProperties.AccessibilityView="Raw">
-                            <FontIcon
-                              Glyph="&#xE73E;"
-                              FontSize="9"
-                              Foreground="White"
+                            <TextBlock
+                              Text="&#xF136;"
+                              FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                              FontSize="16"
+                              Foreground="{ThemeResource SystemFillColorSuccessBrush}"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
-                          </Border>
-                          <Border
-                            Width="20"
-                            Height="20"
-                            CornerRadius="10"
-                            Background="{ThemeResource SystemFillColorCriticalBrush}"
+                            <TextBlock
+                              Text="&#xF13E;"
+                              FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                              FontSize="16"
+                              Foreground="{ThemeResource TextFillColorInverseBrush}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                          </Grid>
+                          <Grid
                             Visibility="{x:Bind IsFailure}"
                             AutomationProperties.AccessibilityView="Raw">
-                            <FontIcon
-                              Glyph="&#xE711;"
-                              FontSize="8"
-                              Foreground="White"
+                            <TextBlock
+                              Text="&#xF136;"
+                              FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                              FontSize="16"
+                              Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
-                          </Border>
+                            <TextBlock
+                              Text="&#xF13D;"
+                              FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                              FontSize="16"
+                              Foreground="{ThemeResource TextFillColorInverseBrush}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                          </Grid>
                         </Grid>
                         <Button
                           Grid.Column="2"

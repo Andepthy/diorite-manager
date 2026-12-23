@@ -27,6 +27,7 @@
 | UI 描述 | XAML | 布局、样式、控件和数据绑定 |
 | UI 语言与字体回退 | 简体中文（`zh-CN`） | 包默认语言与中文界面一致，WinUI 默认字体据此回退到 Microsoft YaHei UI；页面、对话框和弹出菜单使用同一套中文字形，不硬编码字体族 |
 | 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示，视觉与交互参考 WinUI Gallery |
+| 应用实例 | Windows App SDK `AppInstance` + 自定义 `Program.Main` | 自定义入口在 WinUI 启动前注册实例键；再次启动只重定向激活并退出，主实例恢复并聚焦已有窗口，不创建第二个主窗口 |
 | 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
 | 运行时 | .NET 10 LTS | 长期支持的运行时基线 |
 | Windows UI 平台 | Windows App SDK Stable | 提供 WinUI 3；使用稳定通道，不使用 Preview / Experimental API |
@@ -41,6 +42,7 @@
 | 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新 / 支持系统关联打开与移除任务记录；系统打开前解析打包虚拟路径的真实物理路径；日志筛选 / 搜索尚未实现 |
 | 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 已按用户旧工作流与本机 CLI 核实：`large-v3-turbo`、CUDA、`float16`、英语、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
+| 任务状态图标 | WinUI `InfoBar` 同源叠层符号 + `ProgressRing` | 完成 / 失败使用与 `InfoBar` 相同的 16 DIP 原生圆底和勾 / 叉符号及严重性主题色；活动状态使用 16 DIP 不确定进度，避免手绘图标与通知不一致 |
 | 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后自动写入 `appsettings.json`；主题立即应用，无保存按钮 |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
 | 单元测试 | xUnit | 核心逻辑、状态机和任务调度测试 |
