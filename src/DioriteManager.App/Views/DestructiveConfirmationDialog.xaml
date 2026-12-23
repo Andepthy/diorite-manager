@@ -8,13 +8,15 @@
   Title="{x:Bind DialogTitle}"
   PrimaryButtonText="{x:Bind ConfirmButtonText}"
   CloseButtonText="取消"
-  DefaultButton="Close"
+  DefaultButton="None"
   PrimaryButtonStyle="{StaticResource DioriteDestructiveButtonStyle}"
+  Opened="OnDialogOpened"
   CornerRadius="10"
   mc:Ignorable="d">
   <ContentDialog.Resources>
-    <!-- Scope the red hover / pressed variants to this dialog so ordinary accent buttons
-         elsewhere in the application keep their normal theme colors. -->
+    <!-- Only the destructive primary button inherits AccentButtonStyle. Keep its red
+         hover / pressed variants scoped to this dialog; the neutral close button uses
+         DefaultButtonStyle and never resolves these accent resources. -->
     <SolidColorBrush
       x:Key="AccentButtonBackgroundPointerOver"
       Color="{ThemeResource SystemFillColorCritical}"

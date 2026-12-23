@@ -43,7 +43,7 @@
 | 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 已按用户旧工作流与本机 CLI 核实：`large-v3-turbo`、CUDA、`float16`、英语、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
 | 任务状态图标 | WinUI `InfoBar` 同源叠层符号 + `ProgressRing` | 完成 / 失败使用与 `InfoBar` 相同的 16 DIP 原生圆底和勾 / 叉符号及严重性主题色；活动状态使用 16 DIP 不确定进度，避免手绘图标与通知不一致 |
-| 删除确认 | WinUI 原生 `ContentDialog` + `InfoBar`（Error）+ 基于 `AccentButtonStyle` 的 critical 危险按钮 | 所有删除 / 移除确认使用红色警示条和 critical 主按钮；沿用原生模板、圆角、反色前景和焦点行为，取消按钮仍是默认按钮 |
+| 删除确认 | WinUI 原生 `ContentDialog` + `InfoBar`（Error）+ 基于 `AccentButtonStyle` 的 critical 危险按钮 | 所有删除 / 移除确认使用红色警示条和单一的红色主操作；沿用原生模板、圆角、反色前景；取消按钮保持中性原生样式并取得初始焦点，避免两个填充按钮同时竞争注意力 |
 | 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后自动写入 `appsettings.json`；主题立即应用，无保存按钮 |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
 | 单元测试 | xUnit | 核心逻辑、状态机和任务调度测试 |
