@@ -22,7 +22,14 @@ public class PlaylistServiceTests
             cancellationToken.ThrowIfCancellationRequested();
             IReadOnlyList<PlaylistSummary> summaries = _items
                 .OrderBy(p => p.CreatedAtUtc)
-                .Select(p => new PlaylistSummary(p.Id, p.Name, p.Items.Count, p.LastSyncedAtUtc, p.CreatedAtUtc, p.UpdatedAtUtc))
+                .Select(p => new PlaylistSummary(
+                    p.Id,
+                    p.Name,
+                    p.Items.Count,
+                    p.LastSyncedAtUtc,
+                    p.CreatedAtUtc,
+                    p.UpdatedAtUtc,
+                    p.ThumbnailPath))
                 .ToList();
             return Task.FromResult(summaries);
         }

@@ -61,6 +61,7 @@ public sealed class PlaylistRepositoryTests : IDisposable
 
         var now = new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
         var workingDir = Path.Combine(_tempDirectory, "user-videos");
+        var thumbnailPath = Path.Combine(_tempDirectory, "playlist-cover.jpg");
         Directory.CreateDirectory(workingDir);
         var markerFile = Path.Combine(workingDir, "keep-me.txt");
         await File.WriteAllTextAsync(markerFile, "user data");
@@ -74,6 +75,7 @@ public sealed class PlaylistRepositoryTests : IDisposable
             SourceUrl = "https://www.youtube.com/playlist?list=PLTEST",
             DescriptionTemplate = "简介模板",
             TranslationPromptTemplate = "翻译提示词",
+            ThumbnailPath = thumbnailPath,
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         };
@@ -133,6 +135,7 @@ public sealed class PlaylistRepositoryTests : IDisposable
         var summaries = await repository.GetSummariesAsync();
         var summary = Assert.Single(summaries);
         Assert.Equal(2, summary.VideoCount);
+        Assert.Equal(thumbnailPath, summary.ThumbnailPath);
 
         var loaded = await repository.GetByIdWithItemsAsync(playlist.Id);
         Assert.NotNull(loaded);
@@ -225,6 +228,9 @@ public sealed class PlaylistRepositoryTests : IDisposable
         Assert.Equal(TimeSpan.FromHours(1), updatedExisting.Duration);
         Assert.Equal(syncedAt, updatedExisting.MetadataUpdatedAtUtc);
         Assert.Equal(TimeSpan.FromSeconds(90), loaded.Items.ElementAt(1).Video!.Duration);
+        var summaryAfterSync = Assert.Single(await repository.GetSummariesAsync());
+        Assert.Equal(thumbnailPath, summaryAfterSync.ThumbnailPath);
+        Assert.Equal(3, summaryAfterSync.VideoCount);
 
         await using (var db = await factory.CreateDbContextAsync())
         {

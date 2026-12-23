@@ -24,7 +24,8 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
                 p.Items.Count,
                 p.LastSyncedAtUtc,
                 p.CreatedAtUtc,
-                p.UpdatedAtUtc))
+                p.UpdatedAtUtc,
+                p.ThumbnailPath))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 

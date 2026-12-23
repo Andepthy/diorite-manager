@@ -3,7 +3,7 @@
 > 项目：Diorite Manager
 > 文档状态：初始技术决策（Draft for implementation）
 > 适用范围：Windows 桌面应用，面向本机视频下载、转录、字幕处理与自动化工作流
-> 最后核对：2026-12-22
+> 最后核对：2026-12-23
 
 ## 1. 产品技术定位
 
@@ -26,7 +26,8 @@
 | UI 框架 | WinUI 3 | Fluent Design、Windows 桌面 UI |
 | UI 描述 | XAML | 布局、样式、控件和数据绑定 |
 | UI 语言与字体回退 | 简体中文（`zh-CN`） | 包默认语言与中文界面一致，WinUI 默认字体据此回退到 Microsoft YaHei UI；页面、对话框和弹出菜单使用同一套中文字形，不硬编码字体族 |
-| 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示，视觉与交互参考 WinUI Gallery |
+| 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示；选中“播放列表”分组进入主页，子项进入详情 |
+| 播放列表主页 | WinUI 原生 `GridView` / `ListView` + `ProgressRing` | 启动默认进入“所有播放列表”，在大图标卡片网格与横向列表之间切换；封面与视频数来自播放列表摘要，缺失封面有占位、长名称单行省略；启动初始化期间显示居中的不确定进度环 |
 | 应用实例 | Windows App SDK `AppInstance` + 自定义 `Program.Main` | 自定义入口在 WinUI 启动前注册实例键；再次启动只重定向激活并退出，主实例恢复并聚焦已有窗口，不创建第二个主窗口 |
 | 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
 | 运行时 | .NET 10 LTS | 长期支持的运行时基线 |

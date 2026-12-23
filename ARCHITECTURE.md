@@ -158,11 +158,11 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - 主窗口使用 WinUI 原生 `TitleBar`：显式扩展内容到标题栏，只显示应用图标、标题与面板开关。由于没有搜索框、命令区等需要 Tall 的内容，不设置 `TitleBarHeightOption.Tall`，采用标准 32 DIP 高度，也不使用占位文案撑高。`TitleBar.IsPaneToggleButtonVisible=True`，`PaneToggleRequested` 切换下方 `NavigationView.IsPaneOpen`；`NavigationView` 自身隐藏内置面板开关与返回按钮，避免重复入口。按钮在标题栏内、导航在下一行，遵循 WinUI Gallery 与官方 Title bar 集成方式。
 - 标题栏与系统窗口按钮的主题以 `RootLayout.ActualTheme` 为准：设置 `AppWindow.TitleBar.PreferredTheme` 并监听 `ActualThemeChanged`，同时更新 `ButtonForegroundColor`、`ButtonHoverForegroundColor` 和 `ButtonHoverBackgroundColor`。后三项沿用 WinUI Gallery `TitleBarHelper` 的配色（深色为 24 alpha 白色悬停背景，浅色为 24 alpha 黑色悬停背景），避免最小化 / 最大化在运行时切换主题后仍使用不合适的默认悬停底色。切换浅色 / 深色 / 系统默认时，标题栏按钮和内容配色保持同步。
 - 主导航是单个 `NavigationView`，挂载于标题栏下方并承载全部页面内容。`PaneDisplayMode=Auto`：宽布局（默认阈值 1008 DIP 以上）展开约 320 DIP 侧栏；窗口变窄时自动收为 48 DIP 紧凑图标栏，再打开时以覆盖层显示。最小窗口宽度 960 DIP，所以最小窗口仍保留图标栏。`IsPaneOpen` 与主 ViewModel 的 `IsNavigationPaneOpen` 双向绑定。
-- “播放列表”是原生分层分组：分组本身不可选，展开后先显示“新建播放列表”动作，再显示动态播放列表子项。子项保留名称 / 视频数模板、tooltip、无障碍名称以及编辑 / 删除上下文菜单；日志和设置放在 `FooterMenuItems`。设置项的图标使用 `AnimatedIcon` + `AnimatedSettingsVisualSource`，悬停 / 按下状态由 `NavigationViewItem` 自动驱动。代码后置只在集合变化时重建子项，并把 `ActiveSection` / `SelectedPlaylistItem` 的变化同步到 `SelectedItem`。用户从设置或日志点回已选中的同一个播放列表时，`SelectPlaylist` 会显式恢复 `ActiveSection=Playlists`，因为相同引用不会再次触发 `SelectedPlaylistItem` 变更；由导航控件发起的 `SelectionChanged` 在调用 ViewModel 期间不会把 `SelectedItem` 再写回控件，避免打断原生选中指示器过渡。
+- “播放列表”是可选中的原生分层分组：选中分组进入“所有播放列表”主页，展开后先显示“新建播放列表”动作，再显示动态播放列表子项。子项保留名称 / 视频数模板、tooltip、无障碍名称以及编辑 / 删除上下文菜单；日志、模板库和设置放在 `FooterMenuItems`。设置项的图标使用 `AnimatedIcon` + `AnimatedSettingsVisualSource`，悬停 / 按下状态由 `NavigationViewItem` 自动驱动。代码后置只在集合变化时重建子项，并把 `ActiveSection` / `SelectedPlaylistItem` 的变化同步到 `SelectedItem`；`ActiveSection=Playlists` 且没有选中子项时选中分组，有子项时选中对应子项。用户从设置或日志点回已选中的同一个播放列表时，`SelectPlaylist` 会显式恢复 `ActiveSection=Playlists`，因为相同引用不会再次触发 `SelectedPlaylistItem` 变更；由导航控件发起的 `SelectionChanged` 在调用 ViewModel 期间不会把 `SelectedItem` 再写回控件，避免打断原生选中指示器过渡。WinUI 选中已展开的父分组时会自动收起它，因此从子项或其它页面选择分组返回主页时，代码在选中后将 `IsExpanded` 恢复为 true，保留播放列表快捷入口。
 - 展开 / 收起过渡、选中指示器、分组箭头和汉堡图标动效由 WinUI 原生 `NavigationView` / `TitleBar`（内置 `AnimatedGlobalNavigationButtonVisualSource`）处理。旧的并排双侧栏、可见性切换和手写 `VisualState` + `Storyboard` 宽度 / 角度动画已移除，不再维护两套重复按钮。
 - “新建播放列表”通过 `ItemInvoked` 打开现有编辑对话框，并用重入保护避免重复调用同时创建两个 `ContentDialog`；空播放列表状态仍提供同等入口。
 - 播放列表标题区右上角提供编辑和删除按钮，不使用“更多”菜单隐藏入口。编辑 / 删除也可从侧栏子项的上下文菜单进入。
-- 侧栏内部控件遵循 WinUI Gallery 同款导航模式：选中项由侧栏原生强调条标识；播放列表分组本身不可选，只控制展开 / 收起，当前选择由子项或日志 / 设置表示。
+- 侧栏内部控件遵循 WinUI Gallery 同款导航模式：选中项由侧栏原生强调条标识；当前选择为“所有播放列表”分组、某个播放列表子项、日志、模板库或设置之一。
 - 设置页的 `ScrollViewer` 内容宽度跟随可用视口，不使用固定宽度；窗口尺寸变化时重新计算内容宽度，使字段、浏览按钮和卡片左右边缘对齐。设置页应在最小、默认和宽窗口三种宽度下回归。
 - 页面主标题统一使用 `TitleTextBlockStyle`；设置页 `SettingsContent` 的分区根 `StackPanel` 使用 28 DIP `Spacing`，在上一分区的卡片与下一分区小标题之间留出明确间隔。
 - 内容画布 `ContentRoot` 使用 `SolidBackgroundFillColorBaseBrush` 作为 WinUI base surface，卡片继续使用 `CardBackgroundFillColorDefaultBrush` 叠层。深色下不再让 `NavigationView` 默认的浅一档内容层与覆盖整张视频表的大卡片叠加成更亮的底色；明暗切换仍完全由主题资源完成，不硬编码颜色。
@@ -221,6 +221,14 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 “查看日志”打开专用的任务日志 `ContentDialog`（步骤日志共用同一窗口并改用“步骤日志 · 步骤名”标题）：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行；WinUI `ScrollViewer` 没有公开的 Shift+滚轮水平映射，所以内部日志内容区的 `PointerWheelChanged` 在 Shift 按下时将滚轮增量换算为约 3 行日志高度，累计到目标水平偏移并调用 `ChangeView(target, null, null, disableAnimation: false)`。保留 `ChangeView` 的原生动画（`ViewChanged.IsIntermediate` 为 true）与惯性过渡，连续滚轮按目标累计，标记 `Handled` 后不触发原生纵向滚动。`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。非删除用途的对话框按钮继续使用 WinUI `ContentDialog` 的原生 `DefaultButtonStyle` 与原生圆角，不覆写 `PrimaryButtonStyle` / `CloseButtonStyle`；删除确认仅对主操作使用前述原生派生危险样式，取消按钮保持中性原生样式并获得初始焦点。键盘、焦点和主题行为保持原生。
 
 **打包应用路径与外部打开**：MSIX 打包运行时，应用可把 `%LOCALAPPDATA%\DioriteManager` 别名读到包容器的 `LocalCache\Local`，但由 `Launcher.LaunchFileAsync` 启动的未打包查看器拿到的若是该别名，就会打开空的新文件。因此 `WinUIFileLauncher` 先通过 `FinalPathResolver`（对 `File.OpenHandle` 取得的文件句柄调用 `GetFinalPathNameByHandleW`）解析真实物理路径，再把物理路径封装为 `StorageFile` 交给系统关联。此逻辑同时用于日志、视频与字幕等通过 `IFileLauncher` 打开的文件，也保留数据库里的既有虚拟路径，不需要迁移用户数据。
+
+### 4.6 所有播放列表主页与启动加载（当前实现）
+
+- 冷启动默认显示“所有播放列表”主页，不自动选中或加载第一个播放列表。`MainPageViewModel.RefreshPlaylistsAsync` 在 `selectedId=null` 时清空当前详情并保留主页状态；新建播放列表仍进入新详情，同步、移除视频或重新获取数据时保持当前详情，删除当前播放列表后返回主页。
+- 主页标题为“所有播放列表”，右上角提供原生 `ToggleButton` 组成的视图切换（“大图标视图”默认为选中、“列表视图”），两个按钮具有可读的无障碍名称与 tooltip。选择只用内存中的 `IsPlaylistGridView` 保持，不写入设置文件，冷启动回到大图标视图。
+- 大图标视图使用原生 `GridView` + `ItemsWrapGrid` 展示 `PlaylistListItemViewModel`：卡片固定 272 DIP 宽、16:9 封面区，随可用宽度自动换行；封面来自同步时保存的 `Playlist.ThumbnailPath`，通过 `PlaylistSummary.ThumbnailPath` 随摘要查询返回，不新增表或迁移。封面文件缺失或不可读时显示“暂无封面”占位，封面区右下角显示“N 个视频”徽标（包括 0），下方名称强制单行省略并使用完整名称作为 tooltip。列表视图使用相同数据源，以 144×81 DIP 封面、名称与数量徽标的紧凑横向行展示。两个视图均使用原生列表容器的点击 / Enter / 方向键导航和 `ItemClick` 进入 `SelectPlaylist`；卡片根元素设置包含名称与视频数的 `AutomationProperties.Name`。
+- 空播放列表时保留主页标题和视图切换，在内容区居中显示现有空态说明与“新建播放列表”按钮。通知反馈仍使用窗口右上角 `InfoBar`。
+- 启动加载状态由 `MainPageViewModel.IsLoading` 驱动，初始默认即为 true，避免首次渲染闪现内容。`MainPage` 在标题栏下方显示覆盖整个应用区域的 `StartupLoadingOverlay`（主题对应的 base surface 和 48 DIP 原生不确定 `ProgressRing`，不伪造百分比），同时将主导航设为不可见；初始化依次完成数据库迁移、播放列表摘要与主页、设置、任务队列恢复，最后统一关闭加载覆盖层。数据库初始化失败会结束加载并显示具体错误；任务队列初始化失败会显示错误，但不阻止已加载的主页使用。
 
 ## 5. 核心领域模型
 

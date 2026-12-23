@@ -36,6 +36,7 @@ public sealed partial class MainPage : Page
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Playlists.CollectionChanged += OnPlaylistsCollectionChanged;
         SynchronizePlaylistNavigationItems();
+        UpdatePlaylistViewControls();
     }
 
     private void OnPageLoaded(object sender, RoutedEventArgs e)
@@ -74,6 +75,11 @@ public sealed partial class MainPage : Page
             e.PropertyName == nameof(MainPageViewModel.SelectedPlaylistItem))
         {
             SynchronizeNavigationSelection();
+        }
+
+        if (e.PropertyName == nameof(MainPageViewModel.IsPlaylistGridView))
+        {
+            UpdatePlaylistViewControls();
         }
 
         if ((e.PropertyName == nameof(MainPageViewModel.IsStatusOpen) && ViewModel.IsStatusOpen) ||
@@ -241,7 +247,7 @@ public sealed partial class MainPage : Page
             AppSection.Settings => SettingsNavigationItem,
             _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
                 .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
-            _ => null
+            _ => PlaylistNavigationGroup
         };
 
         if (!ReferenceEquals(AppNavigationView.SelectedItem, target))
@@ -264,7 +270,15 @@ public sealed partial class MainPage : Page
         _isSynchronizingNavigationSelection = true;
         try
         {
-            if (ReferenceEquals(item, LogsNavigationItem))
+            if (ReferenceEquals(item, PlaylistNavigationGroup))
+            {
+                ViewModel.ShowAllPlaylists();
+                // WinUI collapses a selected parent item; keep the playlist
+                // shortcuts visible while the home page is showing.
+                PlaylistNavigationGroup.IsExpanded = true;
+                DispatcherQueue.TryEnqueue(() => PlaylistNavigationGroup.IsExpanded = true);
+            }
+            else if (ReferenceEquals(item, LogsNavigationItem))
             {
                 _ = ViewModel.NavigateToLogsCommand.ExecuteAsync(null);
             }
@@ -284,6 +298,32 @@ public sealed partial class MainPage : Page
         finally
         {
             _isSynchronizingNavigationSelection = false;
+        }
+    }
+
+    private void OnPlaylistGridViewClick(object sender, RoutedEventArgs e)
+    {
+        ViewModel.IsPlaylistGridView = true;
+        UpdatePlaylistViewControls();
+    }
+
+    private void OnPlaylistListViewClick(object sender, RoutedEventArgs e)
+    {
+        ViewModel.IsPlaylistGridView = false;
+        UpdatePlaylistViewControls();
+    }
+
+    private void UpdatePlaylistViewControls()
+    {
+        PlaylistGridViewToggle.IsChecked = ViewModel.IsPlaylistGridView;
+        PlaylistListViewToggle.IsChecked = ViewModel.IsPlaylistListView;
+    }
+
+    private void OnPlaylistCardClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is PlaylistListItemViewModel playlist)
+        {
+            ViewModel.SelectPlaylist(playlist.Id);
         }
     }
 

@@ -44,12 +44,13 @@
       AlwaysShowHeader="False"
       ItemInvoked="OnNavigationItemInvoked"
       SelectionChanged="OnNavigationSelectionChanged"
+      Visibility="{x:Bind ViewModel.IsContentVisible, Mode=OneWay}"
       AutomationProperties.Name="主导航">
       <NavigationView.MenuItems>
         <NavigationViewItem
           x:Name="PlaylistNavigationGroup"
           Content="播放列表"
-          SelectsOnInvoked="False"
+          SelectsOnInvoked="True"
           IsExpanded="True"
           AutomationProperties.Name="播放列表"
           ToolTipService.ToolTip="播放列表">
@@ -118,58 +119,291 @@
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Loading state -->
-        <StackPanel
+        <!-- All playlists home -->
+        <Grid
           Grid.Row="1"
-          HorizontalAlignment="Center"
-          VerticalAlignment="Center"
-          Spacing="12"
-          Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}">
-          <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="36" Height="36" />
-          <TextBlock
-            Text="正在加载本地数据..."
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Style="{StaticResource BodyTextBlockStyle}" />
-        </StackPanel>
+          RowSpacing="16"
+          Visibility="{x:Bind ViewModel.ShowPlaylistsOverviewState, Mode=OneWay}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
 
-        <!-- Empty Playlists State -->
-        <StackPanel
-          Grid.Row="1"
-          HorizontalAlignment="Center"
-          VerticalAlignment="Center"
-          Spacing="12"
-          MaxWidth="420"
-          Visibility="{x:Bind ViewModel.ShowEmptyPlaylistsState, Mode=OneWay}">
-          <Border
-            Width="64"
-            Height="64"
-            CornerRadius="16"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            HorizontalAlignment="Center">
-            <FontIcon
-              Glyph="&#xE8FD;"
-              FontSize="26"
-              Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-          </Border>
-          <TextBlock
-            Text="还没有播放列表"
-            Style="{StaticResource SubtitleTextBlockStyle}"
-            HorizontalAlignment="Center" />
-          <TextBlock
-            Text="创建一个播放列表来管理视频系列、工作文件夹、字幕目录与模板配置。"
-            TextWrapping="Wrap"
-            TextAlignment="Center"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Style="{StaticResource BodyTextBlockStyle}" />
-          <Button
-            Content="新建播放列表"
-            Style="{StaticResource AccentButtonStyle}"
-            HorizontalAlignment="Center"
-            Margin="0,4,0,0"
-            Click="OnCreatePlaylistClick" />
-        </StackPanel>
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+              Text="所有播放列表"
+              Style="{StaticResource TitleTextBlockStyle}"
+              VerticalAlignment="Center" />
+            <Border
+              Grid.Column="1"
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="3">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <ToggleButton
+                  x:Name="PlaylistGridViewToggle"
+                  Width="36"
+                  Height="32"
+                  MinWidth="0"
+                  Padding="0"
+                  CornerRadius="5"
+                  Click="OnPlaylistGridViewClick"
+                  AutomationProperties.Name="大图标视图"
+                  ToolTipService.ToolTip="大图标视图">
+                  <FontIcon Glyph="&#xE8A9;" FontSize="16" />
+                </ToggleButton>
+                <ToggleButton
+                  x:Name="PlaylistListViewToggle"
+                  Width="36"
+                  Height="32"
+                  MinWidth="0"
+                  Padding="0"
+                  CornerRadius="5"
+                  Click="OnPlaylistListViewClick"
+                  AutomationProperties.Name="列表视图"
+                  ToolTipService.ToolTip="列表视图">
+                  <FontIcon Glyph="&#xE8FD;" FontSize="16" />
+                </ToggleButton>
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <Grid Grid.Row="1">
+            <GridView
+              x:Name="PlaylistGridView"
+              ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}"
+              SelectionMode="None"
+              IsItemClickEnabled="True"
+              ItemClick="OnPlaylistCardClick"
+              Padding="0,0,0,12"
+              ScrollViewer.HorizontalScrollMode="Disabled"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+              ScrollViewer.VerticalScrollMode="Enabled"
+              ScrollViewer.VerticalScrollBarVisibility="Auto"
+              Visibility="{x:Bind ViewModel.IsPlaylistGridView, Mode=OneWay}"
+              AutomationProperties.Name="所有播放列表，大图标视图">
+              <GridView.Resources>
+                <CornerRadius x:Key="GridViewItemCornerRadius">8</CornerRadius>
+              </GridView.Resources>
+              <GridView.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <ItemsWrapGrid Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </GridView.ItemsPanel>
+              <GridView.ItemContainerStyle>
+                <Style TargetType="GridViewItem">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                  <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                  <Setter Property="Padding" Value="0" />
+                  <Setter Property="Margin" Value="0,0,16,20" />
+                  <Setter Property="MinWidth" Value="0" />
+                  <Setter Property="MinHeight" Value="0" />
+                </Style>
+              </GridView.ItemContainerStyle>
+              <GridView.ItemTemplate>
+                <DataTemplate x:DataType="vm:PlaylistListItemViewModel">
+                  <Border
+                    Width="272"
+                    Background="Transparent"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    AutomationProperties.Name="{x:Bind CardAutomationName, Mode=OneWay}">
+                    <Grid>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="153" />
+                        <RowDefinition Height="Auto" />
+                      </Grid.RowDefinitions>
+                      <Border
+                        Grid.Row="0"
+                        CornerRadius="8,8,0,0"
+                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                        <Grid>
+                          <StackPanel
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="6"
+                            Visibility="{x:Bind HasNoThumbnail, Mode=OneWay}"
+                            AutomationProperties.AccessibilityView="Raw">
+                            <FontIcon
+                              Glyph="&#xE8B2;"
+                              FontSize="28"
+                              Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            <TextBlock
+                              Text="暂无封面"
+                              Style="{StaticResource CaptionTextBlockStyle}"
+                              Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                          </StackPanel>
+                          <Image
+                            Width="270"
+                            Height="151"
+                            Source="{x:Bind ThumbnailImage, Mode=OneWay}"
+                            Stretch="UniformToFill"
+                            AutomationProperties.AccessibilityView="Raw" />
+                          <Border
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,10,10"
+                            Padding="8,3"
+                            CornerRadius="4"
+                            Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1">
+                            <TextBlock
+                              Text="{x:Bind VideoCountBadgeText, Mode=OneWay}"
+                              Style="{StaticResource CaptionTextBlockStyle}"
+                              Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                          </Border>
+                        </Grid>
+                      </Border>
+                      <TextBlock
+                        Grid.Row="1"
+                        Text="{x:Bind Name, Mode=OneWay}"
+                        Margin="14,10,14,12"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        TextWrapping="NoWrap"
+                        MaxLines="1"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind Name, Mode=OneWay}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </GridView.ItemTemplate>
+            </GridView>
+
+            <ListView
+              x:Name="PlaylistListView"
+              ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}"
+              SelectionMode="None"
+              IsItemClickEnabled="True"
+              ItemClick="OnPlaylistCardClick"
+              Padding="0,0,0,12"
+              ScrollViewer.HorizontalScrollMode="Disabled"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+              ScrollViewer.VerticalScrollMode="Enabled"
+              ScrollViewer.VerticalScrollBarVisibility="Auto"
+              Visibility="{x:Bind ViewModel.IsPlaylistListView, Mode=OneWay}"
+              AutomationProperties.Name="所有播放列表，列表视图">
+              <ListView.Resources>
+                <CornerRadius x:Key="ListViewItemCornerRadius">8</CornerRadius>
+              </ListView.Resources>
+              <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                  <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                  <Setter Property="Padding" Value="0" />
+                  <Setter Property="Margin" Value="0,0,0,8" />
+                  <Setter Property="MinHeight" Value="0" />
+                </Style>
+              </ListView.ItemContainerStyle>
+              <ListView.ItemTemplate>
+                <DataTemplate x:DataType="vm:PlaylistListItemViewModel">
+                  <Border
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12"
+                    Background="Transparent"
+                    AutomationProperties.Name="{x:Bind CardAutomationName, Mode=OneWay}">
+                    <Grid ColumnSpacing="18">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="144" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border
+                        Width="144"
+                        Height="81"
+                        CornerRadius="6"
+                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                        <Grid>
+                          <FontIcon
+                            Glyph="&#xE8B2;"
+                            FontSize="24"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Visibility="{x:Bind HasNoThumbnail, Mode=OneWay}"
+                            AutomationProperties.AccessibilityView="Raw" />
+                          <Image
+                            Source="{x:Bind ThumbnailImage, Mode=OneWay}"
+                            Stretch="UniformToFill"
+                            AutomationProperties.AccessibilityView="Raw" />
+                        </Grid>
+                      </Border>
+                      <TextBlock
+                        Grid.Column="1"
+                        Text="{x:Bind Name, Mode=OneWay}"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        VerticalAlignment="Center"
+                        TextWrapping="NoWrap"
+                        MaxLines="1"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind Name, Mode=OneWay}" />
+                      <Border
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Padding="10,5"
+                        CornerRadius="4"
+                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                        <TextBlock
+                          Text="{x:Bind VideoCountBadgeText, Mode=OneWay}"
+                          Style="{StaticResource CaptionTextBlockStyle}"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      </Border>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListView.ItemTemplate>
+            </ListView>
+
+            <!-- Empty playlists state -->
+            <StackPanel
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Spacing="12"
+              MaxWidth="420"
+              Visibility="{x:Bind ViewModel.ShowEmptyPlaylistsState, Mode=OneWay}">
+              <Border
+                Width="64"
+                Height="64"
+                CornerRadius="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                HorizontalAlignment="Center">
+                <FontIcon
+                  Glyph="&#xE8FD;"
+                  FontSize="26"
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </Border>
+              <TextBlock
+                Text="还没有播放列表"
+                Style="{StaticResource SubtitleTextBlockStyle}"
+                HorizontalAlignment="Center" />
+              <TextBlock
+                Text="创建一个播放列表来管理视频系列、工作文件夹、字幕目录与模板配置。"
+                TextWrapping="Wrap"
+                TextAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource BodyTextBlockStyle}" />
+              <Button
+                Content="新建播放列表"
+                Style="{StaticResource AccentButtonStyle}"
+                HorizontalAlignment="Center"
+                Margin="0,4,0,0"
+                Click="OnCreatePlaylistClick" />
+            </StackPanel>
+          </Grid>
+        </Grid>
 
         <!-- Playlist Detail View -->
         <Grid
@@ -1174,6 +1408,21 @@
         </ScrollViewer>
       </Grid>
     </NavigationView>
+
+    <!-- Startup loading state: stays up until local data and the initial playlist view are ready -->
+    <Grid
+      x:Name="StartupLoadingOverlay"
+      Canvas.ZIndex="50"
+      Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+      Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}">
+      <ProgressRing
+        Width="48"
+        Height="48"
+        HorizontalAlignment="Center"
+        VerticalAlignment="Center"
+        IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}"
+        AutomationProperties.Name="正在加载本地数据" />
+    </Grid>
 
     <!-- Floating transient notification above the navigation shell -->
     <InfoBar

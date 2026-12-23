@@ -12,7 +12,8 @@ public sealed record PlaylistSummary(
     int VideoCount,
     DateTimeOffset? LastSyncedAtUtc,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string? ThumbnailPath = null);
 
 /// <summary>
 /// Persistence boundary for playlists and their items.

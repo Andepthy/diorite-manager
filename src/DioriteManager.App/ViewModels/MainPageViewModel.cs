@@ -60,7 +60,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     public ObservableCollection<TemplateListItemViewModel> Templates { get; } = [];
 
     [ObservableProperty]
-    public partial bool IsLoading { get; set; }
+    public partial bool IsLoading { get; set; } = true;
 
     [ObservableProperty]
     public partial bool IsLoadingJobs { get; set; }
@@ -92,13 +92,22 @@ public sealed partial class MainPageViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsSyncing { get; set; }
 
+    [ObservableProperty]
+    public partial bool IsPlaylistGridView { get; set; } = true;
+
+    public bool IsContentVisible => !IsLoading;
+
+    public bool IsPlaylistListView => !IsPlaylistGridView;
+
     public bool IsPlaylistsSectionVisible => ActiveSection == AppSection.Playlists;
     public bool IsLogsSectionVisible => ActiveSection == AppSection.Logs;
     public bool IsSettingsSectionVisible => ActiveSection == AppSection.Settings;
     public bool IsTemplatesSectionVisible => ActiveSection == AppSection.Templates;
 
-    public bool ShowEmptyPlaylistsState =>
-        ActiveSection == AppSection.Playlists && !IsLoading && Playlists.Count == 0;
+    public bool ShowPlaylistsOverviewState =>
+        ActiveSection == AppSection.Playlists && SelectedPlaylistItem is null && !IsLoading;
+
+    public bool ShowEmptyPlaylistsState => ShowPlaylistsOverviewState && Playlists.Count == 0;
 
     public bool ShowPlaylistDetailState =>
         ActiveSection == AppSection.Playlists && CurrentPlaylist is not null;
@@ -234,6 +243,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsLogsSectionVisible));
         OnPropertyChanged(nameof(IsSettingsSectionVisible));
         OnPropertyChanged(nameof(IsTemplatesSectionVisible));
+        OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
         OnPropertyChanged(nameof(ShowPlaylistDetailState));
         OnPropertyChanged(nameof(ShowEmptyJobsState));
@@ -252,7 +262,14 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     partial void OnIsLoadingChanged(bool value)
     {
+        OnPropertyChanged(nameof(IsContentVisible));
+        OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
+    }
+
+    partial void OnIsPlaylistGridViewChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsPlaylistListView));
     }
 
     partial void OnIsSyncingChanged(bool value)
@@ -290,6 +307,8 @@ public sealed partial class MainPageViewModel : ObservableObject
             ActiveSection = AppSection.Playlists;
         }
 
+        OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
+        OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
         _ = LoadSelectedPlaylistDetailSafelyAsync(value?.Id);
     }
 
@@ -301,36 +320,33 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
 
         IsLoading = true;
-        var databaseInitialized = false;
         try
         {
-            await _databaseInitializer.InitializeAsync(cancellationToken);
-            await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
-            await Settings.LoadAsync(cancellationToken);
-            _isInitialized = true;
-            databaseInitialized = true;
-        }
-        catch (Exception ex)
-        {
-            ShowError($"初始化本地数据库失败：{ex.Message}");
+            try
+            {
+                await _databaseInitializer.InitializeAsync(cancellationToken);
+                await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
+                await Settings.LoadAsync(cancellationToken);
+                _isInitialized = true;
+            }
+            catch (Exception ex)
+            {
+                ShowError($"初始化本地数据库失败：{ex.Message}");
+                return;
+            }
+
+            try
+            {
+                await _downloadJobService.InitializeAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                ShowError($"初始化任务队列失败：{ex.Message}");
+            }
         }
         finally
         {
             IsLoading = false;
-        }
-
-        if (!databaseInitialized)
-        {
-            return;
-        }
-
-        try
-        {
-            await _downloadJobService.InitializeAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            ShowError($"初始化任务队列失败：{ex.Message}");
         }
     }
 
@@ -482,22 +498,19 @@ public sealed partial class MainPageViewModel : ObservableObject
             Playlists.Add(new PlaylistListItemViewModel(summary));
         }
 
+        OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
-
-        if (Playlists.Count == 0)
-        {
-            SelectedPlaylistItem = null;
-            CurrentPlaylist = null;
-            CurrentVideos.Clear();
-            OnPropertyChanged(nameof(ShowNoVideosState));
-            return;
-        }
 
         var target = selectedId.HasValue
             ? Playlists.FirstOrDefault(p => p.Id == selectedId.Value)
-            : Playlists.FirstOrDefault();
+            : null;
 
-        target ??= Playlists[0];
+        if (target is null)
+        {
+            SelectedPlaylistItem = null;
+            ApplyPlaylistDetail(null);
+            return;
+        }
 
         if (ReferenceEquals(SelectedPlaylistItem, target))
         {
@@ -682,6 +695,13 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
 
         return true;
+    }
+
+    public void ShowAllPlaylists()
+    {
+        SelectedPlaylistItem = null;
+        ActiveSection = AppSection.Playlists;
+        ApplyPlaylistDetail(null);
     }
 
     [RelayCommand]
@@ -927,15 +947,17 @@ public sealed partial class MainPageViewModel : ObservableObject
     {
         if (!id.HasValue)
         {
-            CurrentPlaylist = null;
-            CurrentVideos.Clear();
-            OnPropertyChanged(nameof(ShowNoVideosState));
+            ApplyPlaylistDetail(null);
             return;
         }
 
         try
         {
-            await LoadPlaylistDetailAsync(id.Value);
+            var detail = await _playlistService.GetPlaylistDetailAsync(id.Value);
+            if (SelectedPlaylistItem?.Id == id.Value)
+            {
+                ApplyPlaylistDetail(detail);
+            }
         }
         catch (Exception ex)
         {
@@ -946,7 +968,10 @@ public sealed partial class MainPageViewModel : ObservableObject
     private async Task LoadPlaylistDetailAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var detail = await _playlistService.GetPlaylistDetailAsync(id, cancellationToken);
-        ApplyPlaylistDetail(detail);
+        if (SelectedPlaylistItem?.Id == id)
+        {
+            ApplyPlaylistDetail(detail);
+        }
     }
 
     public void ApplyPlaylistDetail(PlaylistDetailDto? detail)
