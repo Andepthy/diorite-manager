@@ -143,6 +143,10 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.HasKey(j => j.Id);
 
             entity.Property(j => j.Status).HasConversion<int>();
+            entity.Property(j => j.Kind).HasConversion<int>().HasDefaultValue(JobKind.Download).IsRequired();
+            entity.Property(j => j.TranscriptionVadFilter).HasDefaultValue(false).IsRequired();
+            entity.Property(j => j.TranscriptionUseBatched).HasDefaultValue(false).IsRequired();
+            entity.Property(j => j.TranscriptionOutputPath).HasMaxLength(PlaylistValidation.MaxPathLength);
             entity.Property(j => j.EtaText).HasMaxLength(64);
             entity.Property(j => j.ErrorSummary).HasMaxLength(2048);
             entity.Property(j => j.LogPath).HasMaxLength(PlaylistValidation.MaxPathLength);

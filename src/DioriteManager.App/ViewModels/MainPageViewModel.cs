@@ -7,6 +7,7 @@ using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Application.Synchronization;
 using DioriteManager.Application.Templates;
+using DioriteManager.Application.Transcription;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
 using DioriteManager.Core.Templates;
@@ -329,7 +330,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ShowError($"初始化下载任务失败：{ex.Message}");
+            ShowError($"初始化任务队列失败：{ex.Message}");
         }
     }
 
@@ -367,6 +368,24 @@ public sealed partial class MainPageViewModel : ObservableObject
             item.ItemId,
             item.Title,
             item.Url);
+    }
+
+    public TranscriptionJobEditorViewModel CreateTranscriptionJobEditor(PlaylistVideoRowViewModel item)
+    {
+        if (CurrentPlaylist is not { } playlist)
+        {
+            throw new InvalidOperationException("没有选中的播放列表。");
+        }
+
+        return new TranscriptionJobEditorViewModel(
+            _downloadJobService,
+            playlist.Id,
+            item.ItemId,
+            item.Title,
+            playlist.WorkingDirectory,
+            playlist.SubtitleDirectory,
+            item.Code,
+            item.ExternalId);
     }
 
     public EditVideoMetadataViewModel CreateVideoMetadataEditor(PlaylistVideoRowViewModel item)
@@ -753,7 +772,8 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _downloadJobService.RetryJobAsync(job.Id);
             if (result.IsSuccess)
             {
-                ShowInfo($"已重新排队下载任务（第 {result.AttemptNumber} 次尝试）。");
+                var taskLabel = job.Kind == JobKind.Transcription ? "转录" : "下载";
+                ShowInfo($"已重新排队{taskLabel}任务（第 {result.AttemptNumber} 次尝试）。");
             }
             else
             {

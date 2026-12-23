@@ -393,6 +393,27 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnCreateTranscriptionTaskMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
+        {
+            return;
+        }
+
+        var editor = ViewModel.CreateTranscriptionJobEditor(item);
+        var dialog = new TranscriptionJobDialog(editor)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary && editor.CreatedJobId.HasValue)
+        {
+            await ViewModel.RefreshCurrentPlaylistAsync();
+            ViewModel.ShowInfo($"已创建转录任务（{item.Title}）。");
+        }
+    }
+
     private void OnVideoRowLoaded(object sender, RoutedEventArgs e)
     {
         if (sender is Grid row &&

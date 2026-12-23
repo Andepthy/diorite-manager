@@ -456,6 +456,14 @@
                                 <FontIcon Glyph="&#xE710;" />
                               </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                              Text="转录字幕"
+                              Tag="{x:Bind}"
+                              Click="OnCreateTranscriptionTaskMenuClick">
+                              <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE720;" />
+                              </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSubItem
                               Text="打开…"
                               AutomationProperties.Name="打开视频或字幕">
@@ -844,13 +852,13 @@
                             Tag="{x:Bind}"
                             Click="OnCancelJobClick"
                             Visibility="{x:Bind CanCancel}"
-                            AutomationProperties.Name="取消下载任务" />
+                            AutomationProperties.Name="取消任务" />
                           <Button
                             Content="重试"
                             Tag="{x:Bind}"
                             Click="OnRetryJobClick"
                             Visibility="{x:Bind CanRetry}"
-                            AutomationProperties.Name="重试下载任务" />
+                            AutomationProperties.Name="重试任务" />
                         </StackPanel>
                       </Grid>
                     </StackPanel>

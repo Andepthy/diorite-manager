@@ -325,6 +325,62 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.Null(item.DownloadProgressPercent);
     }
 
+    [Fact]
+    public async Task JobRepository_PersistsTranscriptionKindOptionsAndOutputPath()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 1);
+        var now = new DateTimeOffset(2026, 12, 23, 6, 0, 0, TimeSpan.Zero);
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            Kind = JobKind.Transcription,
+            TranscriptionVadFilter = false,
+            TranscriptionUseBatched = true,
+            CreatedAtUtc = now
+        };
+        var step = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Transcribe,
+            Sequence = 0,
+            Status = JobStepStatus.Queued,
+            ToolName = "faster-whisper-xxl"
+        };
+
+        Assert.True(await repository.AddAsync(job, step));
+        Assert.Equal(PlaylistItemStatus.Transcribing, (await GetItemAsync(seeded.ItemIds[0])).Status);
+
+        job.Status = DownloadJobStatus.Running;
+        job.StartedAtUtc = now;
+        job.TranscriptionOutputPath = @"C:\Subtitles\01.srt";
+        step.Begin(now, @"C:\logs\step.log");
+        Assert.True(await repository.UpdateAsync(job, step));
+        var reloaded = await repository.GetAsync(job.Id);
+        Assert.Equal(JobKind.Transcription, reloaded!.Kind);
+        Assert.False(reloaded.TranscriptionVadFilter);
+        Assert.True(reloaded.TranscriptionUseBatched);
+        Assert.Equal(@"C:\Subtitles\01.srt", reloaded.TranscriptionOutputPath);
+        Assert.Equal(PlaylistItemStatus.Transcribing, (await GetItemAsync(seeded.ItemIds[0])).Status);
+
+        job.Status = DownloadJobStatus.Completed;
+        job.FinishedAtUtc = now.AddMinutes(1);
+        job.ExitCode = unchecked((int)0xC0000409);
+        step.Complete(JobStepStatus.SucceededWithWarning, job.FinishedAtUtc.Value, job.ExitCode, "known crash on exit");
+        Assert.True(await repository.UpdateAsync(job, step));
+
+        var summary = Assert.Single(await repository.GetRecentSummariesAsync(5));
+        Assert.Equal(JobKind.Transcription, summary.Kind);
+        var savedStep = Assert.Single(await repository.GetStepsAsync(job.Id));
+        Assert.Equal(JobStepStatus.SucceededWithWarning, savedStep.Status);
+        Assert.Equal(unchecked((int)0xC0000409), savedStep.ExitCode);
+        Assert.Equal(PlaylistItemStatus.Completed, (await GetItemAsync(seeded.ItemIds[0])).Status);
+    }
+
     private async Task<SeededPlaylist> SeedAsync(int itemCount)
     {
         var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);

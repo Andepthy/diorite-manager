@@ -3,6 +3,7 @@ using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
+using DioriteManager.Application.Transcription;
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
@@ -327,6 +328,224 @@ public sealed class DownloadJobServiceTests
         await service.DisposeAsync();
     }
 
+    [Fact]
+    public async Task InitializeAsync_RunsTranscriptionWithWorkflowOptionsAndPublishesCodeBasedSrt()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var transcriber = new StubTranscriber((request, output, _) =>
+        {
+            output?.Invoke(new ProcessOutputLine(ProcessOutputChannel.StandardOutput, "[transcribe] 25%"));
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(outputPath, "1\n00:00:00,000 --> 00:00:01,500\nHello world\n");
+            return Task.FromResult(new FasterWhisperTranscriptionResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(2), null, null, outputPath));
+        });
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader(),
+            logs,
+            transcriber);
+        await service.InitializeAsync();
+
+        var created = await service.CreateTranscriptionJobAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TranscriptionJobOptions(VadFilter: false, UseBatched: false));
+        var queuedStep = Assert.Single(repository.Steps.Values);
+        Assert.Equal(JobStepType.Transcribe, queuedStep.StepType);
+        Assert.Equal("faster-whisper-xxl", queuedStep.ToolName);
+        Assert.Equal(JobKind.Transcription, repository.Jobs[created.JobId].Kind);
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+
+        var request = Assert.Single(transcriber.Requests);
+        Assert.Equal(workspace.VideoPath, request.VideoPath);
+        Assert.Equal(workspace.ExecutablePath, request.ConfiguredExecutablePath);
+        Assert.False(request.VadFilter);
+        Assert.False(request.UseBatched);
+        Assert.Equal(workspace.TargetSubtitlePath, repository.Jobs[created.JobId].TranscriptionOutputPath);
+        Assert.Contains("Hello world", await File.ReadAllTextAsync(workspace.TargetSubtitlePath));
+        var completedStep = Assert.Single(await repository.GetStepsAsync(created.JobId));
+        Assert.Equal(JobStepStatus.Succeeded, completedStep.Status);
+        Assert.Equal(0, completedStep.ExitCode);
+        Assert.Contains("Kind: Transcription", logs.Get(created.JobId));
+        Assert.Contains("[stdout] [transcribe] 25%", logs.Get(created.JobId));
+        Assert.Contains("[stdout] [transcribe] 25%", logs.GetAt(completedStep.LogPath!));
+        Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
+        Assert.False(Directory.Exists(Path.Combine(
+            Path.GetTempPath(), "DioriteManager", "transcription", created.JobId.ToString("N"))));
+    }
+
+    [Fact]
+    public async Task InitializeAsync_KeepsKnownWhisperCrashAsSuccessfulStepWithWarning()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var transcriber = new StubTranscriber((request, _, _) =>
+        {
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(outputPath, "1\n00:00:00,000 --> 00:00:01,000\nStill valid\n");
+            return Task.FromResult(new FasterWhisperTranscriptionResult(
+                true,
+                unchecked((int)0xC0000409),
+                string.Empty,
+                string.Empty,
+                TimeSpan.FromSeconds(1),
+                null,
+                "known crash on exit",
+                outputPath));
+        });
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader(),
+            logs,
+            transcriber);
+        await service.InitializeAsync();
+        var created = await service.CreateTranscriptionJobAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            TranscriptionJobOptions.Default);
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+        var step = Assert.Single(await repository.GetStepsAsync(created.JobId));
+        Assert.Equal(JobStepStatus.SucceededWithWarning, step.Status);
+        Assert.Equal(unchecked((int)0xC0000409), step.ExitCode);
+        Assert.Contains("known crash", step.ErrorSummary);
+        Assert.Equal(unchecked((int)0xC0000409), repository.Jobs[created.JobId].ExitCode);
+        Assert.True(File.Exists(workspace.TargetSubtitlePath));
+    }
+
+    [Fact]
+    public async Task InitializeAsync_SkipsTranscriptionWhenTargetSubtitleAlreadyExists()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        Directory.CreateDirectory(workspace.SubtitleDirectory);
+        await File.WriteAllTextAsync(workspace.TargetSubtitlePath, "existing subtitle");
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var transcriber = new StubTranscriber((_, _, _) =>
+            throw new InvalidOperationException("The tool must not run when the subtitle already exists."));
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader(),
+            logs,
+            transcriber);
+        await service.InitializeAsync();
+        var created = await service.CreateTranscriptionJobAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            TranscriptionJobOptions.Default);
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+        Assert.Empty(transcriber.Requests);
+        Assert.Equal("existing subtitle", await File.ReadAllTextAsync(workspace.TargetSubtitlePath));
+        Assert.Contains("Transcript skipped", logs.Get(created.JobId));
+        Assert.Equal(JobStepStatus.Succeeded, Assert.Single(await repository.GetStepsAsync(created.JobId)).Status);
+        Assert.Equal(workspace.TargetSubtitlePath, repository.Jobs[created.JobId].TranscriptionOutputPath);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_FailsTranscriptionWhenNoLocalVideoOrAudioExists()
+    {
+        using var workspace = new TranscriptionWorkspace(createVideo: false);
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var transcriber = new StubTranscriber((_, _, _) =>
+            throw new InvalidOperationException("The tool must not run without a source media file."));
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader(),
+            logs,
+            transcriber);
+        await service.InitializeAsync();
+        var created = await service.CreateTranscriptionJobAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            TranscriptionJobOptions.Default);
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Failed));
+        var job = repository.Jobs[created.JobId];
+        Assert.Contains("未找到可转录的本地媒体文件", job.ErrorSummary);
+        Assert.Equal(JobStepStatus.Failed, Assert.Single(await repository.GetStepsAsync(created.JobId)).Status);
+        Assert.Empty(transcriber.Requests);
+    }
+
+    [Fact]
+    public async Task RetryJobAsync_TranscriptionCreatesNewAttemptWithTranscribeStep()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var calls = 0;
+        var transcriber = new StubTranscriber((request, _, _) =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                return Task.FromResult(new FasterWhisperTranscriptionResult(
+                    false, 1, string.Empty, "temporary failure", TimeSpan.Zero, "temporary failure", null, null));
+            }
+
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(outputPath, "1\n00:00:00,000 --> 00:00:01,000\nRetried\n");
+            return Task.FromResult(new FasterWhisperTranscriptionResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.Zero, null, null, outputPath));
+        });
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader(),
+            new MemoryLogWriter(),
+            transcriber);
+        await service.InitializeAsync();
+        var created = await service.CreateTranscriptionJobAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TranscriptionJobOptions(VadFilter: false, UseBatched: true));
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Failed));
+
+        var retried = await service.RetryJobAsync(created.JobId);
+
+        Assert.True(retried.IsSuccess);
+        Assert.Equal(2, retried.AttemptNumber);
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(retried.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+        var retry = repository.Jobs[retried.JobId];
+        Assert.Equal(JobKind.Transcription, retry.Kind);
+        Assert.Equal(created.JobId, retry.RetryOfJobId);
+        Assert.False(retry.TranscriptionVadFilter);
+        Assert.True(retry.TranscriptionUseBatched);
+        Assert.Equal(2, calls);
+        Assert.Equal(JobStepType.Transcribe, Assert.Single(await repository.GetStepsAsync(retried.JobId)).StepType);
+    }
+
     private static DownloadJobOptions ValidOptions() => new()
     {
         VideoFormatId = "137",
@@ -362,7 +581,7 @@ public sealed class DownloadJobServiceTests
         public Dictionary<Guid, PlaylistItem> Items { get; } = [];
         public Dictionary<Guid, JobStep> Steps { get; } = [];
 
-        public SeedData Seed(string? workingDirectory = null)
+        public SeedData Seed(string? workingDirectory = null, string? subtitleDirectory = null)
         {
             var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
             var playlist = new Playlist
@@ -370,6 +589,7 @@ public sealed class DownloadJobServiceTests
                 Id = Guid.NewGuid(),
                 Name = "Jobs",
                 WorkingDirectory = workingDirectory ?? Path.GetTempPath(),
+                SubtitleDirectory = subtitleDirectory,
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now
             };
@@ -414,7 +634,9 @@ public sealed class DownloadJobServiceTests
                 Steps[initialStep.Id] = Clone(initialStep);
             }
 
-            item.Status = PlaylistItemStatus.Queued;
+            item.Status = job.Kind == JobKind.Transcription
+                ? PlaylistItemStatus.Transcribing
+                : PlaylistItemStatus.Queued;
             item.DownloadProgressPercent = null;
             item.EtaText = null;
             return Task.FromResult(true);
@@ -487,7 +709,8 @@ public sealed class DownloadJobServiceTests
                         job.CreatedAtUtc,
                         job.StartedAtUtc,
                         job.FinishedAtUtc,
-                        job.RetryOfJobId);
+                        job.RetryOfJobId,
+                        job.Kind);
                 })
                 .ToList();
             return Task.FromResult<IReadOnlyList<DownloadJobSummary>>(summaries);
@@ -520,18 +743,31 @@ public sealed class DownloadJobServiceTests
 
             if (Items.TryGetValue(job.PlaylistItemId, out var item))
             {
-                item.Status = job.Status switch
-                {
-                    DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
-                    DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
-                    DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-                    DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-                    DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-                    DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-                    _ => PlaylistItemStatus.NotDownloaded
-                };
-                item.DownloadProgressPercent = job.Status == DownloadJobStatus.Running ? job.ProgressPercent : null;
-                item.EtaText = job.Status == DownloadJobStatus.Running ? job.EtaText : null;
+                item.Status = job.Kind == JobKind.Transcription
+                    ? job.Status switch
+                    {
+                        DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or
+                            DownloadJobStatus.CancelRequested => PlaylistItemStatus.Transcribing,
+                        DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+                        DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+                        DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+                        DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+                        _ => PlaylistItemStatus.NotDownloaded
+                    }
+                    : job.Status switch
+                    {
+                        DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
+                        DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
+                        DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+                        DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+                        DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+                        DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+                        _ => PlaylistItemStatus.NotDownloaded
+                    };
+                item.DownloadProgressPercent =
+                    job.Kind == JobKind.Download && job.Status == DownloadJobStatus.Running ? job.ProgressPercent : null;
+                item.EtaText =
+                    job.Kind == JobKind.Download && job.Status == DownloadJobStatus.Running ? job.EtaText : null;
             }
 
             return Task.FromResult(true);
@@ -630,6 +866,10 @@ public sealed class DownloadJobServiceTests
             PlaylistItemId = source.PlaylistItemId,
             VideoId = source.VideoId,
             Status = source.Status,
+            Kind = source.Kind,
+            TranscriptionVadFilter = source.TranscriptionVadFilter,
+            TranscriptionUseBatched = source.TranscriptionUseBatched,
+            TranscriptionOutputPath = source.TranscriptionOutputPath,
             CreatedAtUtc = source.CreatedAtUtc,
             StartedAtUtc = source.StartedAtUtc,
             FinishedAtUtc = source.FinishedAtUtc,
@@ -710,10 +950,78 @@ public sealed class DownloadJobServiceTests
         }
     }
 
+    private sealed class StubTranscriber : IFasterWhisperTranscriber
+    {
+        private readonly Func<
+            FasterWhisperTranscriptionRequest,
+            Action<ProcessOutputLine>?,
+            CancellationToken,
+            Task<FasterWhisperTranscriptionResult>> _handler;
+
+        public StubTranscriber(
+            Func<
+                FasterWhisperTranscriptionRequest,
+                Action<ProcessOutputLine>?,
+                CancellationToken,
+                Task<FasterWhisperTranscriptionResult>> handler)
+        {
+            _handler = handler;
+        }
+
+        public List<FasterWhisperTranscriptionRequest> Requests { get; } = [];
+
+        public Task<FasterWhisperTranscriptionResult> TranscribeAsync(
+            FasterWhisperTranscriptionRequest request,
+            Action<ProcessOutputLine>? onOutputLine = null,
+            CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            return _handler(request, onOutputLine, cancellationToken);
+        }
+    }
+
+    private sealed class TranscriptionWorkspace : IDisposable
+    {
+        public TranscriptionWorkspace(bool createVideo = true)
+        {
+            Root = Path.Combine(Path.GetTempPath(), $"diorite-transcription-tests-{Guid.NewGuid():N}");
+            WorkingDirectory = Path.Combine(Root, "work");
+            SubtitleDirectory = Path.Combine(Root, "subtitles");
+            Directory.CreateDirectory(WorkingDirectory);
+            Directory.CreateDirectory(SubtitleDirectory);
+            ExecutablePath = Path.Combine(Root, "faster-whisper-xxl.exe");
+            File.WriteAllText(ExecutablePath, string.Empty);
+            VideoPath = Path.Combine(WorkingDirectory, "Video [video-job].mp4");
+            TargetSubtitlePath = Path.Combine(SubtitleDirectory, "01.srt");
+            if (createVideo)
+            {
+                File.WriteAllText(VideoPath, "video fixture");
+            }
+        }
+
+        public string Root { get; }
+        public string WorkingDirectory { get; }
+        public string SubtitleDirectory { get; }
+        public string ExecutablePath { get; }
+        public string VideoPath { get; }
+        public string TargetSubtitlePath { get; }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Root))
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+        }
+    }
+
     private sealed class StubSettings : IAppSettingsService
     {
+        public string? FasterWhisperPath { get; init; }
+
         public string SettingsFilePath => "mem://settings";
-        public Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default) => Task.FromResult(AppSettings.Default);
+        public Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(AppSettings.Default with { FasterWhisperPath = FasterWhisperPath });
         public Task SaveAsync(AppSettings value, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 

@@ -66,7 +66,9 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             dbContext.JobSteps.Add(initialStep);
         }
 
-        item.Status = PlaylistItemStatus.Queued;
+        item.Status = job.Kind == JobKind.Transcription
+            ? PlaylistItemStatus.Transcribing
+            : PlaylistItemStatus.Queued;
         item.DownloadProgressPercent = null;
         item.EtaText = null;
 
@@ -192,7 +194,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
                     job.CreatedAtUtc,
                     job.StartedAtUtc,
                     job.FinishedAtUtc,
-                    job.RetryOfJobId))
+                    job.RetryOfJobId,
+                    job.Kind))
             .Take(take)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -242,6 +245,10 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         }
 
         existing.Status = job.Status;
+        existing.Kind = job.Kind;
+        existing.TranscriptionVadFilter = job.TranscriptionVadFilter;
+        existing.TranscriptionUseBatched = job.TranscriptionUseBatched;
+        existing.TranscriptionOutputPath = job.TranscriptionOutputPath;
         existing.ProgressPercent = job.ProgressPercent;
         existing.EtaText = job.EtaText;
         existing.ErrorSummary = job.ErrorSummary;
@@ -283,8 +290,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ConfigureAwait(false);
         if (item is not null)
         {
-            item.Status = ToItemStatus(existing.Status);
-            if (existing.Status == DownloadJobStatus.Running)
+            item.Status = ToItemStatus(existing.Status, existing.Kind);
+            if (existing.Kind == JobKind.Download && existing.Status == DownloadJobStatus.Running)
             {
                 item.DownloadProgressPercent = existing.ProgressPercent;
                 item.EtaText = existing.EtaText;
@@ -453,16 +460,33 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static PlaylistItemStatus ToItemStatus(DownloadJobStatus status) => status switch
+    private static PlaylistItemStatus ToItemStatus(DownloadJobStatus status, JobKind kind)
     {
-        DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
-        DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
-        DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-        DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-        DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-        DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-        _ => PlaylistItemStatus.NotDownloaded
-    };
+        if (kind == JobKind.Transcription)
+        {
+            return status switch
+            {
+                DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or
+                    DownloadJobStatus.CancelRequested => PlaylistItemStatus.Transcribing,
+                DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+                DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+                DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+                DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+                _ => PlaylistItemStatus.NotDownloaded
+            };
+        }
+
+        return status switch
+        {
+            DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
+            DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
+            DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+            DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+            DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+            DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+            _ => PlaylistItemStatus.NotDownloaded
+        };
+    }
 
     private static void CopyOptions(DownloadJobOptions source, DownloadJobOptions target)
     {

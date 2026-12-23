@@ -43,6 +43,11 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<long?>("FinishedAtUtc")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Kind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("LogPath")
                         .HasMaxLength(1024)
                         .HasColumnType("TEXT");
@@ -69,6 +74,20 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TranscriptionOutputPath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TranscriptionUseBatched")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("TranscriptionVadFilter")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("VideoId")
                         .HasColumnType("TEXT");

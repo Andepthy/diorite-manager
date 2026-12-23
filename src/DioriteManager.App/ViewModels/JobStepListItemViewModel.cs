@@ -11,6 +11,7 @@ public sealed class JobStepListItemViewModel
         StepTitle = step.StepType switch
         {
             JobStepType.Download => "下载",
+            JobStepType.Transcribe => "转录",
             _ => step.StepType.ToString()
         };
         StatusText = step.Status switch
@@ -18,6 +19,7 @@ public sealed class JobStepListItemViewModel
             JobStepStatus.Queued => "排队中",
             JobStepStatus.Running => "进行中",
             JobStepStatus.Succeeded => "已完成",
+            JobStepStatus.SucceededWithWarning => "已完成（有警告）",
             JobStepStatus.Failed => "失败",
             JobStepStatus.Cancelled => "已取消",
             JobStepStatus.Interrupted => "已中断",

@@ -39,6 +39,7 @@
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
 | 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新 / 支持系统关联打开与移除任务记录；系统打开前解析打包虚拟路径的真实物理路径；日志筛选 / 搜索尚未实现 |
+| 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 已按用户旧工作流与本机 CLI 核实：`large-v3-turbo`、CUDA、`float16`、英语、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
 | 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后自动写入 `appsettings.json`；主题立即应用，无保存按钮 |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
@@ -102,7 +103,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
 | 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
-| 任务步骤与尝试记录 | SQLite | 重试会新增带递增 `AttemptNumber` 和 `RetryOfJobId` 的 `DownloadJob`；每次尝试原子创建一条 `JobStep`（当前为 Download），状态变更、恢复和专属日志路径均已落库；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项 |
+| 任务步骤与尝试记录 | SQLite | `DownloadJobs` 以 `Kind` 区分 Download / Transcription 两类尝试，转录另存 VAD / batched 选项及输出路径；重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的同 `Kind` 行；每次尝试原子创建一条 `JobStep`（Download / Transcribe），状态变更、恢复和专属日志路径均已落库；`SucceededWithWarning` 用于已知崩溃但有有效 SRT 的转录；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项 |
 | 模板库 | SQLite | 独立 `Templates` 表以 `Kind` 区分简介文本 / 翻译提示词，含名称、正文、创建 / 更新时间；可在模板库页面 CRUD 并在播放列表编辑器套用。播放列表仍保存自己的模板文本快照，原视频简介占位符渲染与复制行为不变 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
@@ -126,7 +127,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 用户指定的工作目录应独立于应用数据目录，例如 `D:\Videos\`，并由用户在设置中配置。
 
-当前工作集：下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；进度数据库写入节流约 250ms，多流下载的进度保持单调不回退。完整 stdout / stderr 记录在每任务日志文件中，数据库只保存路径和摘要。每个运行中任务持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的 `DownloadJob` 尝试行后再入队。启动时对中断任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功。
+当前工作集：下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；转录队列是容量 16 的有界 `Channel<Guid>`，1 个 worker，两类互不占用。进度数据库写入节流约 250ms，多流下载的进度保持单调不回退；转录不伪造百分比。完整 stdout / stderr 记录在每任务 / 步骤日志文件中，数据库只保存路径和摘要。每个运行中任务持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的同 `Kind` 尝试行后再入对应队列。启动时对中断下载任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功；中断转录只提示字幕未确认并允许重试。
 
 ## 5. 外部工具集成约定
 
@@ -140,7 +141,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 每个 Adapter 负责把具体工具的参数、输出格式、进度格式和退出代码转换成应用内部统一的事件和结果；UI 不应直接解析 yt-dlp 或 faster-whisper 的原始输出。
 
-当前只有 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON、可用格式探测、单个视频完整元数据探测）、`YtDlpDownloader`（下载参数、进度行、输出类别检查）与 `DownloadOutputInspector` 落地；其余 Adapter 是预留。`VideoMetadataService` 按需调用元数据探测，保存原始说明、发布日期、章节，并支持视频简介模板渲染。创建任务时先解析真实 `formats` 的 codec 家族、分辨率 / fps、码率与容器，再由用户选择并持久化精确 `format_id`，下载用这些 id 组装 `-f <videoId>+<audioId>`。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
+当前已落地 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON、可用格式探测、单个视频完整元数据探测）、`YtDlpDownloader`（下载参数、进度行、输出类别检查）、`DownloadOutputInspector`、`FasterWhisperAdapter`（转录参数、输出 SRT 校验、已知崩溃退出容错）与 `SrtParser`（转录结果的内部结构校验，不提供应用内字幕预览）；其余 Adapter 是预留。`VideoMetadataService` 按需调用元数据探测，保存原始说明、发布日期、章节，并支持视频简介模板渲染。创建任务时先解析真实 `formats` 的 codec 家族、分辨率 / fps、码率与容器，再由用户选择并持久化精确 `format_id`，下载用这些 id 组装 `-f <videoId>+<audioId>`。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；faster-whisper-xxl 自带的运行依赖也由该工具负责。未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
 
 进程执行必须遵循：
 
@@ -174,10 +175,11 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 1. **打包方式**：MSIX、未打包桌面应用或两者兼容。需验证外部工具路径、工作目录权限、安装 / 更新体验和依赖部署。
 2. **窗口关闭时的行为**：退出时提示、取消运行任务，还是最小化到托盘继续运行。
 3. **应用支持的最低 Windows 版本（已初步确定）**：当前设定为 `10.0.19041.0`（Windows 10 2004 及以上），并兼容 Windows 11。具体视觉效果（如 Mica）在不支持的系统版本上应优雅降级。
-4. **faster-whisper 的实际调用约定**：使用哪个 CLI、参数、模型路径、进度输出格式及退出代码规则，必须依据用户本机实际版本确认。
-5. **字幕工作流的自动化程度**：第一版是固定步骤链，还是允许用户自由组合步骤。
-6. **LLM 服务和模型**：由用户配置 Provider、API 地址、模型和提示词；不要硬编码单一供应商。
-7. **备份与恢复体验**：数据库备份频率、工作文件清理策略和恢复界面。
+4. **字幕工作流的自动化程度**：目前 faster-whisper 是已下载视频后的独立任务；是否以及如何把下载→转录自动串联为固定步骤链、如何支持用户自由组合步骤，尚未实现。
+5. **LLM 服务和模型**：由用户配置 Provider、API 地址、模型和提示词；不要硬编码单一供应商。
+6. **备份与恢复体验**：数据库备份频率、工作文件清理策略和恢复界面。
+
+已确认项：faster-whisper-xxl 使用本机 1.1.1 的实际 CLI；默认模型 / CUDA / float16 / 英语 / `--batched` / VAD 等约定及 `0xC0000409` 容错按用户旧工作流与 `--help` 输出固定，详见 `ARCHITECTURE.md` 9.1。进度文本尚不解析为百分比，因此 UI 使用不确定动画，不猜测数值。
 
 ## 8. 官方参考
 

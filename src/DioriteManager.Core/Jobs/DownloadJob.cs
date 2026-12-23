@@ -146,6 +146,18 @@ public sealed class DownloadJob
 
     public DownloadJobOptions Options { get; set; } = new();
 
+    /// <summary>
+    /// Historical table/entity name: a row can now also represent one transcription attempt.
+    /// Existing rows and migrated defaults are Download.
+    /// </summary>
+    public JobKind Kind { get; set; } = JobKind.Download;
+
+    public bool TranscriptionVadFilter { get; set; } = true;
+
+    public bool TranscriptionUseBatched { get; set; } = true;
+
+    public string? TranscriptionOutputPath { get; set; }
+
     public double? ProgressPercent { get; set; }
 
     public string? EtaText { get; set; }
@@ -209,4 +221,5 @@ public sealed record DownloadJobSummary(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? FinishedAtUtc,
-    Guid? RetryOfJobId);
+    Guid? RetryOfJobId,
+    JobKind Kind = JobKind.Download);

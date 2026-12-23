@@ -8,9 +8,10 @@ public sealed class JobListItemViewModel
     public JobListItemViewModel(DownloadJobSummary summary, IReadOnlyList<JobStepSummary>? steps = null)
     {
         Id = summary.Id;
+        Kind = summary.Kind;
         VideoTitle = string.IsNullOrWhiteSpace(summary.VideoTitle) ? "(未知标题)" : summary.VideoTitle;
         CreatedText = summary.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-        StatusText = FormatStatus(summary.Status, summary.ProgressPercent);
+        StatusText = FormatStatus(summary.Kind, summary.Status, summary.ProgressPercent);
         ProgressValue = summary.ProgressPercent ?? 0;
         ShowProgress = summary.Status is DownloadJobStatus.Running or DownloadJobStatus.CancelRequested &&
                        summary.ProgressPercent.HasValue;
@@ -28,7 +29,7 @@ public sealed class JobListItemViewModel
         HasLog = !string.IsNullOrWhiteSpace(summary.LogPath);
         Steps = steps?.Select(step => new JobStepListItemViewModel(step, summary.AttemptNumber)).ToList() ?? [];
         StepsSummary = Steps.Count == 0
-            ? "下载"
+            ? summary.Kind == JobKind.Transcription ? "转录" : "下载"
             : string.Join("、", Steps.Select(step => step.StepTitle).Distinct());
         MetadataText = $"{StepsSummary} · {CreatedText}";
         StepsHeader = $"步骤详情（{Steps.Count}）";
@@ -38,6 +39,7 @@ public sealed class JobListItemViewModel
     }
 
     public Guid Id { get; }
+    public JobKind Kind { get; }
     public string VideoTitle { get; }
     public string CreatedText { get; }
     public string MetadataText { get; }
@@ -65,9 +67,10 @@ public sealed class JobListItemViewModel
 
     public override string ToString() => $"{VideoTitle}，{StatusText}";
 
-    private static string FormatStatus(DownloadJobStatus status, double? progress) => status switch
+    private static string FormatStatus(JobKind kind, DownloadJobStatus status, double? progress) => status switch
     {
         DownloadJobStatus.Pending or DownloadJobStatus.Queued => "排队中",
+        DownloadJobStatus.Running when kind == JobKind.Transcription => "转录中",
         DownloadJobStatus.Running => progress.HasValue
             ? $"下载中 ({progress.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)"
             : "下载中",

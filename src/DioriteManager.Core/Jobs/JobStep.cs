@@ -2,7 +2,8 @@ namespace DioriteManager.Core.Jobs;
 
 public enum JobStepType
 {
-    Download = 0
+    Download = 0,
+    Transcribe = 1
 }
 
 public enum JobStepStatus
@@ -12,12 +13,13 @@ public enum JobStepStatus
     Succeeded = 2,
     Failed = 3,
     Cancelled = 4,
-    Interrupted = 5
+    Interrupted = 5,
+    SucceededWithWarning = 6
 }
 
 /// <summary>
-/// One concrete operation inside a task attempt. A download attempt currently has one
-/// Download step; retries create a new DownloadJob and therefore new steps.
+/// One concrete operation inside a task attempt: Download for a yt-dlp attempt or
+/// Transcribe for a faster-whisper attempt. Retries create new steps.
 /// </summary>
 public sealed class JobStep
 {
@@ -69,7 +71,8 @@ public sealed class JobStep
             throw new InvalidOperationException($"步骤已经结束，当前状态为 {Status}。");
         }
 
-        if (status is not (JobStepStatus.Succeeded or JobStepStatus.Failed or JobStepStatus.Cancelled))
+        if (status is not (JobStepStatus.Succeeded or JobStepStatus.SucceededWithWarning or
+            JobStepStatus.Failed or JobStepStatus.Cancelled))
         {
             throw new ArgumentOutOfRangeException(nameof(status), "步骤完成状态必须是成功、失败或已取消。");
         }
