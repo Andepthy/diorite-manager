@@ -9,6 +9,8 @@
   PrimaryButtonText="{x:Bind ViewModel.PrimaryButtonText, Mode=OneWay}"
   CloseButtonText="取消"
   DefaultButton="Primary"
+  PrimaryButtonStyle="{StaticResource DioriteDialogButtonStyle}"
+  CloseButtonStyle="{StaticResource DioriteDialogButtonStyle}"
   CornerRadius="10"
   PrimaryButtonClick="OnPrimaryButtonClick"
   mc:Ignorable="d">

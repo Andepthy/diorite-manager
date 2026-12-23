@@ -9,6 +9,8 @@
   PrimaryButtonText="打开文件"
   CloseButtonText="确定"
   DefaultButton="Close"
+  PrimaryButtonStyle="{StaticResource DioriteDialogButtonStyle}"
+  CloseButtonStyle="{StaticResource DioriteDialogButtonStyle}"
   IsPrimaryButtonEnabled="{x:Bind ViewModel.CanOpenFile, Mode=OneWay}"
   PrimaryButtonClick="OnOpenFileButtonClick"
   Opened="OnDialogOpened"
@@ -65,15 +67,19 @@
             VerticalScrollMode="Auto"
             Padding="12,10"
             AutomationProperties.Name="任务日志内容">
-            <TextBlock
-              x:Name="LogTextBlock"
-              Text="{x:Bind ViewModel.LogText, Mode=OneWay}"
-              FontFamily="Consolas"
-              FontSize="13"
-              LineHeight="20"
-              TextWrapping="NoWrap"
-              IsTextSelectionEnabled="True"
-              AutomationProperties.Name="任务日志文本" />
+            <Grid
+              Background="Transparent"
+              PointerWheelChanged="OnLogContentPointerWheelChanged">
+              <TextBlock
+                x:Name="LogTextBlock"
+                Text="{x:Bind ViewModel.LogText, Mode=OneWay}"
+                FontFamily="Consolas"
+                FontSize="13"
+                LineHeight="20"
+                TextWrapping="NoWrap"
+                IsTextSelectionEnabled="True"
+                AutomationProperties.Name="任务日志文本" />
+            </Grid>
           </ScrollViewer>
 
           <ProgressRing

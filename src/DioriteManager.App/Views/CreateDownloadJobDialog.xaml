@@ -9,6 +9,8 @@
   PrimaryButtonText="创建"
   CloseButtonText="取消"
   DefaultButton="Primary"
+  PrimaryButtonStyle="{StaticResource DioriteDialogButtonStyle}"
+  CloseButtonStyle="{StaticResource DioriteDialogButtonStyle}"
   CornerRadius="10"
   Opened="OnDialogOpened"
   IsPrimaryButtonEnabled="{x:Bind ViewModel.CanCreateTask, Mode=OneWay}"

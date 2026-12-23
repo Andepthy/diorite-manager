@@ -696,35 +696,35 @@
                           ToolTipService.ToolTip="{x:Bind StatusText}"
                           AutomationProperties.Name="{x:Bind StatusAutomationText}">
                           <ProgressRing
-                            Width="26"
-                            Height="26"
+                            Width="20"
+                            Height="20"
                             IsActive="{x:Bind IsInProgress}"
                             Visibility="{x:Bind IsInProgress}"
                             AutomationProperties.AccessibilityView="Raw" />
                           <Border
-                            Width="26"
-                            Height="26"
-                            CornerRadius="13"
+                            Width="20"
+                            Height="20"
+                            CornerRadius="10"
                             Background="{ThemeResource SystemFillColorSuccessBrush}"
                             Visibility="{x:Bind IsCompleted}"
                             AutomationProperties.AccessibilityView="Raw">
                             <FontIcon
                               Glyph="&#xE73E;"
-                              FontSize="12"
+                              FontSize="9"
                               Foreground="White"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
                           </Border>
                           <Border
-                            Width="26"
-                            Height="26"
-                            CornerRadius="13"
+                            Width="20"
+                            Height="20"
+                            CornerRadius="10"
                             Background="{ThemeResource SystemFillColorCriticalBrush}"
                             Visibility="{x:Bind IsFailure}"
                             AutomationProperties.AccessibilityView="Raw">
                             <FontIcon
                               Glyph="&#xE711;"
-                              FontSize="10"
+                              FontSize="8"
                               Foreground="White"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
@@ -752,18 +752,10 @@
                         </Button>
                       </Grid>
 
-                      <StackPanel Spacing="2">
-                        <TextBlock
-                          Text="{x:Bind MetadataText}"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                          Style="{StaticResource BodyTextBlockStyle}" />
-                        <TextBlock
-                          Text="{x:Bind DetailsText}"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                          Style="{StaticResource CaptionTextBlockStyle}"
-                          TextTrimming="CharacterEllipsis"
-                          ToolTipService.ToolTip="{x:Bind DetailsText}" />
-                      </StackPanel>
+                      <TextBlock
+                        Text="{x:Bind MetadataText}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource BodyTextBlockStyle}" />
 
                       <TextBlock
                         Text="{x:Bind ErrorSummary}"

@@ -209,9 +209,11 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 模板相关字段与占位符约定见 5.5。
 
-**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条下载任务（按创建时间倒序），按概念图重做为紧凑任务卡片：标题行显示视频标题、状态图标（完成绿勾 / 活动进度环 / 失败、取消或中断的红叉）、“查看日志”和“…”菜单；下方显示由实际步骤名组成的步骤摘要、创建时间、播放列表 / 尝试次数、可选退出码、错误摘要与活动进度 / ETA。“步骤详情（N）”浮层列出各步骤状态、退出码、错误摘要和独立“查看步骤日志”入口；没有步骤的旧任务仍保留“下载”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”。列表支持顶部刷新按钮；任务状态事件到达且当前位于日志页时自动重载。右键卡片和“…”打开同一菜单，其中的“移除”仅对终态任务启用：确认后删除数据库中的任务及其级联步骤，不删除磁盘日志，也不改变播放列表条目状态；活动任务禁用该项，避免与 worker 竞争。
+**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条下载任务（按创建时间倒序），按概念图重做为紧凑任务卡片：标题行显示视频标题、小型状态图标（20 DIP：完成绿勾 / 活动进度环 / 失败、取消或中断的红叉）、“查看日志”和“…”菜单；下方仅显示由实际步骤名组成的步骤摘要、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。“步骤详情（N）”浮层列出各步骤状态、退出码、错误摘要和独立“查看步骤日志”入口；没有步骤的旧任务仍保留“下载”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”。列表支持顶部刷新按钮；任务状态事件到达且当前位于日志页时自动重载。右键卡片和“…”打开同一菜单，其中的“移除”仅对终态任务启用：确认后删除数据库中的任务及其级联步骤，不删除磁盘日志，也不改变播放列表条目状态；活动任务禁用该项，避免与 worker 竞争。
 
-“查看日志”打开专用的任务日志 `ContentDialog`（步骤日志共用同一窗口并改用“步骤日志 · 步骤名”标题）：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行，`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。
+“查看日志”打开专用的任务日志 `ContentDialog`（步骤日志共用同一窗口并改用“步骤日志 · 步骤名”标题）：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行，`Shift + 滚轮`通过内部日志内容区的 `PointerWheelChanged` 转成水平滚动并标记 handled，不触发纵向滚动；`IsTextSelectionEnabled` 允许复制。`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。日志 / 编辑 / 确认对话框的按钮共用 `DioriteDialogButtonStyle`（基于 `DefaultButtonStyle`，仅将 `CornerRadius` 设为 8 DIP），解决原生 `ContentDialog` 按钮默认 `ControlCornerRadius` 只有 4 DIP 看起来偏方的问题；保留原生按钮的键盘、焦点和主题行为。
+
+**打包应用路径与外部打开**：MSIX 打包运行时，应用可把 `%LOCALAPPDATA%\DioriteManager` 别名读到包容器的 `LocalCache\Local`，但由 `Launcher.LaunchFileAsync` 启动的未打包查看器拿到的若是该别名，就会打开空的新文件。因此 `WinUIFileLauncher` 先通过 `FinalPathResolver`（对 `File.OpenHandle` 取得的文件句柄调用 `GetFinalPathNameByHandleW`）解析真实物理路径，再把物理路径封装为 `StorageFile` 交给系统关联。此逻辑同时用于日志、视频与字幕等通过 `IFileLauncher` 打开的文件，也保留数据库里的既有虚拟路径，不需要迁移用户数据。
 
 ## 5. 核心领域模型
 
@@ -594,3 +596,4 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-015 | 主壳使用 WinUI 原生 `TitleBar` + `NavigationView` | 标题栏内建面板开关含 `AnimatedGlobalNavigationButtonVisualSource`，NavigationView 提供一致的展开 / 收起过渡、分层分组、选中指示器、键盘与无障碍行为；复用 Gallery 同款标准控件，移除自绘双侧栏和手写 Storyboard | Accepted |
 | ADR-016 | 播放列表同步保持轻量；完整视频元数据按需经统一 `YtDlpAdapter` 刷新，模板渲染放在 Application 层 | 每个视频描述 / 章节的完整探测耗时且数据量大；只有复制原始说明、日期或章节时才需要。原始 `Description` 与模板输出保持分离，渲染器单次替换并在缺失必填数据时失败，避免写入半成品或二次展开用户数据 | Accepted |
 | ADR-017 | 日志“移除”只删数据库中的终态任务和级联步骤，保留磁盘日志与播放列表下载状态 | 符合“只移除引用，不擅自删除用户磁盘文件”的规则；活动任务禁止移除以避免与 worker 竞争，日志仍可用系统关联程序打开 | Accepted for MVP |
+| ADR-018 | `IFileLauncher` 交给 Windows 前解析打包虚拟路径的最终物理路径 | MSIX 的 LocalAppData 虚拟重定向只对包内进程有效；外部查看器收到虚拟别名会显示空内容，解析至物理路径后无需迁移数据并可打开真实非空日志 | Accepted for MVP |

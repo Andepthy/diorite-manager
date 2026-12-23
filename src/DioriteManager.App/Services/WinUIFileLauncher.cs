@@ -1,4 +1,5 @@
 using DioriteManager.Application.Abstractions;
+using DioriteManager.Infrastructure.FileSystem;
 using Windows.Storage;
 using Windows.System;
 
@@ -25,7 +26,8 @@ public sealed class WinUIFileLauncher : IFileLauncher
 
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(path));
+            var physicalPath = FinalPathResolver.Resolve(path);
+            var file = await StorageFile.GetFileFromPathAsync(physicalPath);
             var launched = await Launcher.LaunchFileAsync(file);
             return launched
                 ? (true, null)

@@ -1,6 +1,7 @@
 using DioriteManager.App.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Dispatching;
 
 namespace DioriteManager.App.Views;
@@ -18,6 +19,27 @@ public sealed partial class JobLogDialog : ContentDialog
     {
         ViewModel = viewModel;
         InitializeComponent();
+    }
+
+    private void OnLogContentPointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift))
+        {
+            return;
+        }
+
+        var wheelDelta = e.GetCurrentPoint(LogScrollViewer).Properties.MouseWheelDelta;
+        if (wheelDelta == 0)
+        {
+            return;
+        }
+
+        var targetOffset = Math.Clamp(
+            LogScrollViewer.HorizontalOffset - wheelDelta,
+            0,
+            LogScrollViewer.ScrollableWidth);
+        LogScrollViewer.ChangeView(targetOffset, null, null, disableAnimation: true);
+        e.Handled = true;
     }
 
     private void OnDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
