@@ -20,7 +20,7 @@ public sealed class JobListItemViewModel
         LogPath = summary.LogPath;
         CanCancel = summary.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running;
         CanRetry = summary.Status is DownloadJobStatus.Failed or DownloadJobStatus.Cancelled or DownloadJobStatus.Interrupted;
-        CanRemove = summary.Status is DownloadJobStatus.Completed or DownloadJobStatus.Failed or
+        CanDelete = summary.Status is DownloadJobStatus.Completed or DownloadJobStatus.Failed or
             DownloadJobStatus.Cancelled or DownloadJobStatus.Interrupted;
         IsCompleted = summary.Status == DownloadJobStatus.Completed;
         IsInProgress = summary.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or
@@ -54,7 +54,7 @@ public sealed class JobListItemViewModel
     public string? LogPath { get; }
     public bool CanCancel { get; }
     public bool CanRetry { get; }
-    public bool CanRemove { get; }
+    public bool CanDelete { get; }
     public bool IsCompleted { get; }
     public bool IsInProgress { get; }
     public bool IsFailure { get; }

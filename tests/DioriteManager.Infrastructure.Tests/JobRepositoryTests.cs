@@ -305,7 +305,7 @@ public sealed class JobRepositoryTests : IDisposable
         job.Status = DownloadJobStatus.Running;
         step.Begin(now, Path.Combine(_tempDirectory, "logs", "step.log"));
         Assert.True(await repository.UpdateAsync(job, step));
-        Assert.False(await repository.RemoveAsync(job.Id));
+        Assert.False(await repository.DeleteAsync(job.Id));
         Assert.NotNull(await repository.GetAsync(job.Id));
 
         job.Status = DownloadJobStatus.Completed;
@@ -316,7 +316,7 @@ public sealed class JobRepositoryTests : IDisposable
         step.Complete(JobStepStatus.Succeeded, job.FinishedAtUtc.Value, 0, null);
         Assert.True(await repository.UpdateAsync(job, step));
 
-        Assert.True(await repository.RemoveAsync(job.Id));
+        Assert.True(await repository.DeleteAsync(job.Id));
         Assert.Null(await repository.GetAsync(job.Id));
         Assert.Empty(await repository.GetStepsAsync(job.Id));
         Assert.True(File.Exists(logPath));

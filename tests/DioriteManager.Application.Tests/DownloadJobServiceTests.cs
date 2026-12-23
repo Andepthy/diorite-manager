@@ -252,14 +252,15 @@ public sealed class DownloadJobServiceTests
     }
 
     [Fact]
-    public async Task RemoveJobAsync_RejectsActiveJobsAndRemovesFinishedJobWithItsSteps()
+    public async Task DeleteJobAsync_RejectsActiveJobsAndDeletesFinishedJobWithItsLogsAndSteps()
     {
         var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
         var service = new DownloadJobService(
             repository,
             new StubSettings(),
             new StubDownloader(),
-            new MemoryLogWriter());
+            logs);
         var seeded = repository.Seed();
         var job = new DownloadJob
         {
@@ -280,23 +281,129 @@ public sealed class DownloadJobServiceTests
             ToolName = "yt-dlp"
         };
         Assert.True(await repository.AddAsync(job, step));
+        await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
+        await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
+        var otherJobId = Guid.NewGuid();
+        await logs.AppendAsync(logs.GetLogPath(otherJobId), "other job log");
+        await logs.AppendAsync(logs.GetStepLogPath(otherJobId, Guid.NewGuid()), "other step log");
 
         repository.Jobs[job.Id].Status = DownloadJobStatus.Running;
-        var active = await service.RemoveJobAsync(job.Id);
+        var active = await service.DeleteJobAsync(job.Id);
         Assert.False(active.IsSuccess);
         Assert.Contains("已经结束", active.ErrorMessage);
         Assert.True(repository.Jobs.ContainsKey(job.Id));
+        Assert.True(logs.Exists(logs.GetLogPath(job.Id)));
 
         repository.Jobs[job.Id].Status = DownloadJobStatus.Failed;
-        var removed = await service.RemoveJobAsync(job.Id);
-        Assert.True(removed.IsSuccess);
-        Assert.Equal(2, removed.AttemptNumber);
+        var deleted = await service.DeleteJobAsync(job.Id);
+        Assert.True(deleted.IsSuccess);
+        Assert.Equal(2, deleted.AttemptNumber);
         Assert.Empty(repository.Jobs);
         Assert.Empty(repository.Steps);
+        Assert.False(logs.Exists(logs.GetLogPath(job.Id)));
+        Assert.False(logs.Exists(logs.GetStepLogPath(job.Id, step.Id)));
+        Assert.True(logs.Exists(logs.GetLogPath(otherJobId)));
 
-        var missing = await service.RemoveJobAsync(job.Id);
+        var missing = await service.DeleteJobAsync(job.Id);
         Assert.False(missing.IsSuccess);
         Assert.Contains("未找到", missing.ErrorMessage);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task DeleteJobAsync_WhenLogDeletionFails_KeepsHistoryAndDoesNotDeleteSteps()
+    {
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter { FailLogDeletion = true };
+        var service = new DownloadJobService(
+            repository,
+            new StubSettings(),
+            new StubDownloader(),
+            logs);
+        var seeded = repository.Seed();
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemId,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+            Options = ValidOptions()
+        };
+        var step = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Download,
+            Sequence = 0,
+            Status = JobStepStatus.Queued,
+            ToolName = "yt-dlp"
+        };
+        Assert.True(await repository.AddAsync(job, step));
+        repository.Jobs[job.Id].Status = DownloadJobStatus.Completed;
+        await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
+        await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
+
+        var result = await service.DeleteJobAsync(job.Id);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("无法删除日志文件", result.ErrorMessage);
+        Assert.Contains("任务记录已保留", result.ErrorMessage);
+        Assert.True(repository.Jobs.ContainsKey(job.Id));
+        Assert.Single(repository.Steps.Values);
+        Assert.True(logs.Exists(logs.GetLogPath(job.Id)));
+        Assert.True(logs.Exists(logs.GetStepLogPath(job.Id, step.Id)));
+        await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task DeleteJobAsync_WhenRecordDeletionFailsAfterLogs_ReportsItAndCanBeRetried()
+    {
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var service = new DownloadJobService(
+            repository,
+            new StubSettings(),
+            new StubDownloader(),
+            logs);
+        var seeded = repository.Seed();
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemId,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+            Options = ValidOptions()
+        };
+        var step = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Download,
+            Sequence = 0,
+            Status = JobStepStatus.Queued,
+            ToolName = "yt-dlp"
+        };
+        Assert.True(await repository.AddAsync(job, step));
+        repository.Jobs[job.Id].Status = DownloadJobStatus.Completed;
+        await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
+        await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
+
+        repository.ThrowOnDelete = true;
+        var failed = await service.DeleteJobAsync(job.Id);
+
+        Assert.False(failed.IsSuccess);
+        Assert.Contains("日志文件已删除", failed.ErrorMessage);
+        Assert.Contains("模拟的数据库错误", failed.ErrorMessage);
+        Assert.True(repository.Jobs.ContainsKey(job.Id));
+        Assert.Single(repository.Steps.Values);
+        Assert.False(logs.Exists(logs.GetLogPath(job.Id)));
+        Assert.False(logs.Exists(logs.GetStepLogPath(job.Id, step.Id)));
+
+        repository.ThrowOnDelete = false;
+        var retried = await service.DeleteJobAsync(job.Id);
+        Assert.True(retried.IsSuccess);
+        Assert.Empty(repository.Jobs);
+        Assert.Empty(repository.Steps);
         await service.DisposeAsync();
     }
 
@@ -576,6 +683,7 @@ public sealed class DownloadJobServiceTests
 
     private sealed class InMemoryJobRepository : IJobRepository
     {
+        public bool ThrowOnDelete { get; set; }
         private readonly Dictionary<Guid, Playlist> _playlists = [];
         public Dictionary<Guid, DownloadJob> Jobs { get; } = [];
         public Dictionary<Guid, PlaylistItem> Items { get; } = [];
@@ -645,8 +753,13 @@ public sealed class DownloadJobServiceTests
         public Task<DownloadJob?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Jobs.TryGetValue(id, out var job) ? Clone(job) : null);
 
-        public Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default)
+        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
+            if (ThrowOnDelete)
+            {
+                throw new IOException("模拟的数据库错误。");
+            }
+
             if (!Jobs.TryGetValue(id, out var job) ||
                 job.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or
                     DownloadJobStatus.Running or DownloadJobStatus.CancelRequested)
@@ -1029,10 +1142,14 @@ public sealed class DownloadJobServiceTests
     {
         private readonly Dictionary<string, StringBuilder> _logs = [];
 
+        public bool FailLogDeletion { get; init; }
+
         public string GetLogPath(Guid jobId) => $"mem://jobs/{jobId:N}.log";
 
         public string GetStepLogPath(Guid jobId, Guid stepId) =>
             $"mem://jobs/{jobId:N}/{stepId:N}.log";
+
+        public bool Exists(string logPath) => _logs.ContainsKey(logPath);
 
         public Task AppendAsync(string logPath, string content, CancellationToken cancellationToken = default)
         {
@@ -1044,6 +1161,28 @@ public sealed class DownloadJobServiceTests
 
             builder.Append(content);
             return Task.CompletedTask;
+        }
+
+        public Task<JobLogDeletionResult> DeleteJobLogsAsync(
+            Guid jobId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (FailLogDeletion)
+            {
+                return Task.FromResult(JobLogDeletionResult.Failure("无法删除日志文件：模拟的日志占用错误。"));
+            }
+
+            var taskLog = GetLogPath(jobId);
+            _logs.Remove(taskLog);
+
+            var stepLogPrefix = $"mem://jobs/{jobId:N}/";
+            foreach (var stepLog in _logs.Keys.Where(key => key.StartsWith(stepLogPrefix, StringComparison.Ordinal)).ToList())
+            {
+                _logs.Remove(stepLog);
+            }
+
+            return Task.FromResult(JobLogDeletionResult.Success());
         }
 
         public string Get(Guid jobId) => _logs.TryGetValue(GetLogPath(jobId), out var builder) ? builder.ToString() : string.Empty;

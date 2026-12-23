@@ -33,4 +33,33 @@ public sealed class FileJobLogWriter : IJobLogWriter
         await File.AppendAllTextAsync(logPath, content, new UTF8Encoding(false), cancellationToken)
             .ConfigureAwait(false);
     }
+
+    public Task<JobLogDeletionResult> DeleteJobLogsAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            var logPath = GetLogPath(jobId);
+            if (File.Exists(logPath))
+            {
+                File.Delete(logPath);
+            }
+
+            // Only the canonical directory owned by this job id is removed. This also
+            // cleans orphaned step logs that no longer have a matching JobSteps row.
+            var jobLogDirectory = Path.Combine(_logDirectory, jobId.ToString("N"));
+            if (Directory.Exists(jobLogDirectory))
+            {
+                Directory.Delete(jobLogDirectory, recursive: true);
+            }
+
+            return Task.FromResult(JobLogDeletionResult.Success());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return Task.FromResult(JobLogDeletionResult.Failure($"无法删除日志文件：{exception.Message}"));
+        }
+    }
 }

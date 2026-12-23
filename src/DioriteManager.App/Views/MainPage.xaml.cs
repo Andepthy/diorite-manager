@@ -604,20 +604,12 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-            Title = "移除视频",
-            Content = $"确定从播放列表中移除“{item.Title}”吗？\n只会移除播放列表条目，不会删除磁盘上的视频或字幕文件。",
-            PrimaryButtonText = "移除",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-            CornerRadius = new CornerRadius(10)
-        };
-
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary)
+        var confirmed = await ConfirmDestructiveActionAsync(
+            "移除视频",
+            "此操作不可撤销，将从播放列表中移除该条目。",
+            $"确定从播放列表中移除“{item.Title}”吗？\n只会移除播放列表条目和对应的任务记录，不会删除磁盘上的视频、字幕或日志文件。",
+            "移除");
+        if (confirmed)
         {
             await ViewModel.RemoveVideoAsync(item);
         }
@@ -689,19 +681,12 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-            Title = "删除模板",
-            Content = $"确定删除模板“{item.Name}”吗？\n已套用到播放列表的文本不会被修改。",
-            PrimaryButtonText = "删除",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-            CornerRadius = new CornerRadius(10)
-        };
-
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        var confirmed = await ConfirmDestructiveActionAsync(
+            "删除模板",
+            "此操作不可撤销，将永久删除这个模板。",
+            $"确定删除模板“{item.Name}”吗？\n已套用到播放列表的文本不会被修改。",
+            "删除");
+        if (confirmed)
         {
             await ViewModel.DeleteTemplateAsync(item);
         }
@@ -794,47 +779,39 @@ public sealed partial class MainPage : Page
 
     private MenuFlyout CreateJobContextMenu(JobListItemViewModel job)
     {
-        var removeItem = new MenuFlyoutItem
+        var deleteItem = new MenuFlyoutItem
         {
-            Text = "移除",
+            Text = "删除",
             Tag = job,
-            IsEnabled = job.CanRemove,
+            IsEnabled = job.CanDelete,
             Icon = new FontIcon { Glyph = "\uE74D" }
         };
-        if (!job.CanRemove)
+        if (!job.CanDelete)
         {
-            ToolTipService.SetToolTip(removeItem, "任务仍处于活动状态，结束后可以移除。");
+            ToolTipService.SetToolTip(deleteItem, "任务仍处于活动状态，结束后可以删除。");
         }
 
-        removeItem.Click += OnRemoveJobClick;
+        deleteItem.Click += OnDeleteJobClick;
         var menu = new MenuFlyout();
-        menu.Items.Add(removeItem);
+        menu.Items.Add(deleteItem);
         return menu;
     }
 
-    private async void OnRemoveJobClick(object sender, RoutedEventArgs e)
+    private async void OnDeleteJobClick(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: JobListItemViewModel job })
         {
             return;
         }
 
-        var dialog = new ContentDialog
+        var confirmed = await ConfirmDestructiveActionAsync(
+            "删除任务和日志",
+            "此操作不可撤销，将永久删除任务记录和磁盘上的日志文件。",
+            $"确定删除“{job.VideoTitle}”的这条任务吗？\n会删除数据库中的任务与步骤记录、任务日志和步骤日志；不会删除下载的视频、字幕，也不会更改视频的下载状态。",
+            "删除");
+        if (confirmed)
         {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-            Title = "移除任务记录",
-            Content = $"确定从日志中移除“{job.VideoTitle}”的这条任务记录吗？\n" +
-                "只会删除数据库中的任务和步骤记录，不会删除磁盘上的日志文件，也不会更改视频的下载状态。",
-            PrimaryButtonText = "移除",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-            CornerRadius = new CornerRadius(10)
-        };
-
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            await ViewModel.RemoveJobAsync(job);
+            await ViewModel.DeleteJobAsync(job);
         }
     }
 
@@ -863,23 +840,29 @@ public sealed partial class MainPage : Page
 
     private async Task ConfirmAndDeleteAsync(Guid playlistId, string playlistName)
     {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-            Title = "删除播放列表",
-            Content = $"确定要从数据库中删除播放列表“{playlistName}”吗？\n此操作仅移除数据库记录，不会删除磁盘上的视频或字幕文件。",
-            PrimaryButtonText = "删除",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-            CornerRadius = new CornerRadius(10)
-        };
-
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary)
+        var confirmed = await ConfirmDestructiveActionAsync(
+            "删除播放列表",
+            "此操作不可撤销，将永久删除这个播放列表。",
+            $"确定要从数据库中删除播放列表“{playlistName}”吗？\n会删除播放列表记录及对应的视频条目和任务记录，不会删除磁盘上的视频、字幕或日志文件。",
+            "删除");
+        if (confirmed)
         {
             await ViewModel.DeletePlaylistAsync(playlistId, playlistName);
         }
+    }
+
+    private async Task<bool> ConfirmDestructiveActionAsync(
+        string title,
+        string warningText,
+        string message,
+        string confirmButtonText)
+    {
+        var dialog = new DestructiveConfirmationDialog(title, warningText, message, confirmButtonText)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
 }

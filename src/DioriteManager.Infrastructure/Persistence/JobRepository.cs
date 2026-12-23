@@ -86,7 +86,7 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ConfigureAwait(false);
     }
 
-    public async Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var job = await dbContext.DownloadJobs

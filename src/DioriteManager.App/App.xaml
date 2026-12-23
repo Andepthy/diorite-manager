@@ -8,6 +8,17 @@
       <ResourceDictionary.MergedDictionaries>
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
       </ResourceDictionary.MergedDictionaries>
+      <!-- Destructive confirmation actions keep the native AccentButtonStyle template,
+           rounded corners, focus visuals and interaction states. Only the critical
+           fill and inverse foreground are substituted. -->
+      <Style
+        x:Key="DioriteDestructiveButtonStyle"
+        TargetType="Button"
+        BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="Background" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorInverseBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+      </Style>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

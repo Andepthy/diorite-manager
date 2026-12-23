@@ -42,7 +42,7 @@ public interface IDownloadJobService
         Guid jobId,
         CancellationToken cancellationToken = default);
 
-    Task<DownloadJobOperationResult> RemoveJobAsync(
+    Task<DownloadJobOperationResult> DeleteJobAsync(
         Guid jobId,
         CancellationToken cancellationToken = default);
 
@@ -392,7 +392,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         }
     }
 
-    public async Task<DownloadJobOperationResult> RemoveJobAsync(
+    public async Task<DownloadJobOperationResult> DeleteJobAsync(
         Guid jobId,
         CancellationToken cancellationToken = default)
     {
@@ -402,18 +402,35 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             var job = await _jobRepository.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
             if (job is null)
             {
-                return DownloadJobOperationResult.Failure("未找到要移除的任务记录。");
+                return DownloadJobOperationResult.Failure("未找到要删除的任务。");
             }
 
             if (job.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or
                 DownloadJobStatus.Running or DownloadJobStatus.CancelRequested)
             {
-                return DownloadJobOperationResult.Failure("只能移除已经结束的任务记录。");
+                return DownloadJobOperationResult.Failure("只能删除已经结束的任务。");
             }
 
-            return await _jobRepository.RemoveAsync(jobId, cancellationToken).ConfigureAwait(false)
-                ? DownloadJobOperationResult.Success(jobId, job.AttemptNumber)
-                : DownloadJobOperationResult.Failure("任务记录已不存在。");
+            // Delete logs first so a locked or otherwise undeletable log keeps the
+            // database record visible; the user can close the viewer and retry.
+            var logDeletion = await _logWriter.DeleteJobLogsAsync(jobId, cancellationToken).ConfigureAwait(false);
+            if (!logDeletion.IsSuccess)
+            {
+                return DownloadJobOperationResult.Failure(
+                    $"{logDeletion.ErrorMessage ?? "无法删除任务日志。"} 任务记录已保留，请关闭占用日志的程序后重试。");
+            }
+
+            try
+            {
+                return await _jobRepository.DeleteAsync(jobId, cancellationToken).ConfigureAwait(false)
+                    ? DownloadJobOperationResult.Success(jobId, job.AttemptNumber)
+                    : DownloadJobOperationResult.Failure("删除任务记录失败：记录已不存在或状态已变化。日志文件已删除。");
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return DownloadJobOperationResult.Failure(
+                    $"日志文件已删除，但删除任务记录失败：{exception.Message}");
+            }
         }
         finally
         {

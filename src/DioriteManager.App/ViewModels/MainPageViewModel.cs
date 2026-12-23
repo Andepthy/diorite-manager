@@ -792,25 +792,25 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
     }
 
-    public async Task RemoveJobAsync(JobListItemViewModel job)
+    public async Task DeleteJobAsync(JobListItemViewModel job)
     {
         try
         {
-            var result = await _downloadJobService.RemoveJobAsync(job.Id);
+            var result = await _downloadJobService.DeleteJobAsync(job.Id);
             if (result.IsSuccess)
             {
-                ShowInfo("已移除任务记录；磁盘上的日志文件已保留。");
+                ShowInfo("已删除任务记录及其日志文件。");
             }
             else
             {
-                ShowError(result.ErrorMessage ?? "移除任务记录失败。");
+                ShowError(result.ErrorMessage ?? "删除任务失败。");
             }
 
             await LoadJobsAsync();
         }
         catch (Exception exception)
         {
-            ShowError($"移除任务记录失败：{exception.Message}");
+            ShowError($"删除任务失败：{exception.Message}");
         }
     }
 
