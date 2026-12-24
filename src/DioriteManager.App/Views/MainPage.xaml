@@ -84,9 +84,9 @@
       <NavigationView.FooterMenuItems>
         <NavigationViewItem
           x:Name="LogsNavigationItem"
-          Content="任务"
-          AutomationProperties.Name="任务"
-          ToolTipService.ToolTip="任务">
+          Content="日志"
+          AutomationProperties.Name="日志"
+          ToolTipService.ToolTip="日志">
           <NavigationViewItem.Icon>
             <FontIcon Glyph="&#xE81C;" />
           </NavigationViewItem.Icon>
@@ -867,7 +867,7 @@
           </Grid.RowDefinitions>
 
           <TextBlock
-            Text="任务"
+            Text="日志"
             Style="{StaticResource TitleTextBlockStyle}"
             VerticalAlignment="Center" />
 
@@ -877,7 +877,7 @@
               SelectionMode="None"
               IsItemClickEnabled="False"
               Padding="0,0,0,8"
-              AutomationProperties.Name="任务记录">
+              AutomationProperties.Name="任务日志记录">
               <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                   <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -1098,11 +1098,11 @@
                 FontSize="28"
                 Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
               <TextBlock
-                Text="还没有任务"
+                Text="还没有日志"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
                 HorizontalAlignment="Center" />
               <TextBlock
-                Text="在播放列表的视频行菜单中选择“创建任务”开始下载或转录。"
+                Text="在播放列表的视频行菜单中选择“创建任务”，任务运行后在这里查看日志。"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Style="{StaticResource CaptionTextBlockStyle}"
                 TextAlignment="Center" />
@@ -1115,7 +1115,7 @@
               VerticalAlignment="Center"
               IsActive="{x:Bind ViewModel.IsLoadingJobs, Mode=OneWay}"
               Visibility="{x:Bind ViewModel.IsLoadingJobs, Mode=OneWay}"
-              AutomationProperties.Name="正在加载任务记录" />
+              AutomationProperties.Name="正在加载日志" />
           </Grid>
         </Grid>
 

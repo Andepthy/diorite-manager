@@ -12,7 +12,8 @@
   CornerRadius="10"
   PrimaryButtonClick="OnPrimaryButtonClick"
   mc:Ignorable="d">
-  <StackPanel x:Name="DialogRoot" Spacing="12" MinWidth="400" Padding="0,4,4,0">
+  <Grid x:Name="DialogRoot">
+    <StackPanel Spacing="12" MinWidth="400" Padding="0,4,4,0">
     <InfoBar
       IsOpen="{x:Bind ViewModel.HasGeneralError, Mode=OneWay}"
       IsClosable="False"
@@ -53,5 +54,16 @@
         TextWrapping="Wrap" />
     </StackPanel>
 
-  </StackPanel>
+    </StackPanel>
+    <Button
+      x:Name="FocusSink"
+      Width="1"
+      Height="1"
+      Opacity="0"
+      IsTabStop="False"
+      IsHitTestVisible="False"
+      HorizontalAlignment="Left"
+      VerticalAlignment="Top"
+      AutomationProperties.AccessibilityView="Raw" />
+  </Grid>
 </ContentDialog>

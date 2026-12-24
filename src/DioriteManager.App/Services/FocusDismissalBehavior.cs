@@ -28,7 +28,11 @@ internal static class FocusDismissalBehavior
 
                 if (!fallbackFocusTarget.Focus(FocusState.Pointer))
                 {
-                    FocusManager.TryMoveFocus(FocusNavigationDirection.Next);
+                    // A plain container is not programmatically focusable in WinUI. The
+                    // dedicated sink Button is used instead of TryMoveFocus, which would
+                    // jump to the first editable field in the page.
+                    fallbackFocusTarget.IsTabStop = true;
+                    fallbackFocusTarget.Focus(FocusState.Pointer);
                 }
             }),
             handledEventsToo: true);

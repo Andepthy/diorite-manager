@@ -14,11 +14,12 @@
   Closed="OnDialogClosed"
   PrimaryButtonClick="OnPrimaryButtonClick"
   mc:Ignorable="d">
-  <ScrollViewer
-    x:Name="FormScrollViewer"
-    VerticalScrollBarVisibility="Auto"
-    Padding="0,0,20,0"
-    MaxHeight="560">
+  <Grid x:Name="DialogRoot">
+    <ScrollViewer
+      x:Name="FormScrollViewer"
+      VerticalScrollBarVisibility="Auto"
+      Padding="0,0,20,0"
+      MaxHeight="560">
     <StackPanel Spacing="14" MinWidth="420" Padding="0,4,0,0">
       <!-- General error banner -->
       <InfoBar
@@ -136,5 +137,16 @@
           AutomationProperties.Name="LLM 翻译提示词" />
       </StackPanel>
     </StackPanel>
-  </ScrollViewer>
+    </ScrollViewer>
+    <Button
+      x:Name="FocusSink"
+      Width="1"
+      Height="1"
+      Opacity="0"
+      IsTabStop="False"
+      IsHitTestVisible="False"
+      HorizontalAlignment="Left"
+      VerticalAlignment="Top"
+      AutomationProperties.AccessibilityView="Raw" />
+  </Grid>
 </ContentDialog>

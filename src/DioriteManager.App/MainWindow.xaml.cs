@@ -37,7 +37,7 @@ public sealed partial class MainWindow : Window
         RootLayout.ActualThemeChanged += (_, _) => ApplyTitleBarCaptionButtons();
 
         ConfigureMinimumWindowSize();
-        FocusDismissalBehavior.Attach(RootLayout, RootFrame);
+        FocusDismissalBehavior.Attach(RootLayout, FocusSink);
 
         RootFrame.Navigate(typeof(MainPage));
     }

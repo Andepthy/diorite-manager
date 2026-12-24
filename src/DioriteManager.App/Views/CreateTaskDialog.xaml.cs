@@ -15,7 +15,7 @@ public sealed partial class CreateTaskDialog : ContentDialog
     {
         ViewModel = viewModel;
         InitializeComponent();
-        FocusDismissalBehavior.Attach(DialogRoot, this);
+        FocusDismissalBehavior.Attach(DialogRoot, FocusSink);
     }
 
     private void OnWindowContentSizeChanged(object sender, SizeChangedEventArgs args) => UpdateViewportHeight();

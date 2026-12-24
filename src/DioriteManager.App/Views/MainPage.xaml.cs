@@ -238,20 +238,22 @@ public sealed partial class MainPage : Page
 
     private void UpdateSelectedNavigationItem()
     {
-        object? target = ViewModel.ActiveSection switch
-        {
-            AppSection.Logs => LogsNavigationItem,
-            AppSection.Settings => SettingsNavigationItem,
-            _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
-                .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
-            _ => AllPlaylistsNavigationItem
-        };
+        var target = GetCurrentNavigationTarget();
 
         if (!ReferenceEquals(AppNavigationView.SelectedItem, target))
         {
             AppNavigationView.SelectedItem = target;
         }
     }
+
+    private object? GetCurrentNavigationTarget() => ViewModel.ActiveSection switch
+    {
+        AppSection.Logs => LogsNavigationItem,
+        AppSection.Settings => SettingsNavigationItem,
+        _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
+            .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
+        _ => AllPlaylistsNavigationItem
+    };
 
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
@@ -270,6 +272,14 @@ public sealed partial class MainPage : Page
             if (ReferenceEquals(item, AllPlaylistsNavigationItem))
             {
                 ViewModel.ShowAllPlaylists();
+            }
+            else if (ReferenceEquals(item, PlaylistNavigationGroup))
+            {
+                // Selecting the non-navigating group in compact mode opens the pane.
+                // Re-expand it so the flyout lists the explicit home and playlist entries.
+                PlaylistNavigationGroup.IsExpanded = true;
+                ViewModel.IsNavigationPaneOpen = true;
+                DispatcherQueue.TryEnqueue(() => PlaylistNavigationGroup.IsExpanded = true);
             }
             else if (ReferenceEquals(item, LogsNavigationItem))
             {
@@ -320,9 +330,9 @@ public sealed partial class MainPage : Page
     {
         if (ReferenceEquals(args.InvokedItemContainer, PlaylistNavigationGroup))
         {
-            // In compact mode this click opens the flyout pane instead of navigating;
-            // the explicit "所有播放列表" child item is the home entry.
             ViewModel.IsNavigationPaneOpen = true;
+            PlaylistNavigationGroup.IsExpanded = true;
+            DispatcherQueue.TryEnqueue(() => PlaylistNavigationGroup.IsExpanded = true);
             return;
         }
 

@@ -26,7 +26,7 @@
 | UI 框架 | WinUI 3 | Fluent Design、Windows 桌面 UI |
 | UI 描述 | XAML | 布局、样式、控件和数据绑定 |
 | UI 语言与字体回退 | 简体中文（`zh-CN`） | 包默认语言与中文界面一致，WinUI 默认字体据此回退到 Microsoft YaHei UI；页面、对话框和弹出菜单使用同一套中文字形，不硬编码字体族 |
-| 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示；“播放列表”分组只负责展开，子项“所有播放列表”是显式主页入口；任务页与设置位于页脚，模板库入口已移除 |
+| 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示；“播放列表”分组只负责展开，子项“所有播放列表”是显式主页入口；日志与设置位于页脚，模板库入口已移除 |
 | 播放列表主页 | WinUI 原生 `GridView` / `ListView` + `ProgressRing` | 启动默认进入“所有播放列表”，在大图标卡片网格与横向列表之间切换；封面与视频数来自播放列表摘要，缺失封面有占位、长名称单行省略；启动初始化期间显示居中的不确定进度环 |
 | 应用实例 | Windows App SDK `AppInstance` + 自定义 `Program.Main` | 自定义入口在 WinUI 启动前注册实例键；再次启动只重定向激活并退出，主实例恢复并聚焦已有窗口，不创建第二个主窗口 |
 | 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
@@ -40,7 +40,7 @@
 | 后台通信 | `System.Threading.Channels` | 任务队列与后台工作者之间的异步通信 |
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
-| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新；系统关联打开前解析打包虚拟路径的真实物理路径；任务页无手动刷新按钮，由任务事件自动更新；删除终态任务会同时删除任务日志、步骤日志及该任务的专属日志目录，失败时保留数据库记录可重试；日志筛选 / 搜索尚未实现 |
+| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新；系统关联打开前解析打包虚拟路径的真实物理路径；日志页无手动刷新按钮，由任务事件自动更新；删除终态任务会同时删除任务日志、步骤日志及该任务的专属日志目录，失败时保留数据库记录可重试；日志筛选 / 搜索尚未实现 |
 | 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 模型下拉含 16 个支持项（默认 `large-v3-turbo`），语言可自由输入（默认 `en`，留空自动检测），CUDA、`float16`、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；作为统一任务的可选步骤，可在创建时与下载一起勾选，由同一任务在下载完成后自动接续；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
 | 统一任务编排 | WinUI 原生 `SelectorBar` + 有序 `JobSteps` 工作流 | “创建任务”用一个对话框的下载 / 转录 / 翻译步骤页一次性设置；“将执行：下载 → 转录”摘要与“创建”按钮共享。创建时原子写入全部所选步骤，下载成功自动转交转录 worker，全部所选步骤成功才完成任务，失败 / 取消 / 中断后的后续步骤明确标记未执行。翻译页目前仅 WIP 占位并被创建校验拒绝 |
 | 应用内通知 | WinUI 原生 `InfoBar`（Error）+ 顶层覆盖层 | 仅错误通知；右上角固定红色严重性，约 6 秒自动关闭，也可手动关闭；设置自动保存、复制、创建、删除等成功操作静默；不引入系统 Toast 依赖 |

@@ -12,7 +12,7 @@ public sealed partial class EditVideoMetadataDialog : ContentDialog
     {
         ViewModel = viewModel;
         InitializeComponent();
-        FocusDismissalBehavior.Attach(DialogRoot, this);
+        FocusDismissalBehavior.Attach(DialogRoot, FocusSink);
     }
 
     private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
