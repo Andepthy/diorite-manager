@@ -57,7 +57,10 @@
   <PropertyGroup>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
-    <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
-    <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">True</PublishTrimmed>
+    <!-- The prerelease MSIX targets test machines without the .NET runtime installed. -->
+    <SelfContained Condition="'$(Configuration)' != 'Debug'">True</SelfContained>
+    <!-- WinUI 3, EF Core and CommunityToolkit rely on reflection. Trimming the
+         Release build removes startup-critical metadata and crashes on launch. -->
+    <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
 </Project>

@@ -113,6 +113,8 @@ dotnet test DioriteManager.sln --no-build
 dotnet build DioriteManager.sln -p:Platform=x64 --no-restore
 ```
 
+Release 发布构建是 .NET 自包含并保留 ReadyToRun，但禁用 IL trimming。WinUI 3、EF Core 与 CommunityToolkit 依赖反射所需的元数据，开启 trimming 会导致安装包启动即崩溃；请勿为追求体积重新开启 `PublishTrimmed`。
+
 还原本地 EF Core 工具并管理数据库迁移：
 
 ```powershell
