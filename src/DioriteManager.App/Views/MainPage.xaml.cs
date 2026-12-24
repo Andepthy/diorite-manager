@@ -273,14 +273,6 @@ public sealed partial class MainPage : Page
             {
                 ViewModel.ShowAllPlaylists();
             }
-            else if (ReferenceEquals(item, PlaylistNavigationGroup))
-            {
-                // Selecting the non-navigating group in compact mode opens the pane.
-                // Re-expand it so the flyout lists the explicit home and playlist entries.
-                PlaylistNavigationGroup.IsExpanded = true;
-                ViewModel.IsNavigationPaneOpen = true;
-                DispatcherQueue.TryEnqueue(() => PlaylistNavigationGroup.IsExpanded = true);
-            }
             else if (ReferenceEquals(item, LogsNavigationItem))
             {
                 _ = ViewModel.NavigateToLogsCommand.ExecuteAsync(null);
@@ -328,14 +320,10 @@ public sealed partial class MainPage : Page
 
     private async void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (ReferenceEquals(args.InvokedItemContainer, PlaylistNavigationGroup))
-        {
-            ViewModel.IsNavigationPaneOpen = true;
-            PlaylistNavigationGroup.IsExpanded = true;
-            DispatcherQueue.TryEnqueue(() => PlaylistNavigationGroup.IsExpanded = true);
-            return;
-        }
-
+        // PlaylistNavigationGroup is intentionally not handled here. NavigationView owns
+        // its toggle: inline in the expanded pane, or its child-only flyout when the
+        // compact pane is closed. Forcing the pane or IsExpanded from this handler
+        // replaces that small flyout with the whole navigation pane.
         if (args.InvokedItemContainer is NavigationViewItem { Tag: string tag } &&
             tag == NewPlaylistNavigationTag)
         {
