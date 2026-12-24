@@ -31,6 +31,7 @@ public sealed partial class MainPage : Page
     {
         ViewModel = App.Services.GetRequiredService<MainPageViewModel>();
         InitializeComponent();
+        UpdatePlaylistHomeEntry();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Playlists.CollectionChanged += OnPlaylistsCollectionChanged;
         SynchronizePlaylistNavigationItems();
@@ -69,6 +70,11 @@ public sealed partial class MainPage : Page
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainPageViewModel.IsNavigationPaneOpen))
+        {
+            UpdatePlaylistHomeEntry();
+        }
+
         if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) ||
             e.PropertyName == nameof(MainPageViewModel.SelectedPlaylistItem))
         {
@@ -89,6 +95,22 @@ public sealed partial class MainPage : Page
         if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) && ViewModel.IsSettingsSectionVisible)
         {
             DispatcherQueue.TryEnqueue(UpdateSettingsContentWidth);
+        }
+    }
+
+    private void UpdatePlaylistHomeEntry()
+    {
+        // When the full pane is visible, the "播放列表" group itself is the home entry.
+        // The explicit child is only needed in the closed compact pane's child flyout.
+        var isPaneOpen = ViewModel.IsNavigationPaneOpen;
+        PlaylistNavigationGroup.SelectsOnInvoked = isPaneOpen;
+        AllPlaylistsNavigationItem.Visibility = isPaneOpen
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        if (ViewModel.ActiveSection == AppSection.Playlists && ViewModel.SelectedPlaylistItem is null)
+        {
+            SynchronizeNavigationSelection();
         }
     }
 
@@ -252,7 +274,7 @@ public sealed partial class MainPage : Page
         AppSection.Settings => SettingsNavigationItem,
         _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
             .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
-        _ => AllPlaylistsNavigationItem
+        _ => ViewModel.IsNavigationPaneOpen ? PlaylistNavigationGroup : AllPlaylistsNavigationItem
     };
 
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -272,6 +294,23 @@ public sealed partial class MainPage : Page
             if (ReferenceEquals(item, AllPlaylistsNavigationItem))
             {
                 ViewModel.ShowAllPlaylists();
+            }
+            else if (ReferenceEquals(item, PlaylistNavigationGroup))
+            {
+                if (ViewModel.IsNavigationPaneOpen)
+                {
+                    ViewModel.ShowAllPlaylists();
+                    // Selecting the parent makes NavigationView collapse it. Keep the
+                    // playlist shortcuts visible while the home entry is selected.
+                    PlaylistNavigationGroup.IsExpanded = true;
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (ViewModel.IsNavigationPaneOpen)
+                        {
+                            PlaylistNavigationGroup.IsExpanded = true;
+                        }
+                    });
+                }
             }
             else if (ReferenceEquals(item, LogsNavigationItem))
             {
@@ -320,10 +359,6 @@ public sealed partial class MainPage : Page
 
     private async void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        // PlaylistNavigationGroup is intentionally not handled here. NavigationView owns
-        // its toggle: inline in the expanded pane, or its child-only flyout when the
-        // compact pane is closed. Forcing the pane or IsExpanded from this handler
-        // replaces that small flyout with the whole navigation pane.
         if (args.InvokedItemContainer is NavigationViewItem { Tag: string tag } &&
             tag == NewPlaylistNavigationTag)
         {
