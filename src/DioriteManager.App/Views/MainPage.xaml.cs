@@ -369,6 +369,7 @@ public sealed partial class MainPage : Page
             if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } created)
             {
                 await ViewModel.RefreshPlaylistsAsync(created.Id);
+                ViewModel.ShowInfo($"已创建播放列表“{created.Name}”。");
             }
         }
         catch (Exception exception)
@@ -435,6 +436,7 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editor.CreatedJobId.HasValue)
         {
             await ViewModel.RefreshCurrentPlaylistAsync();
+            ViewModel.ShowInfo($"已创建任务（{item.Title}）。");
         }
     }
 
@@ -495,6 +497,7 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editor.SavedDetail is { } updated)
         {
             ViewModel.ApplyPlaylistDetail(updated);
+            ViewModel.ShowInfo("已保存视频元数据。");
         }
     }
 
@@ -502,7 +505,7 @@ public sealed partial class MainPage : Page
     {
         if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
-        CopyVideoText(item.Url, "该视频没有可用的 URL。");
+            CopyVideoText(item.Url, "该视频没有可用的 URL。", "已复制视频 URL。");
         }
     }
 
@@ -519,7 +522,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        CopyVideoText(item.Title, "该视频没有可用的标题。");
+        CopyVideoText(item.Title, "该视频没有可用的标题。", "已复制视频标题。");
     }
 
     private void OnCopyVideoDescriptionMenuClick(object sender, RoutedEventArgs e)
@@ -535,7 +538,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        CopyVideoText(item.Description, "该视频没有可复制的原始说明。");
+        CopyVideoText(item.Description, "该视频没有可复制的原始说明。", "已复制视频原始说明。");
     }
 
     private void OnCopyGeneratedDescriptionMenuClick(object sender, RoutedEventArgs e)
@@ -552,7 +555,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        CopyVideoText(rendered.Text, "模板生成的简介为空。");
+        CopyVideoText(rendered.Text, "模板生成的简介为空。", "已复制由模板生成的简介。");
     }
 
     private void OnCopyChaptersMenuClick(object sender, RoutedEventArgs e)
@@ -570,7 +573,8 @@ public sealed partial class MainPage : Page
 
         CopyVideoText(
             item.Chapters.Count == 0 ? null : VideoChapterTextFormatter.Format(item.Chapters),
-            "该视频没有章节目录。");
+            "该视频没有章节目录。",
+            "已复制章节时间戳。");
     }
 
     private async void OnRefreshVideoMetadataMenuClick(object sender, RoutedEventArgs e)
@@ -581,7 +585,7 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void CopyVideoText(string? text, string emptyMessage)
+    private void CopyVideoText(string? text, string emptyMessage, string successMessage)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -595,6 +599,7 @@ public sealed partial class MainPage : Page
             package.SetText(text);
             Clipboard.SetContent(package);
             Clipboard.Flush();
+            ViewModel.ShowInfo(successMessage);
         }
         catch (Exception exception)
         {
@@ -786,6 +791,7 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } updated)
         {
             await ViewModel.RefreshPlaylistsAsync(updated.Id);
+            ViewModel.ShowInfo($"已更新播放列表“{updated.Name}”。");
         }
     }
 

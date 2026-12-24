@@ -75,6 +75,9 @@ public sealed partial class MainPageViewModel : ObservableObject
     public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
+    public partial bool IsStatusError { get; set; }
+
+    [ObservableProperty]
     public partial bool IsStatusOpen { get; set; }
 
     [ObservableProperty]
@@ -400,6 +403,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             ApplyPlaylistDetail(result.Value);
+            ShowInfo($"已将“{item.Title}”的状态更改为{(status == PlaylistItemStatus.Completed ? "已完成" : "未下载")}。");
         }
         catch (Exception ex)
         {
@@ -425,6 +429,7 @@ public sealed partial class MainPageViewModel : ObservableObject
 
             ApplyPlaylistDetail(result.Value);
             await RefreshPlaylistsAsync(playlist.Id);
+            ShowInfo($"已从播放列表移除“{item.Title}”（未删除磁盘文件）。");
         }
         catch (Exception ex)
         {
@@ -491,6 +496,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
+            ShowInfo($"已删除播放列表“{name}”的数据库记录（未删除磁盘文件）。");
         }
         catch (Exception ex)
         {
@@ -498,9 +504,20 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
     }
 
+    public void ShowInfo(string message)
+    {
+        ShowStatus(message, isError: false);
+    }
+
     public void ShowError(string message)
     {
+        ShowStatus(message, isError: true);
+    }
+
+    private void ShowStatus(string message, bool isError)
+    {
         StatusMessage = message;
+        IsStatusError = isError;
         IsStatusOpen = true;
 
         _statusDismissal?.Cancel();
@@ -508,7 +525,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         _statusDismissal = dismissal;
         _ = DismissStatusAfterDelayAsync(
             dismissal,
-            TimeSpan.FromSeconds(6));
+            isError ? TimeSpan.FromSeconds(6) : TimeSpan.FromSeconds(4));
     }
 
     private async Task DismissStatusAfterDelayAsync(CancellationTokenSource dismissal, TimeSpan delay)
@@ -621,7 +638,11 @@ public sealed partial class MainPageViewModel : ObservableObject
         try
         {
             var result = await _downloadJobService.CancelJobAsync(job.Id);
-            if (!result.IsSuccess)
+            if (result.IsSuccess)
+            {
+                ShowInfo(job.StatusText == "排队中" ? "已取消排队中的任务。" : "正在取消下载任务…");
+            }
+            else
             {
                 ShowError(result.ErrorMessage ?? "取消任务失败。");
             }
@@ -643,7 +664,11 @@ public sealed partial class MainPageViewModel : ObservableObject
         try
         {
             var result = await _downloadJobService.RetryJobAsync(job.Id);
-            if (!result.IsSuccess)
+            if (result.IsSuccess)
+            {
+                ShowInfo($"已重新排队任务（第 {result.AttemptNumber} 次尝试）。");
+            }
+            else
             {
                 ShowError(result.ErrorMessage ?? "重试任务失败。");
             }
@@ -665,7 +690,11 @@ public sealed partial class MainPageViewModel : ObservableObject
         try
         {
             var result = await _downloadJobService.DeleteJobAsync(job.Id);
-            if (!result.IsSuccess)
+            if (result.IsSuccess)
+            {
+                ShowInfo("已删除任务记录及其日志文件。");
+            }
+            else
             {
                 ShowError(result.ErrorMessage ?? "删除任务失败。");
             }
@@ -702,9 +731,19 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             await RefreshPlaylistsAsync(playlist.Id);
+            var message = result.AddedCount > 0
+                ? $"同步完成，新增 {result.AddedCount} 个视频，共 {result.TotalItemCount} 个视频。"
+                : $"同步完成，没有新增视频，共 {result.TotalItemCount} 个视频。";
+            if (!string.IsNullOrWhiteSpace(result.WarningMessage))
+            {
+                message = $"{message} {result.WarningMessage}";
+            }
+
+            ShowInfo(message);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
+            ShowInfo("已取消同步。");
         }
         catch (Exception exception)
         {
@@ -852,6 +891,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             ApplyPlaylistDetail(result.Value);
+            ShowInfo($"已重新获取“{item.Title}”的视频数据。");
         }
         catch (Exception exception)
         {
