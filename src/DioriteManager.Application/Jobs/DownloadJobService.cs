@@ -211,6 +211,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             Options = CloneOptions(options.Download),
             TranscriptionVadFilter = options.Transcription.VadFilter,
             TranscriptionUseBatched = options.Transcription.UseBatched,
+            TranscriptionModel = options.Transcription.Model.Trim(),
+            TranscriptionLanguage = options.Transcription.Language.Trim(),
             Status = DownloadJobStatus.Queued,
             CreatedAtUtc = _timeProvider.GetUtcNow()
         };
@@ -375,6 +377,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 Kind = original.Kind,
                 TranscriptionVadFilter = original.TranscriptionVadFilter,
                 TranscriptionUseBatched = original.TranscriptionUseBatched,
+                TranscriptionModel = original.TranscriptionModel,
+                TranscriptionLanguage = original.TranscriptionLanguage,
                 Status = DownloadJobStatus.Queued,
                 AttemptNumber = nextAttempt,
                 RetryOfJobId = original.Id,
@@ -1161,7 +1165,9 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                             stagingDirectory,
                             settings.FasterWhisperPath,
                             context.Job.TranscriptionVadFilter,
-                            context.Job.TranscriptionUseBatched);
+                            context.Job.TranscriptionUseBatched,
+                            context.Job.TranscriptionModel,
+                            context.Job.TranscriptionLanguage);
                         var outputChannel = Channel.CreateUnbounded<ProcessOutputLine>(
                             new UnboundedChannelOptions
                             {
@@ -1625,7 +1631,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         $"audioStream={options.IncludeAudioStream}, audioFormat={options.AudioFormatId ?? "(legacy selector)"}";
 
     private static string DescribeTranscriptionOptions(DownloadJob job) =>
-        $"model=large-v3-turbo, device=cuda, compute_type=float16, language=en, task=transcribe, " +
+        $"model={job.TranscriptionModel}, device=cuda, compute_type=float16, " +
+        $"language={(string.IsNullOrWhiteSpace(job.TranscriptionLanguage) ? "auto" : job.TranscriptionLanguage)}, task=transcribe, " +
         $"sentence=true, vad_filter={job.TranscriptionVadFilter}, vad_method=silero_v5_fw, " +
         $"batched={job.TranscriptionUseBatched}, beam_size=5, best_of=5, temperature=0, " +
         $"condition_on_previous_text=true";

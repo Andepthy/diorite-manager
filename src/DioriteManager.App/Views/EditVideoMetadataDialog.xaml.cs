@@ -1,4 +1,5 @@
 using DioriteManager.App.ViewModels;
+using DioriteManager.App.Services;
 using Microsoft.UI.Xaml.Controls;
 
 namespace DioriteManager.App.Views;
@@ -11,6 +12,7 @@ public sealed partial class EditVideoMetadataDialog : ContentDialog
     {
         ViewModel = viewModel;
         InitializeComponent();
+        FocusDismissalBehavior.Attach(DialogRoot, this);
     }
 
     private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)

@@ -340,6 +340,8 @@ public sealed class JobRepositoryTests : IDisposable
             Kind = JobKind.Transcription,
             TranscriptionVadFilter = false,
             TranscriptionUseBatched = true,
+            TranscriptionModel = "small.en",
+            TranscriptionLanguage = "Chinese",
             CreatedAtUtc = now
         };
         var step = new JobStep
@@ -364,6 +366,8 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.Equal(JobKind.Transcription, reloaded!.Kind);
         Assert.False(reloaded.TranscriptionVadFilter);
         Assert.True(reloaded.TranscriptionUseBatched);
+        Assert.Equal("small.en", reloaded.TranscriptionModel);
+        Assert.Equal("Chinese", reloaded.TranscriptionLanguage);
         Assert.Equal(@"C:\Subtitles\01.srt", reloaded.TranscriptionOutputPath);
         Assert.Equal(PlaylistItemStatus.Transcribing, (await GetItemAsync(seeded.ItemIds[0])).Status);
 

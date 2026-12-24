@@ -3,7 +3,7 @@
 > 项目：Diorite Manager
 > 文档状态：初始技术决策（Draft for implementation）
 > 适用范围：Windows 桌面应用，面向本机视频下载、转录、字幕处理与自动化工作流
-> 最后核对：2026-12-23
+> 最后核对：2026-12-24
 
 ## 1. 产品技术定位
 
@@ -26,7 +26,7 @@
 | UI 框架 | WinUI 3 | Fluent Design、Windows 桌面 UI |
 | UI 描述 | XAML | 布局、样式、控件和数据绑定 |
 | UI 语言与字体回退 | 简体中文（`zh-CN`） | 包默认语言与中文界面一致，WinUI 默认字体据此回退到 Microsoft YaHei UI；页面、对话框和弹出菜单使用同一套中文字形，不硬编码字体族 |
-| 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示；选中“播放列表”分组进入主页，子项进入详情 |
+| 应用壳 | WinUI `TitleBar` + `NavigationView` | 标题栏内置可动画的面板开关；原生 NavigationView 提供分层分组、展开 / 收起过渡和选中指示；“播放列表”分组只负责展开，子项“所有播放列表”是显式主页入口；任务页与设置位于页脚，模板库入口已移除 |
 | 播放列表主页 | WinUI 原生 `GridView` / `ListView` + `ProgressRing` | 启动默认进入“所有播放列表”，在大图标卡片网格与横向列表之间切换；封面与视频数来自播放列表摘要，缺失封面有占位、长名称单行省略；启动初始化期间显示居中的不确定进度环 |
 | 应用实例 | Windows App SDK `AppInstance` + 自定义 `Program.Main` | 自定义入口在 WinUI 启动前注册实例键；再次启动只重定向激活并退出，主实例恢复并聚焦已有窗口，不创建第二个主窗口 |
 | 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
@@ -40,13 +40,13 @@
 | 后台通信 | `System.Threading.Channels` | 任务队列与后台工作者之间的异步通信 |
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
-| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新；系统关联打开前解析打包虚拟路径的真实物理路径；日志页删除终态任务会同时删除任务日志、步骤日志及该任务的专属日志目录，失败时保留数据库记录可重试；日志筛选 / 搜索尚未实现 |
-| 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 已按用户旧工作流与本机 CLI 核实：`large-v3-turbo`、CUDA、`float16`、英语、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；作为统一任务的可选步骤，可在创建时与下载一起勾选，由同一任务在下载完成后自动接续；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
+| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新；系统关联打开前解析打包虚拟路径的真实物理路径；任务页无手动刷新按钮，由任务事件自动更新；删除终态任务会同时删除任务日志、步骤日志及该任务的专属日志目录，失败时保留数据库记录可重试；日志筛选 / 搜索尚未实现 |
+| 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 模型下拉含 16 个支持项（默认 `large-v3-turbo`），语言可自由输入（默认 `en`，留空自动检测），CUDA、`float16`、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；作为统一任务的可选步骤，可在创建时与下载一起勾选，由同一任务在下载完成后自动接续；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
 | 统一任务编排 | WinUI 原生 `SelectorBar` + 有序 `JobSteps` 工作流 | “创建任务”用一个对话框的下载 / 转录 / 翻译步骤页一次性设置；“将执行：下载 → 转录”摘要与“创建”按钮共享。创建时原子写入全部所选步骤，下载成功自动转交转录 worker，全部所选步骤成功才完成任务，失败 / 取消 / 中断后的后续步骤明确标记未执行。翻译页目前仅 WIP 占位并被创建校验拒绝 |
-| 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
+| 应用内通知 | WinUI 原生 `InfoBar`（Error）+ 顶层覆盖层 | 仅错误通知；右上角固定红色严重性，约 6 秒自动关闭，也可手动关闭；设置自动保存、复制、创建、删除等成功操作静默；不引入系统 Toast 依赖 |
 | 任务状态图标 | WinUI `InfoBar` 同源叠层符号 + `ProgressRing` | 完成 / 失败使用与 `InfoBar` 相同的 16 DIP 原生圆底和勾 / 叉符号及严重性主题色；活动状态使用 16 DIP 不确定进度，避免手绘图标与通知不一致 |
 | 删除确认 | WinUI 原生 `ContentDialog` + `InfoBar`（Error）+ 基于 `AccentButtonStyle` 的 critical 危险按钮 | 所有删除 / 移除确认使用红色警示条和单一的红色主操作；沿用原生模板、圆角、反色前景；取消按钮保持中性原生样式并取得初始焦点，避免两个填充按钮同时竞争注意力 |
-| 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后自动写入 `appsettings.json`；主题立即应用，无保存按钮 |
+| 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后静默写入 `appsettings.json`，仅失败提示；主题立即应用，无保存按钮；关于卡片显示图标、版本、版权和“打开 GitHub”（系统默认浏览器） |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
 | 单元测试 | xUnit | 核心逻辑、状态机和任务调度测试 |
 | 开发环境 | VS Code + .NET SDK | 日常开发，不强制使用 Visual Studio IDE |
@@ -108,8 +108,8 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
 | 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
-| 任务步骤与尝试记录 | SQLite | 新任务使用 `DownloadJobs.Kind=Workflow`，在其 `JobSteps` 中按 `Sequence` 原子写入全部所选步骤（Download / Transcribe；Translate 枚举预留但不可执行），由同一任务行保存聚合状态和转录选项 / 输出路径。历史 `Kind=Download` / `Kind=Transcription` 单步骤行继续兼容。重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的同 `Kind` 行并重建原步骤类型；状态变更、恢复、`SucceededWithWarning`、`Skipped` 和专属日志路径均已落库；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项。本轮复用已有表，无需新增数据库迁移 |
-| 模板库 | SQLite | 独立 `Templates` 表以 `Kind` 区分简介文本 / 翻译提示词，含名称、正文、创建 / 更新时间；可在模板库页面 CRUD 并在播放列表编辑器套用。播放列表仍保存自己的模板文本快照，原视频简介占位符渲染与复制行为不变 |
+| 任务步骤与尝试记录 | SQLite | 新任务使用 `DownloadJobs.Kind=Workflow`，在其 `JobSteps` 中按 `Sequence` 原子写入全部所选步骤（Download / Transcribe；Translate 枚举预留但不可执行），由同一任务行保存聚合状态、VAD / batched、模型、语言和转录输出路径。历史 `Kind=Download` / `Kind=Transcription` 单步骤行继续兼容。重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的同 `Kind` 行并重建原步骤类型；状态变更、恢复、`SucceededWithWarning`、`Skipped` 和专属日志路径均已落库；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项。迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 增加模型 / 语言列并删除模板库表 |
+| 模板文本 | SQLite（仅播放列表字段） | 简介文本模板与 LLM 翻译提示词直接保存在 `Playlist.DescriptionTemplate` / `TranslationPromptTemplate`；不设独立模板库、套用关系或 `Templates` 表。迁移会删除遗留表，保留播放列表文本与占位符渲染 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
@@ -184,7 +184,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 5. **LLM 服务和模型**：由用户配置 Provider、API 地址、模型和提示词；不要硬编码单一供应商。
 6. **备份与恢复体验**：数据库备份频率、工作文件清理策略和恢复界面。
 
-已确认项：faster-whisper-xxl 使用本机 1.1.1 的实际 CLI；默认模型 / CUDA / float16 / 英语 / `--batched` / VAD 等约定及 `0xC0000409` 容错按用户旧工作流与 `--help` 输出固定，详见 `ARCHITECTURE.md` 9.1。进度文本尚不解析为百分比，因此 UI 使用不确定动画，不猜测数值。
+已确认项：faster-whisper-xxl 使用本机 1.1.1 的实际 CLI；模型（默认 `large-v3-turbo`，下拉 16 项）与语言（默认 `en`，留空自动检测）由用户选择，CUDA / float16 / `--batched` / VAD 等其他参数及 `0xC0000409` 容错按用户旧工作流与 `--help` 输出固定，详见 `ARCHITECTURE.md` 9.1。进度文本尚不解析为百分比，因此 UI 使用不确定动画，不猜测数值。
 
 ## 8. 官方参考
 

@@ -75,6 +75,20 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TranscriptionLanguage")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("en");
+
+                    b.Property<string>("TranscriptionModel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("large-v3-turbo");
+
                     b.Property<string>("TranscriptionOutputPath")
                         .HasMaxLength(1024)
                         .HasColumnType("TEXT");
@@ -261,40 +275,6 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_PlaylistItems_PlaylistId_VideoId");
 
                     b.ToTable("PlaylistItems", (string)null);
-                });
-
-            modelBuilder.Entity("DioriteManager.Core.Templates.Template", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Content")
-                        .IsRequired()
-                        .HasMaxLength(16000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("CreatedAtUtc")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("Kind")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(160)
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("UpdatedAtUtc")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Kind", "Name")
-                        .IsUnique()
-                        .HasDatabaseName("IX_Templates_Kind_Name");
-
-                    b.ToTable("Templates", (string)null);
                 });
 
             modelBuilder.Entity("DioriteManager.Core.Videos.Video", b =>

@@ -31,8 +31,14 @@ public static class TaskWorkflowValidation
             return "至少选择一个任务步骤。";
         }
 
-        return options.HasDownloadStep
-            ? DownloadJobValidation.ValidateForCreation(options.Download)
+        if (options.HasDownloadStep &&
+            DownloadJobValidation.ValidateForCreation(options.Download) is { } downloadError)
+        {
+            return downloadError;
+        }
+
+        return options.Transcribe
+            ? TranscriptionJobValidation.Validate(options.Transcription)
             : null;
     }
 }

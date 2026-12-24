@@ -60,6 +60,20 @@ public sealed class FasterWhisperAdapterTests : IDisposable
     }
 
     [Fact]
+    public void BuildArguments_UsesSelectedModelAndLanguageAndOmitsEmptyLanguage()
+    {
+        var custom = FasterWhisperAdapter.BuildArguments(
+            Request(model: "small.en", language: "Chinese")).ToList();
+        AssertPairs(custom, "--model", "small.en");
+        AssertPairs(custom, "--language", "Chinese");
+
+        var autoDetect = FasterWhisperAdapter.BuildArguments(
+            Request(model: "large-v3", language: "  ")).ToList();
+        AssertPairs(autoDetect, "--model", "large-v3");
+        Assert.DoesNotContain("--language", autoDetect);
+    }
+
+    [Fact]
     public async Task TranscribeAsync_AcceptsKnownCrashWhenNonEmptySrtExists()
     {
         var runner = new StubProcessRunner((request, _) =>
@@ -145,8 +159,12 @@ public sealed class FasterWhisperAdapterTests : IDisposable
         Assert.Equal(Path.GetFullPath(ExecutablePath), FasterWhisperExecutable.Resolve(ExecutablePath));
     }
 
-    private FasterWhisperTranscriptionRequest Request(bool useBatched = true, bool vadFilter = true) =>
-        new(VideoPath, OutputDirectory, ExecutablePath, vadFilter, useBatched);
+    private FasterWhisperTranscriptionRequest Request(
+        bool useBatched = true,
+        bool vadFilter = true,
+        string model = "large-v3-turbo",
+        string language = "en") =>
+        new(VideoPath, OutputDirectory, ExecutablePath, vadFilter, useBatched, model, language);
 
     private static ProcessRunResult Result(int exitCode, string stdout = "", string stderr = "") =>
         new(ProcessRunStatus.Completed, exitCode, stdout, stderr, TimeSpan.FromSeconds(2), false, false);

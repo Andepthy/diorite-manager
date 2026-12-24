@@ -11,105 +11,111 @@
   DefaultButton="Primary"
   CornerRadius="10"
   Opened="OnDialogOpened"
+  Closed="OnDialogClosed"
   IsPrimaryButtonEnabled="{x:Bind ViewModel.CanCreateTask, Mode=OneWay}"
   PrimaryButtonClick="OnPrimaryButtonClick"
   mc:Ignorable="d">
-  <Grid Width="470" RowSpacing="12">
+  <Grid x:Name="DialogRoot" Width="470" RowSpacing="12">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <StackPanel Spacing="4">
-      <TextBlock
-        Text="{x:Bind ViewModel.VideoTitle}"
-        Style="{StaticResource BodyStrongTextBlockStyle}"
-        TextTrimming="CharacterEllipsis" />
-      <TextBlock
-        Text="选择要执行的步骤；创建后应用会按顺序自动完成。"
-        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-        Style="{StaticResource CaptionTextBlockStyle}" />
-    </StackPanel>
+    <TextBlock
+      Text="{x:Bind ViewModel.VideoTitle}"
+      Style="{StaticResource BodyStrongTextBlockStyle}"
+      TextTrimming="CharacterEllipsis" />
 
     <InfoBar
       Grid.Row="1"
       IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+      Visibility="{x:Bind ViewModel.HasError, Mode=OneWay}"
       IsClosable="False"
       Severity="Error"
       Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}" />
 
-    <SelectorBar
-      x:Name="StepSelector"
+    <TabView
+      x:Name="StepTabs"
       Grid.Row="2"
-      SelectionChanged="OnStepSelectionChanged"
+      IsAddTabButtonVisible="False"
+      CanDragTabs="False"
+      CanReorderTabs="False"
+      TabWidthMode="SizeToContent"
+      SelectedIndex="{x:Bind ViewModel.SelectedTabIndex, Mode=TwoWay}"
       AutomationProperties.Name="任务步骤">
-      <SelectorBarItem
-        x:Name="DownloadTabItem"
-        Text="下载"
-        AutomationProperties.Name="下载步骤">
-        <SelectorBarItem.Icon>
-          <FontIcon Glyph="&#xE896;" />
-        </SelectorBarItem.Icon>
-      </SelectorBarItem>
-      <SelectorBarItem
-        x:Name="TranscriptionTabItem"
-        Text="转录"
-        AutomationProperties.Name="转录步骤">
-        <SelectorBarItem.Icon>
-          <FontIcon Glyph="&#xE720;" />
-        </SelectorBarItem.Icon>
-      </SelectorBarItem>
-      <SelectorBarItem
-        x:Name="TranslationTabItem"
-        Text="翻译"
-        AutomationProperties.Name="翻译步骤">
-        <SelectorBarItem.Icon>
-          <FontIcon Glyph="&#xE8C1;" />
-        </SelectorBarItem.Icon>
-      </SelectorBarItem>
-    </SelectorBar>
+      <TabViewItem IsClosable="False" AutomationProperties.Name="下载步骤">
+        <TabViewItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE896;" FontSize="16" />
+            <TextBlock Text="下载" />
+          </StackPanel>
+        </TabViewItem.Header>
+      </TabViewItem>
+      <TabViewItem IsClosable="False" AutomationProperties.Name="转录步骤">
+        <TabViewItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE720;" FontSize="16" />
+            <TextBlock Text="转录" />
+          </StackPanel>
+        </TabViewItem.Header>
+      </TabViewItem>
+      <TabViewItem IsClosable="False" AutomationProperties.Name="翻译步骤">
+        <TabViewItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE8C1;" FontSize="16" />
+            <TextBlock Text="翻译" />
+          </StackPanel>
+        </TabViewItem.Header>
+      </TabViewItem>
+    </TabView>
 
     <ScrollViewer
       Grid.Row="3"
       VerticalScrollBarVisibility="Auto"
-      MaxHeight="390"
-      Padding="0,2,2,2">
+      HorizontalScrollBarVisibility="Disabled"
+      Padding="0,2,8,2">
       <Grid>
         <!-- Download stage -->
         <StackPanel
           Spacing="10"
           Visibility="{x:Bind ViewModel.IsDownloadTabSelected, Mode=OneWay}">
           <StackPanel
-            Orientation="Horizontal"
             Spacing="8"
-            Visibility="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}">
-            <ProgressRing
-              Width="18"
-              Height="18"
-              IsActive="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}" />
-            <TextBlock
-              Text="正在从 yt-dlp 获取可用格式…"
-              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-              VerticalAlignment="Center" />
+            Visibility="{x:Bind ViewModel.ShowDownloadStatus, Mode=OneWay}">
+            <StackPanel
+              Orientation="Horizontal"
+              Spacing="8"
+              Visibility="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}">
+              <ProgressRing
+                Width="18"
+                Height="18"
+                IsActive="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}" />
+              <TextBlock
+                Text="正在从 yt-dlp 获取可用格式…"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                VerticalAlignment="Center" />
+            </StackPanel>
+            <InfoBar
+              IsOpen="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
+              Visibility="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
+              IsClosable="False"
+              Severity="Error"
+              Message="{x:Bind ViewModel.FormatLoadError, Mode=OneWay}" />
+            <Button
+              Content="重新获取格式"
+              Command="{x:Bind ViewModel.RetryFormatsCommand}"
+              Visibility="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
+              HorizontalAlignment="Left" />
+            <InfoBar
+              IsOpen="{x:Bind ViewModel.HasFormatNotice, Mode=OneWay}"
+              Visibility="{x:Bind ViewModel.HasFormatNotice, Mode=OneWay}"
+              IsClosable="False"
+              Severity="Informational"
+              Message="{x:Bind ViewModel.FormatNotice, Mode=OneWay}" />
           </StackPanel>
-          <InfoBar
-            IsOpen="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
-            IsClosable="False"
-            Severity="Error"
-            Message="{x:Bind ViewModel.FormatLoadError, Mode=OneWay}" />
-          <Button
-            Content="重新获取格式"
-            Command="{x:Bind ViewModel.RetryFormatsCommand}"
-            Visibility="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
-            HorizontalAlignment="Left" />
-          <InfoBar
-            IsOpen="{x:Bind ViewModel.HasFormatNotice, Mode=OneWay}"
-            IsClosable="False"
-            Severity="Informational"
-            Message="{x:Bind ViewModel.FormatNotice, Mode=OneWay}" />
 
           <CheckBox
             Content="下载视频"
@@ -120,10 +126,6 @@
           <CheckBox
             Content="下载说明"
             IsChecked="{x:Bind ViewModel.DownloadDescription, Mode=TwoWay}" />
-          <TextBlock
-            Text="三项都不勾选时会跳过下载步骤。"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Style="{StaticResource CaptionTextBlockStyle}" />
 
           <Border
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -266,16 +268,16 @@
                   Grid.Column="1"
                   HorizontalAlignment="Stretch"
                   ItemsSource="{x:Bind ViewModel.TranscriptionModelOptions}"
-                  SelectedIndex="0"
+                  SelectedIndex="{x:Bind ViewModel.SelectedTranscriptionModelIndex, Mode=TwoWay}"
                   IsEnabled="{x:Bind ViewModel.EnableTranscription, Mode=OneWay}"
                   AutomationProperties.Name="转录模型" />
                 <TextBlock Grid.Row="1" Text="语言" VerticalAlignment="Center" />
-                <ComboBox
+                <TextBox
                   Grid.Row="1"
                   Grid.Column="1"
                   HorizontalAlignment="Stretch"
-                  ItemsSource="{x:Bind ViewModel.TranscriptionLanguageOptions}"
-                  SelectedIndex="0"
+                  Text="{x:Bind ViewModel.TranscriptionLanguage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                  PlaceholderText="留空自动检测"
                   IsEnabled="{x:Bind ViewModel.EnableTranscription, Mode=OneWay}"
                   AutomationProperties.Name="转录语言" />
                 <TextBlock Grid.Row="2" Text="VAD 过滤" VerticalAlignment="Center" />
@@ -302,45 +304,6 @@
                   AutomationProperties.Name="批量推理" />
               </Grid>
             </Border>
-            <StackPanel Spacing="3">
-              <TextBlock
-                Text="{x:Bind ViewModel.TranscriptionSourceSummary, Mode=OneWay}"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                TextWrapping="Wrap" />
-              <TextBlock
-                Text="{x:Bind ViewModel.TranscriptionOutputSummary, Mode=OneWay}"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                TextWrapping="Wrap" />
-            </StackPanel>
-            <Border
-              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-              BorderThickness="1"
-              CornerRadius="8"
-              Padding="12,10">
-              <StackPanel Spacing="4">
-                <TextBlock
-                  Text="模型与解码设置"
-                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                  Style="{StaticResource CaptionTextBlockStyle}" />
-                <TextBlock
-                  Text="{x:Bind ViewModel.WorkflowSummaryText}"
-                  Style="{StaticResource BodyTextBlockStyle}"
-                  TextWrapping="Wrap" />
-                <TextBlock
-                  Text="VAD 方法：silero_v5_fw · 使用 --print_progress，日志中实时记录输出"
-                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                  Style="{StaticResource CaptionTextBlockStyle}"
-                  TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-            <TextBlock
-              Text="转录成功的英文字幕会保存为字幕文件夹中的 {代码}.srt；已有目标字幕时跳过，不覆盖。"
-              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-              Style="{StaticResource CaptionTextBlockStyle}"
-              TextWrapping="Wrap" />
           </StackPanel>
         </StackPanel>
 
@@ -358,18 +321,6 @@
             Severity="Warning"
             Title="翻译步骤尚未实现"
             Message="LLM Provider、凭据与翻译提示词执行尚未接入；当前可创建下载、转录或下载后自动转录的任务。" />
-          <Border
-            HorizontalAlignment="Center"
-            Margin="0,24,0,24"
-            Padding="28,22"
-            BorderBrush="{ThemeResource SystemFillColorCautionBrush}"
-            BorderThickness="1"
-            CornerRadius="6">
-            <TextBlock
-              Text="WIP · 后续补充"
-              Foreground="{ThemeResource SystemFillColorCautionBrush}"
-              Style="{StaticResource SubtitleTextBlockStyle}" />
-          </Border>
         </StackPanel>
       </Grid>
     </ScrollViewer>

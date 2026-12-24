@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using DioriteManager.App.Services;
 using DioriteManager.App.Views;
 using DioriteManager.Application.Settings;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -36,6 +37,7 @@ public sealed partial class MainWindow : Window
         RootLayout.ActualThemeChanged += (_, _) => ApplyTitleBarCaptionButtons();
 
         ConfigureMinimumWindowSize();
+        FocusDismissalBehavior.Attach(RootLayout, RootFrame);
 
         RootFrame.Navigate(typeof(MainPage));
     }

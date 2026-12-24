@@ -1,6 +1,5 @@
 using DioriteManager.Core.Playlists;
 using DioriteManager.Core.Jobs;
-using DioriteManager.Core.Templates;
 using DioriteManager.Core.Videos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -24,8 +23,6 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
     public DbSet<DownloadJob> DownloadJobs => Set<DownloadJob>();
 
     public DbSet<JobStep> JobSteps => Set<JobStep>();
-
-    public DbSet<Template> Templates => Set<Template>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -146,6 +143,14 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.Property(j => j.Kind).HasConversion<int>().HasDefaultValue(JobKind.Download).IsRequired();
             entity.Property(j => j.TranscriptionVadFilter).HasDefaultValue(false).IsRequired();
             entity.Property(j => j.TranscriptionUseBatched).HasDefaultValue(false).IsRequired();
+            entity.Property(j => j.TranscriptionModel)
+                .IsRequired()
+                .HasMaxLength(TranscriptionJobOptions.MaxModelLength)
+                .HasDefaultValue(TranscriptionJobOptions.DefaultModel);
+            entity.Property(j => j.TranscriptionLanguage)
+                .IsRequired()
+                .HasMaxLength(TranscriptionJobOptions.MaxLanguageLength)
+                .HasDefaultValue(TranscriptionJobOptions.DefaultLanguage);
             entity.Property(j => j.TranscriptionOutputPath).HasMaxLength(PlaylistValidation.MaxPathLength);
             entity.Property(j => j.EtaText).HasMaxLength(64);
             entity.Property(j => j.ErrorSummary).HasMaxLength(2048);
@@ -206,18 +211,5 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
                 .HasDatabaseName("IX_JobSteps_JobId_Sequence");
         });
 
-        modelBuilder.Entity<Template>(entity =>
-        {
-            entity.ToTable("Templates");
-            entity.HasKey(template => template.Id);
-            entity.Property(template => template.Kind).HasConversion<int>();
-            entity.Property(template => template.Name).IsRequired().HasMaxLength(TemplateValidation.MaxNameLength);
-            entity.Property(template => template.Content).IsRequired().HasMaxLength(TemplateValidation.MaxContentLength);
-            entity.Property(template => template.CreatedAtUtc).HasConversion(dateTimeOffsetConverter);
-            entity.Property(template => template.UpdatedAtUtc).HasConversion(dateTimeOffsetConverter);
-            entity.HasIndex(template => new { template.Kind, template.Name })
-                .IsUnique()
-                .HasDatabaseName("IX_Templates_Kind_Name");
-        });
     }
 }

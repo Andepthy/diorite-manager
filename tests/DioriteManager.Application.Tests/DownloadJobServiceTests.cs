@@ -689,6 +689,31 @@ public sealed class DownloadJobServiceTests
             noStages with { Translate = true });
         Assert.False(translation.IsSuccess);
         Assert.Contains("翻译步骤尚未实现", translation.ErrorMessage);
+
+        var unsupportedModel = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            noStages with
+            {
+                Transcribe = true,
+                Transcription = TranscriptionJobOptions.Default with { Model = "not-a-model" }
+            });
+        Assert.False(unsupportedModel.IsSuccess);
+        Assert.Contains("受支持的转录模型", unsupportedModel.ErrorMessage);
+
+        var invalidLanguage = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            noStages with
+            {
+                Transcribe = true,
+                Transcription = TranscriptionJobOptions.Default with
+                {
+                    Language = new string('x', TranscriptionJobOptions.MaxLanguageLength + 1)
+                }
+            });
+        Assert.False(invalidLanguage.IsSuccess);
+        Assert.Contains("转录语言无效", invalidLanguage.ErrorMessage);
         Assert.Empty(repository.Jobs);
         Assert.Empty(repository.Steps);
     }
@@ -734,7 +759,11 @@ public sealed class DownloadJobServiceTests
             new TaskWorkflowOptions(
                 ValidOptions(),
                 Transcribe: true,
-                new TranscriptionJobOptions(VadFilter: false, UseBatched: false)));
+                new TranscriptionJobOptions(
+                    VadFilter: false,
+                    UseBatched: false,
+                    Model: "small.en",
+                    Language: "Chinese")));
 
         Assert.True(created.IsSuccess, created.ErrorMessage);
         var queuedJob = Assert.Single(repository.Jobs.Values);
@@ -747,6 +776,8 @@ public sealed class DownloadJobServiceTests
 
         Assert.Equal(["download", "transcribe"], order);
         var completed = repository.Jobs[created.JobId];
+        Assert.Equal("small.en", completed.TranscriptionModel);
+        Assert.Equal("Chinese", completed.TranscriptionLanguage);
         Assert.Equal(workspace.TargetSubtitlePath, completed.TranscriptionOutputPath);
         Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
         var completedSteps = await repository.GetStepsAsync(created.JobId);
@@ -754,10 +785,15 @@ public sealed class DownloadJobServiceTests
         Assert.All(completedSteps, step => Assert.Equal(JobStepStatus.Succeeded, step.Status));
         Assert.Equal("yt-dlp", completedSteps[0].ToolName);
         Assert.Equal("faster-whisper-xxl", completedSteps[1].ToolName);
+        var transcriptionRequest = Assert.Single(transcriber.Requests);
+        Assert.Equal("small.en", transcriptionRequest.Model);
+        Assert.Equal("Chinese", transcriptionRequest.Language);
         Assert.NotEqual(completedSteps[0].LogPath, completedSteps[1].LogPath);
         var taskLog = logs.Get(created.JobId);
         Assert.Contains("Stage completed: Download", taskLog);
         Assert.Contains("Next step: Transcribe", taskLog);
+        Assert.Contains("model=small.en", taskLog);
+        Assert.Contains("language=Chinese", taskLog);
         Assert.Contains("Tool: yt-dlp", taskLog);
         Assert.Contains("Tool: faster-whisper-xxl", taskLog);
         Assert.Contains("[stdout] [transcribe] 25%", taskLog);
@@ -877,7 +913,7 @@ public sealed class DownloadJobServiceTests
             new TaskWorkflowOptions(
                 ValidOptions(),
                 Transcribe: true,
-                new TranscriptionJobOptions(VadFilter: false, UseBatched: true)));
+                new TranscriptionJobOptions(VadFilter: false, UseBatched: true, Model: "distil-large-v3", Language: "ja")));
         Assert.True(await WaitUntilAsync(() =>
             repository.Jobs.TryGetValue(created.JobId, out var job) &&
             job.Status == DownloadJobStatus.Failed));
@@ -894,6 +930,8 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(created.JobId, retry.RetryOfJobId);
         Assert.False(retry.TranscriptionVadFilter);
         Assert.True(retry.TranscriptionUseBatched);
+        Assert.Equal("distil-large-v3", retry.TranscriptionModel);
+        Assert.Equal("ja", retry.TranscriptionLanguage);
         var retrySteps = await repository.GetStepsAsync(retried.JobId);
         Assert.Equal([JobStepType.Download, JobStepType.Transcribe], retrySteps.Select(step => step.StepType));
         Assert.All(retrySteps, step => Assert.Equal(JobStepStatus.Succeeded, step.Status));
@@ -1341,6 +1379,8 @@ public sealed class DownloadJobServiceTests
             Kind = source.Kind,
             TranscriptionVadFilter = source.TranscriptionVadFilter,
             TranscriptionUseBatched = source.TranscriptionUseBatched,
+            TranscriptionModel = source.TranscriptionModel,
+            TranscriptionLanguage = source.TranscriptionLanguage,
             TranscriptionOutputPath = source.TranscriptionOutputPath,
             CreatedAtUtc = source.CreatedAtUtc,
             StartedAtUtc = source.StartedAtUtc,

@@ -1,4 +1,5 @@
 using DioriteManager.Application.Processes;
+using DioriteManager.Core.Jobs;
 
 namespace DioriteManager.Application.Transcription;
 
@@ -7,7 +8,9 @@ public sealed record FasterWhisperTranscriptionRequest(
     string OutputDirectory,
     string? ConfiguredExecutablePath,
     bool VadFilter = true,
-    bool UseBatched = true);
+    bool UseBatched = true,
+    string Model = TranscriptionJobOptions.DefaultModel,
+    string Language = TranscriptionJobOptions.DefaultLanguage);
 
 public sealed record FasterWhisperTranscriptionResult(
     bool IsSuccess,

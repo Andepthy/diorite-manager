@@ -1,38 +1,53 @@
 using DioriteManager.App.ViewModels;
+using DioriteManager.App.Services;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace DioriteManager.App.Views;
 
 public sealed partial class CreateTaskDialog : ContentDialog
 {
+    private FrameworkElement? _windowContent;
+
     public TaskEditorViewModel ViewModel { get; }
 
     public CreateTaskDialog(TaskEditorViewModel viewModel)
     {
         ViewModel = viewModel;
         InitializeComponent();
-        StepSelector.SelectedItem = DownloadTabItem;
+        FocusDismissalBehavior.Attach(DialogRoot, this);
     }
 
-    private void OnStepSelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private void OnWindowContentSizeChanged(object sender, SizeChangedEventArgs args) => UpdateViewportHeight();
+
+    private void UpdateViewportHeight()
     {
-        if (ReferenceEquals(sender.SelectedItem, TranscriptionTabItem))
+        var availableHeight = XamlRoot?.Size.Height ?? 0;
+        if (availableHeight > 0)
         {
-            ViewModel.SelectedTab = TaskEditorTab.Transcribe;
-        }
-        else if (ReferenceEquals(sender.SelectedItem, TranslationTabItem))
-        {
-            ViewModel.SelectedTab = TaskEditorTab.Translate;
-        }
-        else
-        {
-            ViewModel.SelectedTab = TaskEditorTab.Download;
+            DialogRoot.Height = Math.Clamp(availableHeight - 170, 240, 560);
         }
     }
 
     private async void OnDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
+        UpdateViewportHeight();
+        if (XamlRoot?.Content is FrameworkElement windowContent)
+        {
+            _windowContent = windowContent;
+            _windowContent.SizeChanged += OnWindowContentSizeChanged;
+        }
+
         await ViewModel.LoadFormatsAsync();
+    }
+
+    private void OnDialogClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
+    {
+        if (_windowContent is not null)
+        {
+            _windowContent.SizeChanged -= OnWindowContentSizeChanged;
+            _windowContent = null;
+        }
     }
 
     private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)

@@ -3,7 +3,6 @@ using System.ComponentModel;
 using DioriteManager.App.ViewModels;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Core.Playlists;
-using DioriteManager.Core.Templates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -24,7 +23,6 @@ public sealed partial class MainPage : Page
     private bool _isCreatePlaylistDialogOpen;
     private bool _initializationScheduled;
     private bool _isSynchronizingNavigationSelection;
-    private bool _isTemplateEditorOpen;
     private bool _isLogDialogOpen;
 
     public MainPageViewModel ViewModel { get; }
@@ -243,11 +241,10 @@ public sealed partial class MainPage : Page
         object? target = ViewModel.ActiveSection switch
         {
             AppSection.Logs => LogsNavigationItem,
-            AppSection.Templates => TemplatesNavigationItem,
             AppSection.Settings => SettingsNavigationItem,
             _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
                 .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
-            _ => PlaylistNavigationGroup
+            _ => AllPlaylistsNavigationItem
         };
 
         if (!ReferenceEquals(AppNavigationView.SelectedItem, target))
@@ -270,21 +267,13 @@ public sealed partial class MainPage : Page
         _isSynchronizingNavigationSelection = true;
         try
         {
-            if (ReferenceEquals(item, PlaylistNavigationGroup))
+            if (ReferenceEquals(item, AllPlaylistsNavigationItem))
             {
                 ViewModel.ShowAllPlaylists();
-                // WinUI collapses a selected parent item; keep the playlist
-                // shortcuts visible while the home page is showing.
-                PlaylistNavigationGroup.IsExpanded = true;
-                DispatcherQueue.TryEnqueue(() => PlaylistNavigationGroup.IsExpanded = true);
             }
             else if (ReferenceEquals(item, LogsNavigationItem))
             {
                 _ = ViewModel.NavigateToLogsCommand.ExecuteAsync(null);
-            }
-            else if (ReferenceEquals(item, TemplatesNavigationItem))
-            {
-                _ = ViewModel.NavigateToTemplatesCommand.ExecuteAsync(null);
             }
             else if (ReferenceEquals(item, SettingsNavigationItem))
             {
@@ -329,6 +318,14 @@ public sealed partial class MainPage : Page
 
     private async void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
+        if (ReferenceEquals(args.InvokedItemContainer, PlaylistNavigationGroup))
+        {
+            // In compact mode this click opens the flyout pane instead of navigating;
+            // the explicit "所有播放列表" child item is the home entry.
+            ViewModel.IsNavigationPaneOpen = true;
+            return;
+        }
+
         if (args.InvokedItemContainer is NavigationViewItem { Tag: string tag } &&
             tag == NewPlaylistNavigationTag)
         {
@@ -351,7 +348,7 @@ public sealed partial class MainPage : Page
         _isCreatePlaylistDialogOpen = true;
         try
         {
-            var editorVm = await ViewModel.CreateEditorViewModelAsync();
+            var editorVm = ViewModel.CreateEditorViewModel();
             var dialog = new CreateEditPlaylistDialog(editorVm)
             {
                 XamlRoot = XamlRoot,
@@ -362,7 +359,6 @@ public sealed partial class MainPage : Page
             if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } created)
             {
                 await ViewModel.RefreshPlaylistsAsync(created.Id);
-                ViewModel.ShowInfo($"已创建播放列表“{created.Name}”。");
             }
         }
         catch (Exception exception)
@@ -429,7 +425,6 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editor.CreatedJobId.HasValue)
         {
             await ViewModel.RefreshCurrentPlaylistAsync();
-            ViewModel.ShowInfo($"已创建任务（{item.Title}）。");
         }
     }
 
@@ -490,7 +485,6 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editor.SavedDetail is { } updated)
         {
             ViewModel.ApplyPlaylistDetail(updated);
-            ViewModel.ShowInfo("已保存视频元数据。");
         }
     }
 
@@ -498,7 +492,7 @@ public sealed partial class MainPage : Page
     {
         if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
-            CopyVideoText(item.Url, "该视频没有可用的 URL。", "已复制视频 URL。");
+        CopyVideoText(item.Url, "该视频没有可用的 URL。");
         }
     }
 
@@ -515,7 +509,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        CopyVideoText(item.Title, "该视频没有可用的标题。", "已复制视频标题。");
+        CopyVideoText(item.Title, "该视频没有可用的标题。");
     }
 
     private void OnCopyVideoDescriptionMenuClick(object sender, RoutedEventArgs e)
@@ -531,7 +525,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        CopyVideoText(item.Description, "该视频没有可复制的原始说明。", "已复制视频原始说明。");
+        CopyVideoText(item.Description, "该视频没有可复制的原始说明。");
     }
 
     private void OnCopyGeneratedDescriptionMenuClick(object sender, RoutedEventArgs e)
@@ -548,7 +542,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        CopyVideoText(rendered.Text, "模板生成的简介为空。", "已复制由模板生成的简介。");
+        CopyVideoText(rendered.Text, "模板生成的简介为空。");
     }
 
     private void OnCopyChaptersMenuClick(object sender, RoutedEventArgs e)
@@ -566,8 +560,7 @@ public sealed partial class MainPage : Page
 
         CopyVideoText(
             item.Chapters.Count == 0 ? null : VideoChapterTextFormatter.Format(item.Chapters),
-            "该视频没有章节目录。",
-            "已复制章节时间戳。");
+            "该视频没有章节目录。");
     }
 
     private async void OnRefreshVideoMetadataMenuClick(object sender, RoutedEventArgs e)
@@ -578,7 +571,7 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void CopyVideoText(string? text, string emptyMessage, string successMessage)
+    private void CopyVideoText(string? text, string emptyMessage)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -592,7 +585,6 @@ public sealed partial class MainPage : Page
             package.SetText(text);
             Clipboard.SetContent(package);
             Clipboard.Flush();
-            ViewModel.ShowInfo(successMessage);
         }
         catch (Exception exception)
         {
@@ -639,75 +631,6 @@ public sealed partial class MainPage : Page
         if (sender is Button { Tag: JobListItemViewModel job })
         {
             await ViewModel.CancelJobAsync(job);
-        }
-    }
-
-    private async void OnAddTemplateClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string kind })
-        {
-            return;
-        }
-
-        var templateKind = kind == "Prompt" ? TemplateKind.Prompt : TemplateKind.Text;
-        await ShowTemplateEditorAsync(ViewModel.CreateTemplateEditorViewModel(templateKind));
-    }
-
-    private async void OnEditTemplateClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: TemplateListItemViewModel item })
-        {
-            await ShowTemplateEditorAsync(ViewModel.CreateTemplateEditorViewModel(item.Kind, item.Template));
-        }
-    }
-
-    private async Task ShowTemplateEditorAsync(TemplateEditorViewModel editor)
-    {
-        if (_isTemplateEditorOpen)
-        {
-            return;
-        }
-
-        _isTemplateEditorOpen = true;
-        try
-        {
-            var dialog = new TemplateEditorDialog(editor)
-            {
-                XamlRoot = XamlRoot,
-                RequestedTheme = ActualTheme
-            };
-            var result = await dialog.ShowAsync();
-            if (result == ContentDialogResult.Primary && editor.SavedTemplate is { } saved)
-            {
-                await ViewModel.LoadTemplatesAsync();
-                ViewModel.ShowInfo($"已保存模板“{saved.Name}”。");
-            }
-        }
-        catch (Exception exception)
-        {
-            ViewModel.ShowError($"打开模板编辑窗口失败：{exception.Message}");
-        }
-        finally
-        {
-            _isTemplateEditorOpen = false;
-        }
-    }
-
-    private async void OnDeleteTemplateClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: TemplateListItemViewModel item })
-        {
-            return;
-        }
-
-        var confirmed = await ConfirmDestructiveActionAsync(
-            "删除模板",
-            "此操作不可撤销，将永久删除这个模板。",
-            $"确定删除模板“{item.Name}”吗？\n已套用到播放列表的文本不会被修改。",
-            "删除");
-        if (confirmed)
-        {
-            await ViewModel.DeleteTemplateAsync(item);
         }
     }
 
@@ -842,7 +765,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var editorVm = await ViewModel.CreateEditorViewModelAsync(detail);
+        var editorVm = ViewModel.CreateEditorViewModel(detail);
         var dialog = new CreateEditPlaylistDialog(editorVm)
         {
             XamlRoot = XamlRoot,
@@ -853,7 +776,6 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } updated)
         {
             await ViewModel.RefreshPlaylistsAsync(updated.Id);
-            ViewModel.ShowInfo($"已更新播放列表“{updated.Name}”。");
         }
     }
 

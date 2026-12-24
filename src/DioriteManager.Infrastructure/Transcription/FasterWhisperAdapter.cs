@@ -127,15 +127,23 @@ public sealed class FasterWhisperAdapter(IProcessRunner processRunner) : IFaster
         var arguments = new List<string>
         {
             request.VideoPath,
-            "--model", DefaultModel,
+            "--model", request.Model,
             "--device", DefaultDevice,
             "--compute_type", DefaultComputeType,
-            "--language", DefaultLanguage,
+        };
+        if (!string.IsNullOrWhiteSpace(request.Language))
+        {
+            arguments.Add("--language");
+            arguments.Add(request.Language.Trim());
+        }
+
+        arguments.AddRange(
+        [
             "--task", "transcribe",
             "--sentence",
             "--vad_filter", request.VadFilter ? "true" : "false",
             "--vad_method", "silero_v5_fw"
-        };
+        ]);
         if (request.UseBatched)
         {
             arguments.Add("--batched");

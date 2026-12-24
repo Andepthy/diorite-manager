@@ -95,7 +95,6 @@ DioriteManager/
 │   │   ├── Playlists/
 │   │   ├── Videos/
 │   │   ├── Jobs/
-│   │   ├── Templates/
 │   │   └── Abstractions/
 │   ├── DioriteManager.Application/
 │   │   ├── Playlists/
@@ -158,18 +157,19 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - 主窗口使用 WinUI 原生 `TitleBar`：显式扩展内容到标题栏，只显示应用图标、标题与面板开关。由于没有搜索框、命令区等需要 Tall 的内容，不设置 `TitleBarHeightOption.Tall`，采用标准 32 DIP 高度，也不使用占位文案撑高。`TitleBar.IsPaneToggleButtonVisible=True`，`PaneToggleRequested` 切换下方 `NavigationView.IsPaneOpen`；`NavigationView` 自身隐藏内置面板开关与返回按钮，避免重复入口。按钮在标题栏内、导航在下一行，遵循 WinUI Gallery 与官方 Title bar 集成方式。
 - 标题栏与系统窗口按钮的主题以 `RootLayout.ActualTheme` 为准：设置 `AppWindow.TitleBar.PreferredTheme` 并监听 `ActualThemeChanged`，同时更新 `ButtonForegroundColor`、`ButtonHoverForegroundColor` 和 `ButtonHoverBackgroundColor`。后三项沿用 WinUI Gallery `TitleBarHelper` 的配色（深色为 24 alpha 白色悬停背景，浅色为 24 alpha 黑色悬停背景），避免最小化 / 最大化在运行时切换主题后仍使用不合适的默认悬停底色。切换浅色 / 深色 / 系统默认时，标题栏按钮和内容配色保持同步。
 - 主导航是单个 `NavigationView`，挂载于标题栏下方并承载全部页面内容。`PaneDisplayMode=Auto`：宽布局（默认阈值 1008 DIP 以上）展开约 320 DIP 侧栏；窗口变窄时自动收为 48 DIP 紧凑图标栏，再打开时以覆盖层显示。最小窗口宽度 960 DIP，所以最小窗口仍保留图标栏。`IsPaneOpen` 与主 ViewModel 的 `IsNavigationPaneOpen` 双向绑定。
-- “播放列表”是可选中的原生分层分组：选中分组进入“所有播放列表”主页，展开后先显示“新建播放列表”动作，再显示动态播放列表子项。子项保留名称 / 视频数模板、tooltip、无障碍名称以及编辑 / 删除上下文菜单；日志、模板库和设置放在 `FooterMenuItems`。设置项的图标使用 `AnimatedIcon` + `AnimatedSettingsVisualSource`，悬停 / 按下状态由 `NavigationViewItem` 自动驱动。代码后置只在集合变化时重建子项，并把 `ActiveSection` / `SelectedPlaylistItem` 的变化同步到 `SelectedItem`；`ActiveSection=Playlists` 且没有选中子项时选中分组，有子项时选中对应子项。用户从设置或日志点回已选中的同一个播放列表时，`SelectPlaylist` 会显式恢复 `ActiveSection=Playlists`，因为相同引用不会再次触发 `SelectedPlaylistItem` 变更；由导航控件发起的 `SelectionChanged` 在调用 ViewModel 期间不会把 `SelectedItem` 再写回控件，避免打断原生选中指示器过渡。WinUI 选中已展开的父分组时会自动收起它，因此从子项或其它页面选择分组返回主页时，代码在选中后将 `IsExpanded` 恢复为 true，保留播放列表快捷入口。
+- “播放列表”是只负责展开 / 收起的原生分层分组（`SelectsOnInvoked=False`）。分组内固定包含显式主页入口“所有播放列表”“新建播放列表”以及动态播放列表子项；点击分组本身只打开 / 收起菜单，不会直接跳主页。窄窗口菜单收起为紧凑栏时，点击分组只打开浮层导航，用户需在浮层里选择“所有播放列表”。动态子项保留名称 / 视频数模板、tooltip、无障碍名称以及编辑 / 删除上下文菜单；FooterMenuItems 只保留“任务”和“设置”（“模板库”已移除）。设置项使用 `AnimatedIcon` + `AnimatedSettingsVisualSource`。代码后置只在集合变化时重建子项，并把 `ActiveSection` / `SelectedPlaylistItem` 的变化同步到 `SelectedItem`：主页选中 `AllPlaylistsNavigationItem`，有子项时选中对应子项。由导航控件发起的 `SelectionChanged` 在调用 ViewModel 期间不会把 `SelectedItem` 再写回控件，避免打断原生选中指示器过渡。
 - 展开 / 收起过渡、选中指示器、分组箭头和汉堡图标动效由 WinUI 原生 `NavigationView` / `TitleBar`（内置 `AnimatedGlobalNavigationButtonVisualSource`）处理。旧的并排双侧栏、可见性切换和手写 `VisualState` + `Storyboard` 宽度 / 角度动画已移除，不再维护两套重复按钮。
 - “新建播放列表”通过 `ItemInvoked` 打开现有编辑对话框，并用重入保护避免重复调用同时创建两个 `ContentDialog`；空播放列表状态仍提供同等入口。
 - 播放列表标题区右上角提供编辑和删除按钮，不使用“更多”菜单隐藏入口。编辑 / 删除也可从侧栏子项的上下文菜单进入。
-- 侧栏内部控件遵循 WinUI Gallery 同款导航模式：选中项由侧栏原生强调条标识；当前选择为“所有播放列表”分组、某个播放列表子项、日志、模板库或设置之一。
+- 侧栏内部控件遵循 WinUI Gallery 同款导航模式：选中项由侧栏原生强调条标识；当前选择为“所有播放列表”、某个播放列表子项、“任务”或“设置”之一。“任务”页面标题、空态和列表无障碍名称统称任务记录，不再使用“日志”或“下载任务”作为页面概念。
 - 设置页的 `ScrollViewer` 内容宽度跟随可用视口，不使用固定宽度；窗口尺寸变化时重新计算内容宽度，使字段、浏览按钮和卡片左右边缘对齐。设置页应在最小、默认和宽窗口三种宽度下回归。
 - 页面主标题统一使用 `TitleTextBlockStyle`；设置页 `SettingsContent` 的分区根 `StackPanel` 使用 28 DIP `Spacing`，在上一分区的卡片与下一分区小标题之间留出明确间隔。
 - 内容画布 `ContentRoot` 使用 `SolidBackgroundFillColorBaseBrush` 作为 WinUI base surface，卡片继续使用 `CardBackgroundFillColorDefaultBrush` 叠层。深色下不再让 `NavigationView` 默认的浅一档内容层与覆盖整张视频表的大卡片叠加成更亮的底色；明暗切换仍完全由主题资源完成，不硬编码颜色。
 - 应用界面文案为简体中文，`DioriteManager.App.csproj` 的 `DefaultLanguage=zh-CN` 决定生成的 AppX 语言为 `ZH-CN`，使 WinUI 文本的默认 `Language` 为 `zh-Hans-CN`，从而把不含汉字的默认 Segoe UI Variable 正确回退到 Microsoft YaHei UI。不要用逐控件硬编码 `FontFamily` 来修字体；`MenuFlyout` 等内容位于独立弹出窗口，曾因包默认语言为 `en-US` 而回退成日文字形。修改语言设置后应在页面文字和弹出菜单中同时回归。
-- 设置无需单独的保存操作：文本字段和颜色模式修改由 `SettingsViewModel` 校验；合法配置在约 450ms 防抖后自动保存到 `appsettings.json`，颜色模式在选中时立即应用。无效路径只在字段下方显示错误，不覆盖已保存配置；同时到达的写入通过串行化 gate 处理。
-- 成功 / 错误反馈使用应用内 `InfoBar` 浮层，锚定窗口右上角，带淡入 / 右滑入动画；成功约 4 秒、错误约 6 秒后自动关闭，也可手动关闭。设置通知和业务通知共用同一通道。这是应用内临时通知，不是 Windows 系统 Toast / AppNotification，不应用于后台或跨应用提醒。
-- 所有删除 / 移除确认都通过 `DestructiveConfirmationDialog`：WinUI 原生 `ContentDialog` 内放原生 `InfoBar`（`Severity=Error`，不可关闭）显示红色警示；只有主按钮使用 `DioriteDestructiveButtonStyle`（基于 `AccentButtonStyle` 的原生模板，只替换 `SystemFillColorCriticalBrush` / `TextFillColorInverseBrush` 及局部同色悬停、按下状态）。取消按钮保持中性的原生 `DefaultButtonStyle`，对话框用 `DefaultButton=None` 阻止 WinUI 给默认按钮套用蓝色 Accent 填充；在打开后把初始焦点设到“取消”，因此 Enter 仍是安全操作、红色删除操作不会默认获得焦点。局部 Accent 悬停资源只被红色主按钮使用，取消从不会因悬停变红。覆盖删除播放列表、移除视频、删除模板、删除任务与日志四类操作；其他对话框继续使用默认 WinUI 按钮。
+- 设置无需单独的保存操作：文本字段和颜色模式修改由 `SettingsViewModel` 校验；合法配置在约 450ms 防抖后自动保存到 `appsettings.json`，颜色模式在选中时立即应用。有效修改静默保存，只有校验 / 保存错误通过 `ErrorNotificationRequested` 提醒。无效路径只在字段下方显示错误，不覆盖已保存配置；同时到达的写入通过串行化 gate 处理。关于区是原生卡片，包含应用图标、版本、版权文字和“打开 GitHub”按钮；链接由 `IExternalUriLauncher`（WinRT `Launcher`）交给系统默认浏览器。
+- 应用内错误反馈使用单个 `InfoBar` 浮层，锚定窗口右上角，固定 `Severity=Error`、带淡入 / 右滑入动画，约 6 秒后自动关闭，也可手动关闭。创建、复制、保存设置、同步、取消任务等成功结果不弹提示；成功通知通道和 `BoolToInfoBarSeverityConverter` 已移除。这是应用内临时通知，不是 Windows 系统 Toast / AppNotification，不应用于后台或跨应用提醒。
+- 所有删除 / 移除确认都通过 `DestructiveConfirmationDialog`：WinUI 原生 `ContentDialog` 内放原生 `InfoBar`（`Severity=Error`，不可关闭）显示红色警示；只有主按钮使用 `DioriteDestructiveButtonStyle`（基于 `AccentButtonStyle` 的原生模板，只替换 `SystemFillColorCriticalBrush` / `TextFillColorInverseBrush` 及局部同色悬停、按下状态）。取消按钮保持中性的原生 `DefaultButtonStyle`，对话框用 `DefaultButton=None` 阻止 WinUI 给默认按钮套用蓝色 Accent 填充；在打开后把初始焦点设到“取消”，因此 Enter 仍是安全操作、红色删除操作不会默认获得焦点。局部 Accent 悬停资源只被红色主按钮使用，取消从不会因悬停变红。覆盖删除播放列表、移除视频、删除任务与日志三类操作；其他对话框继续使用默认 WinUI 按钮。
+- 表单对话框保留原生输入控件，右侧为滚动条预留独立内边距；`CreateEditPlaylistDialog` / `CreateTaskDialog` 在 `Opened` 与窗口内容 `SizeChanged` 时按窗口可用高度约束滚动区域。`FocusDismissalBehavior` 在主窗口和含文本框的对话框根部监听 PointerPressed（`handledEventsToo`）：当前焦点是 TextBox / PasswordBox / RichEditBox / AutoSuggestBox 且点击不在任何可聚焦控件内时，把焦点移出文本框；点击按钮、列表项等原生控件时保持 WinUI 自己的焦点行为。视频行的代码列使用 Consolas 等宽字体。
 - 应用为单实例。`DioriteManager.App.csproj` 定义 `DISABLE_XAML_GENERATED_MAIN`，由 `Program.Main` 在调用 `Application.Start` 前使用 Windows App SDK `AppInstance.FindOrRegisterForKey("DioriteManager.App.MainInstance")` 做实例判定。第一个实例注册 `Activated` 事件并正常启动 WinUI；后续实例只调用 `RedirectActivationToAsync` 把激活转发给主实例，然后退出，因此不会构造 `App`、服务容器或窗口。主实例在 `Activated` 回调中通过 `DispatcherQueue` 回 UI 线程，对最小化窗口执行 `ShowWindow(SW_RESTORE)` 并 `Activate` / `SetForegroundWindow`。重定向用 Win32 事件与 `CoWaitForMultipleObjects` 等待完成。当前只承诺单窗口激活，不承担打开文件 / 深链参数。
 - 不在实际界面中展示概念图的设计注释或“后续添加”占位文案；尚未实现的功能不应做成点击无反馈的按钮。
 
@@ -200,9 +200,10 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 **创建任务（统一步骤工作流）**：
 
-- 视频行菜单只有一个“创建任务”入口，旧的独立“转录字幕”入口、`CreateDownloadJobDialog` / `TranscriptionJobDialog` 和 `TranscriptionJobEditorViewModel` 已移除。`CreateTaskDialog` + `TaskEditorViewModel` 使用原生 `SelectorBar` 组织“下载 / 转录 / 翻译”三个步骤页，底部共享“将执行：…”摘要和唯一的“创建”按钮。
-- 下载阶段是否加入任务由三个下载内容复选框中至少一个决定；三项均不勾选时跳过下载步骤。转录页由“转录视频为字幕”复选框（默认关闭）决定是否加入转录步骤，并可在同一对话框设置 VAD 与 batched；模型 `large-v3-turbo` 与语言 `en` 作为固定工作流值展示。翻译页按概念图显示禁用的“翻译字幕（LLM）”复选框与“WIP · 后续补充”，明确说明 LLM Provider / 凭据 / 提示词执行尚未接入；核心校验 `TaskWorkflowValidation` 也会拒绝 `Translate=true`，不会创建不可执行的翻译步骤。
-- 任务至少选择一个步骤。所选步骤在 `DownloadJobService.CreateTaskAsync` 一次校验，用户选择写入一个 `Kind=Workflow` 的 `DownloadJob` 以及按 `Sequence` 排序的全部 `JobStep`（Download → Transcribe → Translate）；`TaskWorkflowOptions` 只在创建时传递选择，之后以已持久化步骤为准。下载步骤的选项继续保存在 `DownloadJob.Options`，转录 VAD / batched 保存在任务列；启用转录时创建前会解析 faster-whisper 可执行文件路径。UI 会在同一任务中提示：将下载媒体时使用刚下载的媒体，未下载视频时要求已有本地媒体；字幕目录或视频代码无效时禁用创建并显示原因。
+- 视频行菜单只有一个“创建任务”入口，旧的独立“转录字幕”入口、`CreateDownloadJobDialog` / `TranscriptionJobDialog` 和 `TranscriptionJobEditorViewModel` 已移除。`CreateTaskDialog` + `TaskEditorViewModel` 使用 WinUI 原生 `TabView`（不可关闭、不可拖动）组织“下载 / 转录 / 翻译”三个步骤页，底部共享“将执行：…”摘要和唯一的“创建”按钮。对话框移除顶部说明句与转录页的来源 / 输出摘要、模型说明卡片、成功提示长文案，以及翻译页的“WIP · 后续补充”边框；只保留必要的控件与错误提示。
+- 下载阶段是否加入任务由三个下载内容复选框中至少一个决定；三项均不勾选时跳过下载步骤。转录页由“转录视频为字幕”复选框（默认关闭）决定是否加入转录步骤，并可在同一对话框设置模型、语言、VAD 与 batched。模型使用原生 ComboBox 列出 16 个支持项（默认 `large-v3-turbo`，含 large-v1/v2/v3、medium、small、base、tiny 及其 `.en` 与 distil 系列）；语言是原生 TextBox，可填语言代码或英文名称，留空则自动检测。翻译页保留禁用的“翻译字幕（LLM）”复选框和未实现 InfoBar，明确说明 LLM Provider / 凭据 / 提示词执行尚未接入；核心校验 `TaskWorkflowValidation` 也会拒绝 `Translate=true`，不会创建不可执行的翻译步骤。
+- 任务至少选择一个步骤。所选步骤在 `DownloadJobService.CreateTaskAsync` 一次校验，用户选择写入一个 `Kind=Workflow` 的 `DownloadJob` 以及按 `Sequence` 排序的全部 `JobStep`（Download → Transcribe → Translate）；`TaskWorkflowOptions` 只在创建时传递选择，之后以已持久化步骤为准。下载步骤的选项继续保存在 `DownloadJob.Options`，转录 VAD / batched / 模型 / 语言保存在任务列；启用转录时创建前会解析 faster-whisper 可执行文件路径。UI 会保留关于源媒体的前提校验（下载媒体时使用新文件，未下载视频时要求已有本地媒体；字幕目录或视频代码无效时禁用创建并显示原因），但不再持续显示冗余说明文案。
+- 对话框的 `DialogRoot` 在 `Opened` 和窗口内容 `SizeChanged` 时把高度约束为 `Clamp(XamlRoot.Size.Height - 170, 240, 560)`，中段内容行使用 `*` + 竖向 ScrollViewer，下载格式探测状态集中在单一可见性分组中，消除加载完成后的多余间距。最小窗口高度下底部“将执行”摘要与“创建 / 取消”不被裁切，长表单内容可滚动到底部。
 - 下载内容：`DownloadVideo`（默认 true）、`DownloadThumbnail`（默认 true）、`DownloadDescription`（默认 true）。这里的“说明”是视频原始说明，不是由播放列表模板生成的简介。
 - 打开对话框后先异步调用 yt-dlp 探测当前视频的真实可用格式，不在代码中预置 codec / 质量枚举。探测命令为 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`；解析 `formats` 数组，把 `vcodec` / `acodec` 归一化为 codec 家族（如 `av01`、`vp9`、`avc1`、`opus`、`mp4a`），并保留真实的 `format_id`、分辨率、fps、码率、容器等字段。存在直接 HTTP(S) 格式时优先过滤掉 m3u8 等重复清单格式；只列出视频专用（无音频）和音频专用（无视频）格式，混合格式不用于分离流选择。
 - 视频流：`IncludeVideoStream`（默认 true）。codec 下拉只列出该视频实际存在的视频 codec；质量下拉随所选 codec 过滤，只列出该 codec 的真实分辨率 / fps / 容器 / 码率（含实际 `format_id`），默认选最高可用项。
@@ -213,13 +214,13 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - 选中步骤执行完成后才推进：下载 worker 在下载成功时先完成 Download 步骤、任务保持 `Running`、清空下载进度快照并向任务日志追加 `Stage completed: Download` / `Next step: Transcribe`，释放下载 worker 后把同一 job id 放入转录有界队列；转录 worker 启动下一步时才把 Transcribe 步骤从 `Queued` 改为 `Running`，完成最后一个所选步骤后任务才进入 `Completed`。两个 worker 各自独立并发容量，交接期间任务不占用下载槽位，等转录时仍计入“同一视频已有活动任务”。
 - 当下载失败、用户取消或应用退出发生在某步骤时，当前步骤记录真实结果（Failed / Cancelled / Interrupted），其后的尚未开始步骤标 `Skipped`（界面“未执行”）并记录原因，不伪造成功；整条任务为失败 / 取消 / 中断。中断发生在下载阶段时仍做候选输出检查；中断发生在转录阶段时提示下载已完成但字幕未确认，不把候选 SRT 视为成功。任务卡片的运行中文案根据当前步骤显示“下载中 (x%)”“等待转录 / 转录中”等，步骤摘要始终由实际 `JobSteps` 的名称组成。
 
-**转录步骤**：使用 faster-whisper-xxl，默认启用 VAD 过滤与 batched 批量模式（关闭批处理后为 sequential），固定使用 `large-v3-turbo`、`cuda`、`float16`、`en`、`transcribe`、`--sentence`、`silero_v5_fw`、beam 5、best_of 5、temperature 0、condition_on_previous_text true、`--print_progress` 和 `--output_format srt`。参数通过 `FasterWhisperAdapter` 生成，由统一 `ProcessRunner` 启动，stderr / stdout 并行读取并逐行写入任务 / 步骤日志（单任务正文仍受 2,000,000 字符上限约束）。源文件按 `WorkingDirectory` 根目录的 `[Video.ExternalId]` 后缀和视频 / 音频扩展名定位，多候选取最后修改时间最新者；如果同任务先执行了下载步骤，可自然定位到刚下载的媒体。目标固定为 `SubtitleDirectory\{Code}.srt`。
+**转录步骤**：使用 faster-whisper-xxl，默认启用 VAD 过滤与 batched 批量模式（关闭批处理后为 sequential）；模型默认 `large-v3-turbo` 并可选择 `TranscriptionJobOptions.SupportedModels` 的 16 项，语言默认 `en` 并可自由填写代码或英文名（空白时 Adapter 省略 `--language` 使用自动检测）。其余使用 `cuda`、`float16`、`transcribe`、`--sentence`、`silero_v5_fw`、beam 5、best_of 5、temperature 0、condition_on_previous_text true、`--print_progress` 和 `--output_format srt`。参数通过 `FasterWhisperAdapter` 生成，由统一 `ProcessRunner` 启动，stderr / stdout 并行读取并逐行写入任务 / 步骤日志（单任务正文仍受 2,000,000 字符上限约束）。源文件按 `WorkingDirectory` 根目录的 `[Video.ExternalId]` 后缀和视频 / 音频扩展名定位，多候选取最后修改时间最新者；如果同任务先执行了下载步骤，可自然定位到刚下载的媒体。目标固定为 `SubtitleDirectory\{Code}.srt`。
 
 转录在独立暂存目录运行，成功后先解析并验证 SRT 为非空、序号递增、时间码有效且每条有正文，再移动到目标 `{Code}.srt`；目标已存在（创建前或完成时）则跳过 / 不覆盖，转录步骤按成功处理并继续整个任务的完成判断。只有退出码 0，或已知的 .NET 有符号形式 `0xC0000409`（`unchecked((int)0xC0000409)`）且非空 SRT 已生成时才成功；后者把转录步骤记 `SucceededWithWarning`、保留真实退出码与警告，任务仍可在其他步骤成功时记 `Completed`，其他非零退出码即使写出了 SRT 也失败。`--print_progress` 的格式未解析为百分比，活动转录步骤显示不确定转圈动画（`ProgressRing`）。应用内不提供字幕预览 UI；用户通过现有“打开… → 英文字幕”交给系统字幕编辑器，`SrtParser` 仅用于写入前校验。
 
 模板相关字段与占位符约定见 5.5。
 
-**任务中心 / 日志页面**：左侧“日志”入口展示最近 100 条任务（所有任务按创建时间倒序）。统一工作流的完整任务是一张卡片，不会拆成两条记录：标题行显示视频标题、状态图标、“查看日志”和“…”菜单；下方显示实际步骤名摘要（例如“下载、转录”）、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。`JobListItemViewModel` 从有序步骤推导运行中文案：下载步骤显示“下载中 (x%)”，交接等待时显示“等待转录”，转录运行显示“转录中”，而录制进度只实际存在于下载步骤。状态图标固定占用 20 DIP 槽位：完成 / 失败直接使用与全局 `InfoBar` 相同的原生叠层符号（`SymbolThemeFontFamily`，16 DIP；圆底 `F136` + 成功勾 `F13E` / 失败叉 `F13D`，前景使用 `TextFillColorInverseBrush`，底色使用相同的 Success / Critical 严重性色）；活动状态为 16 DIP `ProgressRing`。这套符号与警告提示、设置保存通知中的内置 InfoBar 图标同源同尺寸，不再使用自绘 `Border` + 小字号 `FontIcon`。“步骤详情（N）”浮层按 `Sequence` 列出全部所选步骤：名称、状态（含“未执行”）、工具、退出码、错误摘要和独立“查看步骤日志”入口；下载和转录的完成 / 失败 / 未执行状态可同时出现。没有步骤的旧任务仍保留“下载”或“转录”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”（以新尝试重跑原任务所选的全部步骤）。列表支持顶部刷新按钮；任务状态事件到达且当前位于日志页时自动重载。右键卡片和“…”打开同一菜单，其中的“删除”仅对终态任务启用：经红色警示确认后，删除数据库中的任务及其级联步骤，并实际删除该任务的任务日志与步骤日志目录；不改变播放列表条目状态，也不删除下载的视频或字幕。日志删除失败时数据库记录和步骤保留，UI 显示原因并允许重试。活动任务禁用该项，避免与 worker 竞争。
+**任务页面**：左侧“任务”入口与页面标题、空态文案统一为任务概念（“还没有任务”“开始下载或转录”），不再把它混称为日志或下载任务。展示最近 100 条任务（所有任务按创建时间倒序）；统一工作流的完整任务是一张卡片，不会拆成两条记录：标题行显示视频标题、状态图标、“查看日志”和“…”菜单；下方显示实际步骤名摘要（例如“下载、转录”）、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。`JobListItemViewModel` 从有序步骤推导运行中文案：下载步骤显示“下载中 (x%)”，交接等待时显示“等待转录”，转录运行显示“转录中”。状态图标固定占用 20 DIP 槽位，完成 / 失败使用与全局错误 InfoBar 相同的原生叠层符号（`F136` 圆底 + `F13E` / `F13D`，16 DIP，严重性主题色与反色前景），活动状态为 16 DIP `ProgressRing`。“步骤详情（N）”浮层按 `Sequence` 列出全部所选步骤：名称、状态（含“未执行”）、工具、退出码、错误摘要和独立“查看步骤日志”入口。没有步骤的旧任务仍保留“下载”或“转录”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”（以新尝试重跑原任务所选的全部步骤）。**页面不提供手动刷新按钮**：任务创建、进度、阶段切换、取消 / 重试、完成与失败都会触发 `PlaylistChanged`，`OnDownloadJobsPlaylistChanged` 在任务页可见时通过 Dispatcher 自动重载（进入页面时先加载一次）。右键卡片和“…”打开同一菜单，“删除”仅对终态任务启用：经红色警示确认后删除数据库中的任务及其级联步骤，并实际删除该任务的任务日志与步骤日志目录；不改变播放列表条目状态，也不删除下载的视频或字幕。活动任务禁用该项。
 
 “查看日志”打开专用的任务日志 `ContentDialog`（步骤日志共用同一窗口并改用“步骤日志 · 步骤名”标题）：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行；WinUI `ScrollViewer` 没有公开的 Shift+滚轮水平映射，所以内部日志内容区的 `PointerWheelChanged` 在 Shift 按下时将滚轮增量换算为约 3 行日志高度，累计到目标水平偏移并调用 `ChangeView(target, null, null, disableAnimation: false)`。保留 `ChangeView` 的原生动画（`ViewChanged.IsIntermediate` 为 true）与惯性过渡，连续滚轮按目标累计，标记 `Handled` 后不触发原生纵向滚动。`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。非删除用途的对话框按钮继续使用 WinUI `ContentDialog` 的原生 `DefaultButtonStyle` 与原生圆角，不覆写 `PrimaryButtonStyle` / `CloseButtonStyle`；删除确认仅对主操作使用前述原生派生危险样式，取消按钮保持中性原生样式并获得初始焦点。键盘、焦点和主题行为保持原生。
 
@@ -227,7 +228,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 ### 4.6 所有播放列表主页与启动加载（当前实现）
 
-- 冷启动默认显示“所有播放列表”主页，不自动选中或加载第一个播放列表。`MainPageViewModel.RefreshPlaylistsAsync` 在 `selectedId=null` 时清空当前详情并保留主页状态；新建播放列表仍进入新详情，同步、移除视频或重新获取数据时保持当前详情，删除当前播放列表后返回主页。
+- 冷启动默认显示“所有播放列表”主页，不自动选中或加载第一个播放列表。`MainPageViewModel.RefreshPlaylistsAsync` 在 `selectedId=null` 时清空当前详情并保留主页状态；新建播放列表仍进入新详情，同步、移除视频或重新获取数据时保持当前详情，删除当前播放列表后返回主页。侧栏父分组“播放列表”不再可选，新增第一个子项“所有播放列表”作为主页入口；窄窗口菜单收起时点击“播放列表”只打开浮层，不触发导航，浮层中保留“所有播放列表”供用户选择。`MainPage` 的 `UpdateSelectedNavigationItem` 在主页选中该子项，父分组仅负责展开 / 收起；`OnNavigationItemInvoked` 在点击父分组时确保浮层导航打开。
 - 主页标题为“所有播放列表”，右上角提供原生 `ToggleButton` 组成的视图切换（“大图标视图”默认为选中、“列表视图”），两个按钮具有可读的无障碍名称与 tooltip。选择只用内存中的 `IsPlaylistGridView` 保持，不写入设置文件，冷启动回到大图标视图。
 - 大图标视图使用原生 `GridView` + `ItemsWrapGrid` 展示 `PlaylistListItemViewModel`：卡片固定 272 DIP 宽、16:9 封面区，随可用宽度自动换行；封面来自同步时保存的 `Playlist.ThumbnailPath`，通过 `PlaylistSummary.ThumbnailPath` 随摘要查询返回，不新增表或迁移。封面文件缺失或不可读时显示“暂无封面”占位，封面区右下角显示“N 个视频”徽标（包括 0），下方名称强制单行省略并使用完整名称作为 tooltip。列表视图使用相同数据源，以 144×81 DIP 封面、名称与数量徽标的紧凑横向行展示。两个视图均使用原生列表容器的点击 / Enter / 方向键导航和 `ItemClick` 进入 `SelectPlaylist`；卡片根元素设置包含名称与视频数的 `AutomationProperties.Name`。
 - 空播放列表时保留主页标题和视图切换，在内容区居中显示现有空态说明与“新建播放列表”按钮。通知反馈仍使用窗口右上角 `InfoBar`。
@@ -295,7 +296,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `Kind`：新任务为 `Workflow`（值 2）；历史行保留 `Download`（0）或 `Transcription`（1）。新任务队列路由、步骤名称与状态文案以已加载的 `JobSteps` 为准，而不是按 `Kind` 拆任务。历史单步骤行保持可读、可取消、可重试和可删除。
 - `Status`：`Pending` / `Queued` / `Running` / `CancelRequested` / `Completed` / `Failed` / `Cancelled` / `Interrupted`。
 - `Options`（EF owned columns）：`DownloadVideo`、`DownloadThumbnail`、`DownloadDescription`、`IncludeVideoStream`、`VideoFormatId`、`IncludeAudioStream`、`AudioFormatId`。`VideoFormatId` / `AudioFormatId` 来自当次 yt-dlp 格式探测，是下载时使用的精确 format id；旧的 `VideoCodec` / `VideoQuality` / `AudioCodec` / `AudioQuality` 列仍保留，仅作为旧版排队任务的回退选择。
-- 转录字段（迁移 `AddTranscriptionJobs`）：`TranscriptionVadFilter`、`TranscriptionUseBatched`、`TranscriptionOutputPath`。任务创建时保存两个布尔选项，转录步骤成功后保存目标 SRT 路径；不包含转录步骤的任务不使用它们。翻译尚无持久化选项列或可执行步骤。
+- 转录字段：`AddTranscriptionJobs` 增加 `TranscriptionVadFilter`、`TranscriptionUseBatched`、`TranscriptionOutputPath`；迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 再增加 `TranscriptionModel`、`TranscriptionLanguage`（`TEXT`，默认 `large-v3-turbo` / `en`，兼容旧行）。任务创建时保存 VAD / batched / 模型 / 语言，转录步骤成功后保存目标 SRT 路径；不包含转录步骤的任务不使用它们。翻译尚无持久化选项列或可执行步骤。
 - `ProgressPercent`、`EtaText`、`ErrorSummary`、`LogPath`、`ExitCode`。
 - `AttemptNumber`、`RetryOfJobId`（重试产生的新行指向被重试的旧行）、`RecoveryChecked`（中断输出检查是否已记录）、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
 
@@ -311,18 +312,9 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 生命周期与任务状态在同一 `SaveChanges` 中更新：创建 / 重试插入全部步骤为 `Queued`；worker 开始当前步骤时步骤 `Queued → Running`、写入开始时间和专属日志路径；普通成功 → `Succeeded`（退出码 0）；faster-whisper 已知退出异常且 SRT 有效 → `SucceededWithWarning`（保留非零退出码和警告），失败 → `Failed`、用户取消 → `Cancelled`。下载步骤成功后若下一步是已选择的 Transcribe：任务保持 `Running`，Download 步骤 `Succeeded`，清空下载进度，交接后 Transcribe 步骤仍为 `Queued`，直到转录 worker 真正开始才变 `Running`；只有最后一个所选步骤成功时任务才记 `Completed`。运行中取消先只把任务标 `CancelRequested`，当前步骤仍 `Running` 直到进程真正结束；之后当前步骤 `Cancelled`，尚未开始的后续步骤 `Skipped`。启动恢复把 Running 步骤标 `Interrupted`、仍 `Queued` 的后续步骤标 `Skipped`，不把候选文件存在当作成功；中断发生在转录阶段不检查视频输出，只提示下载步骤已完成但字幕未确认完整 / 可重试。升级前已有的单步骤任务不补造步骤；升级前遗留的 Queued 任务真正开始执行时创建其第一条步骤。旧任务（`Kind=Download` / `Transcription`）仍可无步骤：卡片保留对应摘要并隐藏详情入口。步骤日志写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}\{stepId:N}.log`，任务日志仍保留 `logs/jobs/{jobId:N}.log`，统一工作流的顶层日志按阶段顺序追加。用户从日志卡片“删除”任务时，`DownloadJobService.DeleteJobAsync` 在任务状态转换 gate 下校验终态，然后调用 `IJobLogWriter.DeleteJobLogsAsync`：日志清理器只根据 job id 计算受控日志根目录下的规范路径，删除任务日志文件并递归删除这个任务专属的步骤日志目录（也覆盖孤立步骤日志），重复删除不存在的文件按成功处理；若日志被占用 / 无权限则返回失败且不进入数据库删除。日志清理成功后调用 `IJobRepository.DeleteAsync` 删除任务及级联步骤，返回失败或异常时提示「日志已删除但记录删除失败」并保留记录以便刷新 / 重试。不修改 PlaylistItem 状态。删除播放列表、移除视频仍是数据库级联删除，保留磁盘任务日志，确认文本和文档均明确说明。日志筛选 / 搜索仍未实现。
 
-### 5.5 Templates
+### 5.5 模板文本（无独立模板库）
 
-至少区分：
-
-- `TextTemplate`：视频简介、发布描述等可复制文本。
-- `PromptTemplate`：字幕翻译或文本处理使用的 LLM 提示词。
-
-模板需要名称、正文、用途、创建和更新时间。用户模板不应被应用升级覆盖。
-
-当前已落地独立的 `Templates` 表（迁移 `AddTemplateLibrary`）与“模板库”页面：`Id`、`Kind`（`Text` = 简介文本、`Prompt` = 翻译提示词，即用途）、`Name`、`Content`、`CreatedAtUtc`、`UpdatedAtUtc`。同一 `(Kind, Name)` 有唯一索引，服务层再按忽略大小写拒绝同用途重名；名称 1–160 字符并去除首尾空白，正文保持原样且必须非空、最长 16,000 字符。应用启动不写入任何预置模板，用户模板不被升级覆盖。
-
-模板库是独立于播放列表的复用来源：编辑播放列表时用两个可选下拉框按用途列出模板，选中后把正文复制到原有 `Playlist.DescriptionTemplate` / `Playlist.TranslationPromptTemplate` 文本框，仍可继续编辑；保存的仍是播放列表自己的文本快照。模板库后续编辑或删除不会改动已有播放列表，现有简介渲染与复制流程保持原样。数据库仍保留在这两个播放列表字段中，没有新增外键；旧数据无需迁移。
+模板就是播放列表自己的两段文本：`Playlist.DescriptionTemplate`（视频简介模板）和 `Playlist.TranslationPromptTemplate`（LLM 翻译提示词）。编辑播放列表时直接编辑并保存文本快照，不再需要第二层名称、类型、时间戳或套用关系。先前的独立模板库（`Templates` 表、`Template` 实体、服务、仓储、导航页、编辑器下拉框与测试）已按维护者要求完整移除；迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 会删除 `Templates` 表，但不会改动已有播放列表中的模板文本。现有简介占位符渲染与复制规则保持不变。
 
 当前已约定的视频简介模板占位符：
 
@@ -468,9 +460,9 @@ stateDiagram-v2
 
 - yt-dlp 可执行文件路径（非空时必须为绝对路径且文件存在；留空时从 PATH 查找 `yt-dlp.exe` / `yt-dlp`）；
 - faster-whisper-xxl 可执行文件路径（校验并保存；转录创建任务前再次解析，找不到时显示可操作错误，也可从 PATH 查找）；
-- 颜色模式（系统默认 / 浅色 / 深色）与关于信息。
+- 颜色模式（系统默认 / 浅色 / 深色）与关于卡片（应用图标、版本 0.0.1、`© 2026 Andepthy. 保留所有权利。`、调用系统默认浏览器的“打开 GitHub”按钮，URL 为 `https://github.com/Andepthy/diorite-manager`）。
 
-设置通过“浏览”选择可执行文件，修改后自动保存。默认工作目录 / 字幕目录是播放列表字段，不在全局设置中。未来直接集成 Python 或用户脚本时再增加对应解释器 / 路径设置，并提供“检测”“显示版本”“测试运行”等操作。
+设置通过“浏览”选择可执行文件，修改后自动校验并静默保存，仅失败时显示错误通知；不再弹出的“设置已保存”提示。默认工作目录 / 字幕目录是播放列表字段，不在全局设置中。未来直接集成 Python 或用户脚本时再增加对应解释器 / 路径设置，并提供“检测”“显示版本”“测试运行”等操作。
 
 FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参数包含 `--convert-thumbnails png`）等后处理由 yt-dlp 及其发行版自身可用的 FFmpeg 能力完成；Diorite Manager 不直接启动或配置 `ffmpeg` / `ffprobe`。只有未来由应用自身直接进行媒体探测或转换时，才新增 `FfmpegAdapter` 和单独的工具路径设置。不要假设所有用户都安装在同一个目录。
 
@@ -485,13 +477,13 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 - 删除文件前先确认引用关系和用户设置；数据库记录删除与物理文件删除应有明确策略。
 - 提供数据库备份功能；备份应使用 SQLite 兼容的安全备份方式，不能在数据库活动写入时简单复制主 DB 文件并假定备份完整。
 
-当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。迁移 `AddJobRetryAndFormatSelection` 为 `DownloadJobs` 增加 `Options_VideoFormatId`、`Options_AudioFormatId`、`ExitCode`、`RetryOfJobId`、`RecoveryChecked`。迁移 `AddVideoDetailsAndChapters` 为 `Videos` 增加 `Description`、`PublishedDate`、`DetailsUpdatedAtUtc`，并创建 `VideoChapters` 表（按 `VideoId`、`Position` 关联章节，删除视频时级联删除）。迁移 `AddJobSteps` 新增 `JobSteps`，迁移 `AddTemplateLibrary` 新增 `Templates`。迁移 `AddTranscriptionJobs` 为 `DownloadJobs` 增加 `Kind`（旧行默认 0 = Download）、`TranscriptionVadFilter`、`TranscriptionUseBatched`、`TranscriptionOutputPath`，为转录任务提供持久化选项与结果路径。`PlaylistRepository.UpdateVideoDetailsAsync` 在一次 `SaveChanges` 中更新视频字段并移除旧章节、插入新章节；`GetByIdWithItemsAsync` 读取章节供列表详情映射。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、取消、重试、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败、取消或中断时会清理条目上的进度快照。
+当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。迁移 `AddJobRetryAndFormatSelection` 为 `DownloadJobs` 增加 `Options_VideoFormatId`、`Options_AudioFormatId`、`ExitCode`、`RetryOfJobId`、`RecoveryChecked`。迁移 `AddVideoDetailsAndChapters` 为 `Videos` 增加 `Description`、`PublishedDate`、`DetailsUpdatedAtUtc`，并创建 `VideoChapters` 表（按 `VideoId`、`Position` 关联章节，删除视频时级联删除）。迁移 `AddJobSteps` 新增 `JobSteps`，迁移 `AddTemplateLibrary` 曾新增 `Templates`。迁移 `AddTranscriptionJobs` 为 `DownloadJobs` 增加 `Kind`（旧行默认 0 = Download）、`TranscriptionVadFilter`、`TranscriptionUseBatched`、`TranscriptionOutputPath`，为转录任务提供持久化选项与结果路径。最新迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 删除已废弃的 `Templates` 表，并为 `DownloadJobs` 增加带默认值的 `TranscriptionModel` / `TranscriptionLanguage`；已有播放列表的模板正文与历史任务保持不变。`PlaylistRepository.UpdateVideoDetailsAsync` 在一次 `SaveChanges` 中更新视频字段并移除旧章节、插入新章节；`GetByIdWithItemsAsync` 读取章节供列表详情映射。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、取消、重试、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败、取消或中断时会清理条目上的进度快照。
 
 ## 9. LLM 与字幕流水线
 
 ### 9.1 faster-whisper 转录（第二阶段已落地）
 
-当前实现来自用户旧的手动下载 / 转录工作流并经本机 faster-whisper-xxl 1.1.1 `--help` / `--version` 核实：模型 `large-v3-turbo`、`--device cuda`、`--compute_type float16`、`--language en`、`--task transcribe`、`--sentence`、`--vad_filter true|false`（默认 true）、`--vad_method silero_v5_fw`、`--beam_size 5`、`--best_of 5`、`--temperature 0`、`--condition_on_previous_text true`、`--print_progress`、`--output_format srt`、`--output_dir <暂存目录>`；默认添加 `--batched`（位于 `--beam_size` 之前，与旧工作流一致），用户取消勾选时省略该参数即 sequential。一次运行只处理一个本地媒体文件。`FasterWhisperAdapter` 验证工具路径、输入文件、输出目录和结果 SRT；`ProcessRunner` 负责 6 小时超时、进程树取消、并行 stdout / stderr。`--print_progress` 格式不解析成假百分比，活动状态使用 `ProgressRing` 转圈动画，原始输出逐行进入任务 / 步骤日志。
+当前实现来自用户旧的手动下载 / 转录工作流并经本机 faster-whisper-xxl 1.1.1 `--help` / `--version` 核实：模型默认 `large-v3-turbo`，下拉可选 16 个受支持模型；`--device cuda`、`--compute_type float16`、语言默认 `en` 并允许自由填写语言代码或英文名（留空时省略 `--language` 使用自动检测）、`--task transcribe`、`--sentence`、`--vad_filter true|false`（默认 true）、`--vad_method silero_v5_fw`、`--beam_size 5`、`--best_of 5`、`--temperature 0`、`--condition_on_previous_text true`、`--print_progress`、`--output_format srt`、`--output_dir <暂存目录>`；默认添加 `--batched`（位于 `--beam_size` 之前，与旧工作流一致），用户取消勾选时省略该参数即 sequential。一次运行只处理一个本地媒体文件。`FasterWhisperAdapter` 验证工具路径、输入文件、输出目录和结果 SRT；`ProcessRunner` 负责 6 小时超时、进程树取消、并行 stdout / stderr。`--print_progress` 格式不解析成假百分比，活动状态使用 `ProgressRing` 转圈动画，原始输出逐行进入任务 / 步骤日志。
 
 输出路径不是直写用户字幕：`TranscriptionFiles` 定位最新的匹配媒体，用临时目录接收 SRT；`SrtParser` 验证非空、序号递增、时间码和正文后 `File.Move` 到 `SubtitleDirectory\{Code}.srt`，然后才记成功。目标已存在时跳过工具调用，转录步骤按成功处理，不覆盖用户字幕。退出码 0 正常成功；Windows `0xC0000409`（.NET `int` 为 -1073740791 / `unchecked((int)0xC0000409)`）仅在非空 SRT 已生成时按 `SucceededWithWarning` 计成功并保留真实退出码；其他非零退出码一律失败。旧脚本的自动编解码偏好 / 1080p60 上限与下载命名规则没有复制到下载步骤；下载仍沿用实时格式探测与用户选择，转录可由同一任务在下载后自动接续，也可只对已有本地媒体执行。
 
@@ -599,9 +591,9 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
 5. 任务中心、状态、进度和日志 —— 已完成日志界面重做：卡片式任务列表、完成 / 活动 / 失败状态图标、步骤详情浮层、上下文删除任务及真实日志文件、等宽不换行日志窗口、运行中自动刷新、系统关联“打开文件”和下载期间真实逐行落盘；取消、重试和 JobStep / 步骤日志保留。日志筛选 / 搜索仍未实现。
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
-7. 文本模板保存和一键复制 —— 已完成：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制；独立 `Templates` 库（Kind 区分 Text / Prompt）、命名、时间戳、增删改及播放列表编辑时的模板套用也已实现。
+7. 文本模板保存和一键复制 —— 已完成：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制。模板只保存在播放列表自身；独立的模板库页面、套用下拉框和 `Templates` 表已完整移除。
 
-第一阶段原规划中尚未完成的只剩日志筛选 / 搜索（日志页重做未加入该能力）。第二阶段第一项：faster-whisper 转录已完成并改为统一任务的步骤，可与下载一次性创建并按顺序自动执行；用户明确不需要应用内字幕预览（系统有字幕编辑器），因此预览 UI 已移除。第二阶段后续为自定义脚本、LLM 翻译；翻译步骤页目前明确标为 WIP 且不可选择。更复杂的自由 DAG / 并行步骤、模型 / 设备 / 语言设置 UI、转录进度百分比解析、VTT 解析与真正翻译尚未实现，仍不得显示成可点击但没有实际行为的入口。
+第一阶段原规划中尚未完成的只剩任务页的日志筛选 / 搜索（日志窗口仍可查看单个任务）。第二阶段第一项：faster-whisper 转录已完成并改为统一任务的步骤，可与下载一次性创建并按顺序自动执行；模型下拉与语言自由输入已接入，VAD / batched 保留，用户明确不需要应用内字幕预览（系统有字幕编辑器），因此预览 UI 已移除。第二阶段后续为自定义脚本、LLM 翻译；翻译页保留禁用的复选框与未实现说明，不可选择。更复杂的自由 DAG / 并行步骤、设备 / 计算精度设置 UI、转录进度百分比解析、VTT 解析与真正翻译尚未实现，仍不得显示成可点击但没有实际行为的入口。
 
 不要在 MVP 阶段实现通用 DAG 编辑器、插件市场、跨设备同步、服务端或微服务。
 
@@ -633,3 +625,5 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-022 | 日志页“移除”改名“删除”，删除终态任务时同时删除任务与步骤日志文件；所有删除 / 移除确认使用红色 critical 警示 | 任务日志是应用自有诊断文件，不应随数据库记录删除后成为无法管理的残留。先删文件再删记录可在文件被占用时保留可重试入口，路径仅从 job id 推导以避免任意文件删除；播放列表 / 视频删除仍保留磁盘日志 | Accepted for MVP |
 | ADR-023 | 删除确认统一由 `DestructiveConfirmationDialog` 提供红色 InfoBar，仅主操作使用红色原生派生按钮，取消保持中性并取得初始焦点 | 复用原生 ContentDialog 模板与 DefaultButtonStyle；`DefaultButton=None` 避免默认按钮被套用 Accent 蓝色、局部资源仅作用于红色主按钮，避免悬停将取消染红，也避免两个填充按钮同时竞争注意力或 Enter 默认执行破坏性操作 | Accepted for MVP |
 | ADR-024 | 一个“创建任务”统一选择并编排下载 / 转录步骤，新任务使用 `Kind=Workflow` 与多个有序 `JobStep`；翻译保留步骤占位但不可执行 | 用户要一次设置后自动完成整个流程；沿用现有 `JobSteps` 多行能力，无需改表或迁移，历史单步骤行继续兼容。下载成功后同一任务自动转交转录 worker；失败 / 取消 / 中断时未开始步骤明确标 `Skipped`，避免拆任务或伪造成功 | Accepted |
+| ADR-025 | 完整移除独立模板库，模板只保存在播放列表的简介模板 / 翻译提示词文本中 | 简介文本本身就是模板，独立名称、类型、套用关系与 `Templates` 表是重复抽象。新增迁移删除该表，保留播放列表文本与现有占位符渲染 | Accepted |
+| ADR-026 | 界面反馈只保留错误通知；输入焦点支持点击空白清除；转录模型可选、语言自由输入 | 成功通知造成噪声并让静默自动保存显得不可靠；空白点击不丢焦点是 WinUI 文本框的默认行为，需应用级指针行为补齐；faster-whisper-xxl 支持多模型与语言代码 / 英文名，固定默认值限制用户能力 | Accepted |

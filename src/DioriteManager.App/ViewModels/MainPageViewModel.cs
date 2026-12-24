@@ -6,11 +6,9 @@ using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Application.Synchronization;
-using DioriteManager.Application.Templates;
 using DioriteManager.Application.Transcription;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
-using DioriteManager.Core.Templates;
 using DioriteManager.Infrastructure.Persistence;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
@@ -22,8 +20,7 @@ public enum AppSection
 {
     Playlists = 0,
     Logs = 1,
-    Settings = 2,
-    Templates = 3
+    Settings = 2
 }
 
 /// <summary>
@@ -39,7 +36,6 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IDownloadFormatService _downloadFormatService;
     private readonly IVideoMetadataService _videoMetadataService;
     private readonly IVideoAssetOpenService _videoAssetOpenService;
-    private readonly ITemplateService _templateService;
     private readonly IJobLogReader _jobLogReader;
     private readonly IFileLauncher _fileLauncher;
     private readonly DatabaseInitializer _databaseInitializer;
@@ -57,16 +53,11 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public ObservableCollection<JobListItemViewModel> Jobs { get; } = [];
 
-    public ObservableCollection<TemplateListItemViewModel> Templates { get; } = [];
-
     [ObservableProperty]
     public partial bool IsLoading { get; set; } = true;
 
     [ObservableProperty]
     public partial bool IsLoadingJobs { get; set; }
-
-    [ObservableProperty]
-    public partial bool IsLoadingTemplates { get; set; }
 
     [ObservableProperty]
     public partial bool IsNavigationPaneOpen { get; set; } = true;
@@ -84,9 +75,6 @@ public sealed partial class MainPageViewModel : ObservableObject
     public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial bool IsStatusError { get; set; }
-
-    [ObservableProperty]
     public partial bool IsStatusOpen { get; set; }
 
     [ObservableProperty]
@@ -102,7 +90,6 @@ public sealed partial class MainPageViewModel : ObservableObject
     public bool IsPlaylistsSectionVisible => ActiveSection == AppSection.Playlists;
     public bool IsLogsSectionVisible => ActiveSection == AppSection.Logs;
     public bool IsSettingsSectionVisible => ActiveSection == AppSection.Settings;
-    public bool IsTemplatesSectionVisible => ActiveSection == AppSection.Templates;
 
     public bool ShowPlaylistsOverviewState =>
         ActiveSection == AppSection.Playlists && SelectedPlaylistItem is null && !IsLoading;
@@ -117,9 +104,6 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public bool ShowEmptyJobsState =>
         ActiveSection == AppSection.Logs && !IsLoadingJobs && Jobs.Count == 0;
-
-    public bool ShowEmptyTemplatesState =>
-        ActiveSection == AppSection.Templates && !IsLoadingTemplates && Templates.Count == 0;
 
     public string CurrentPlaylistTitle => CurrentPlaylist?.Name ?? string.Empty;
 
@@ -212,7 +196,6 @@ public sealed partial class MainPageViewModel : ObservableObject
         IDownloadJobService downloadJobService,
         IVideoMetadataService videoMetadataService,
         IVideoAssetOpenService videoAssetOpenService,
-        ITemplateService templateService,
         IJobLogReader jobLogReader,
         IFileLauncher fileLauncher,
         IFolderPickerService folderPickerService,
@@ -226,14 +209,13 @@ public sealed partial class MainPageViewModel : ObservableObject
         _downloadJobService = downloadJobService;
         _videoMetadataService = videoMetadataService;
         _videoAssetOpenService = videoAssetOpenService;
-        _templateService = templateService;
         _jobLogReader = jobLogReader;
         _fileLauncher = fileLauncher;
         _folderPickerService = folderPickerService;
         _folderLauncher = folderLauncher;
         _databaseInitializer = databaseInitializer;
         Settings = settings;
-        Settings.NotificationRequested += OnSettingsNotificationRequested;
+        Settings.ErrorNotificationRequested += ShowError;
         _downloadJobService.PlaylistChanged += OnDownloadJobsPlaylistChanged;
     }
 
@@ -242,22 +224,15 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlaylistsSectionVisible));
         OnPropertyChanged(nameof(IsLogsSectionVisible));
         OnPropertyChanged(nameof(IsSettingsSectionVisible));
-        OnPropertyChanged(nameof(IsTemplatesSectionVisible));
         OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
         OnPropertyChanged(nameof(ShowPlaylistDetailState));
         OnPropertyChanged(nameof(ShowEmptyJobsState));
-        OnPropertyChanged(nameof(ShowEmptyTemplatesState));
     }
 
     partial void OnIsLoadingJobsChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowEmptyJobsState));
-    }
-
-    partial void OnIsLoadingTemplatesChanged(bool value)
-    {
-        OnPropertyChanged(nameof(ShowEmptyTemplatesState));
     }
 
     partial void OnIsLoadingChanged(bool value)
@@ -350,25 +325,10 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
     }
 
-    public async Task<PlaylistEditorViewModel> CreateEditorViewModelAsync(PlaylistDetailDto? existing = null)
+    public PlaylistEditorViewModel CreateEditorViewModel(PlaylistDetailDto? existing = null)
     {
-        IReadOnlyList<TemplateDto> templates = [];
-        try
-        {
-            templates = await _templateService.GetTemplatesAsync();
-        }
-        catch (Exception exception)
-        {
-            ShowError($"读取模板库失败：{exception.Message}");
-        }
-
-        return new PlaylistEditorViewModel(_playlistService, _folderPickerService, existing, templates);
+        return new PlaylistEditorViewModel(_playlistService, _folderPickerService, existing);
     }
-
-    public TemplateEditorViewModel CreateTemplateEditorViewModel(
-        TemplateKind kind,
-        TemplateDto? existing = null) =>
-        new(_templateService, kind, existing);
 
     public TaskEditorViewModel CreateTaskEditor(PlaylistVideoRowViewModel item)
     {
@@ -440,7 +400,6 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             ApplyPlaylistDetail(result.Value);
-            ShowInfo($"已将“{item.Title}”的状态更改为{(status == PlaylistItemStatus.Completed ? "已完成" : "未下载")}。");
         }
         catch (Exception ex)
         {
@@ -466,7 +425,6 @@ public sealed partial class MainPageViewModel : ObservableObject
 
             ApplyPlaylistDetail(result.Value);
             await RefreshPlaylistsAsync(playlist.Id);
-            ShowInfo($"已从播放列表移除“{item.Title}”（未删除磁盘文件）。");
         }
         catch (Exception ex)
         {
@@ -533,7 +491,6 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
-            ShowInfo($"已删除播放列表“{name}”的数据库记录（未删除磁盘文件）。");
         }
         catch (Exception ex)
         {
@@ -541,20 +498,9 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
     }
 
-    public void ShowInfo(string message)
-    {
-        ShowStatus(message, isError: false);
-    }
-
     public void ShowError(string message)
     {
-        ShowStatus(message, isError: true);
-    }
-
-    private void ShowStatus(string message, bool isError)
-    {
         StatusMessage = message;
-        IsStatusError = isError;
         IsStatusOpen = true;
 
         _statusDismissal?.Cancel();
@@ -562,7 +508,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         _statusDismissal = dismissal;
         _ = DismissStatusAfterDelayAsync(
             dismissal,
-            isError ? TimeSpan.FromSeconds(6) : TimeSpan.FromSeconds(4));
+            TimeSpan.FromSeconds(6));
     }
 
     private async Task DismissStatusAfterDelayAsync(CancellationTokenSource dismissal, TimeSpan delay)
@@ -603,63 +549,6 @@ public sealed partial class MainPageViewModel : ObservableObject
         ActiveSection = AppSection.Settings;
     }
 
-    [RelayCommand]
-    private async Task NavigateToTemplatesAsync()
-    {
-        ActiveSection = AppSection.Templates;
-        await LoadTemplatesAsync();
-    }
-
-    [RelayCommand]
-    private async Task RefreshTemplatesAsync()
-    {
-        await LoadTemplatesAsync();
-    }
-
-    public async Task LoadTemplatesAsync(CancellationToken cancellationToken = default)
-    {
-        IsLoadingTemplates = true;
-        try
-        {
-            var templates = await _templateService.GetTemplatesAsync(cancellationToken: cancellationToken);
-            Templates.Clear();
-            foreach (var template in templates)
-            {
-                Templates.Add(new TemplateListItemViewModel(template));
-            }
-        }
-        catch (Exception exception)
-        {
-            ShowError($"读取模板库失败：{exception.Message}");
-        }
-        finally
-        {
-            IsLoadingTemplates = false;
-            OnPropertyChanged(nameof(ShowEmptyTemplatesState));
-        }
-    }
-
-    public async Task DeleteTemplateAsync(TemplateListItemViewModel item)
-    {
-        try
-        {
-            var result = await _templateService.DeleteTemplateAsync(item.Id);
-            if (result.IsSuccess)
-            {
-                ShowInfo($"已删除模板“{item.Name}”。");
-            }
-            else
-            {
-                ShowError(result.ErrorMessage ?? "删除模板失败。");
-            }
-
-            await LoadTemplatesAsync();
-        }
-        catch (Exception exception)
-        {
-            ShowError($"删除模板失败：{exception.Message}");
-        }
-    }
 
     public bool SelectPlaylist(Guid id)
     {
@@ -697,24 +586,6 @@ public sealed partial class MainPageViewModel : ObservableObject
         IsStatusOpen = false;
     }
 
-    private void OnSettingsNotificationRequested(string message, bool isError)
-    {
-        if (isError)
-        {
-            ShowError(message);
-        }
-        else
-        {
-            ShowInfo(message);
-        }
-    }
-
-    [RelayCommand]
-    private async Task RefreshJobsAsync()
-    {
-        await LoadJobsAsync();
-    }
-
     private async Task LoadJobsAsync()
     {
         IsLoadingJobs = true;
@@ -750,11 +621,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         try
         {
             var result = await _downloadJobService.CancelJobAsync(job.Id);
-            if (result.IsSuccess)
-            {
-                ShowInfo(job.StatusText == "排队中" ? "已取消排队中的任务。" : "正在取消下载任务…");
-            }
-            else
+            if (!result.IsSuccess)
             {
                 ShowError(result.ErrorMessage ?? "取消任务失败。");
             }
@@ -776,11 +643,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         try
         {
             var result = await _downloadJobService.RetryJobAsync(job.Id);
-            if (result.IsSuccess)
-            {
-                ShowInfo($"已重新排队任务（第 {result.AttemptNumber} 次尝试）。");
-            }
-            else
+            if (!result.IsSuccess)
             {
                 ShowError(result.ErrorMessage ?? "重试任务失败。");
             }
@@ -802,11 +665,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         try
         {
             var result = await _downloadJobService.DeleteJobAsync(job.Id);
-            if (result.IsSuccess)
-            {
-                ShowInfo("已删除任务记录及其日志文件。");
-            }
-            else
+            if (!result.IsSuccess)
             {
                 ShowError(result.ErrorMessage ?? "删除任务失败。");
             }
@@ -843,19 +702,9 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             await RefreshPlaylistsAsync(playlist.Id);
-            var message = result.AddedCount > 0
-                ? $"同步完成，新增 {result.AddedCount} 个视频，共 {result.TotalItemCount} 个视频。"
-                : $"同步完成，没有新增视频，共 {result.TotalItemCount} 个视频。";
-            if (!string.IsNullOrWhiteSpace(result.WarningMessage))
-            {
-                message = $"{message} {result.WarningMessage}";
-            }
-
-            ShowInfo(message);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            ShowInfo("已取消同步。");
         }
         catch (Exception exception)
         {
@@ -1003,7 +852,6 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             ApplyPlaylistDetail(result.Value);
-            ShowInfo($"已重新获取“{item.Title}”的视频数据。");
         }
         catch (Exception exception)
         {

@@ -28,7 +28,6 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     private readonly Guid _playlistItemId;
     private readonly string? _existingSourcePath;
     private readonly string? _existingSourceError;
-    private readonly string? _subtitlePath;
     private readonly string? _subtitlePathError;
     private YtDlpFormatCatalog? _catalog;
     private bool _suppressSelectionUpdates;
@@ -45,12 +44,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     public ObservableCollection<string> AudioQualityOptions { get; } = [];
 
-    public IReadOnlyList<string> TranscriptionModelOptions { get; } = ["large-v3-turbo"];
-
-    public IReadOnlyList<string> TranscriptionLanguageOptions { get; } = ["en"];
-
-    public string WorkflowSummaryText { get; } =
-        "large-v3-turbo · CUDA · float16 · 英语（en）· sentence · beam 5 / best_of 5 · temperature 0";
+    public IReadOnlyList<string> TranscriptionModelOptions { get; } = TranscriptionJobOptions.SupportedModels;
 
     [ObservableProperty]
     public partial TaskEditorTab SelectedTab { get; set; } = TaskEditorTab.Download;
@@ -92,6 +86,12 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     public partial bool UseBatched { get; set; } = true;
 
     [ObservableProperty]
+    public partial int SelectedTranscriptionModelIndex { get; set; }
+
+    [ObservableProperty]
+    public partial string TranscriptionLanguage { get; set; } = TranscriptionJobOptions.DefaultLanguage;
+
+    [ObservableProperty]
     public partial bool IsLoadingFormats { get; set; }
 
     [ObservableProperty]
@@ -109,11 +109,25 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     public bool IsTranslationTabSelected => SelectedTab == TaskEditorTab.Translate;
 
+    public int SelectedTabIndex
+    {
+        get => (int)SelectedTab;
+        set
+        {
+            if (Enum.IsDefined(typeof(TaskEditorTab), value))
+            {
+                SelectedTab = (TaskEditorTab)value;
+            }
+        }
+    }
+
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
     public bool HasFormatLoadError => !string.IsNullOrWhiteSpace(FormatLoadError);
 
     public bool HasFormatNotice => !string.IsNullOrWhiteSpace(FormatNotice);
+
+    public bool ShowDownloadStatus => IsLoadingFormats || HasFormatLoadError || HasFormatNotice;
 
     public bool HasVideoFormats => _catalog is { VideoFormats.Count: > 0 };
 
@@ -141,18 +155,6 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     public bool ShowTranscriptionPrerequisiteError =>
         EnableTranscription && HasTranscriptionPrerequisiteError;
-
-    public string TranscriptionSourceSummary => WillDownloadMedia
-        ? "下载步骤完成后，将自动使用刚下载的媒体文件转录。"
-        : _existingSourcePath is not null
-            ? $"源文件：{Path.GetFileName(_existingSourcePath)}"
-            : "尚未找到该视频已有的本地媒体文件。";
-
-    public string TranscriptionOutputSummary => _subtitlePath is not null
-        ? File.Exists(_subtitlePath)
-            ? $"输出：{Path.GetFileName(_subtitlePath)}（已存在，将跳过转录）"
-            : $"输出：{_subtitlePath}"
-        : "尚未配置有效的字幕输出目录或视频代码。";
 
     public string TranscriptionPrerequisiteMessage
     {
@@ -243,7 +245,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
         try
         {
-            _subtitlePath = TranscriptionFiles.GetEnglishSubtitlePath(subtitleDirectory, code);
+            _ = TranscriptionFiles.GetEnglishSubtitlePath(subtitleDirectory, code);
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
@@ -317,6 +319,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     partial void OnSelectedTabChanged(TaskEditorTab value)
     {
+        OnPropertyChanged(nameof(SelectedTabIndex));
         OnPropertyChanged(nameof(IsDownloadTabSelected));
         OnPropertyChanged(nameof(IsTranscriptionTabSelected));
         OnPropertyChanged(nameof(IsTranslationTabSelected));
@@ -361,6 +364,10 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     partial void OnVadFilterChanged(bool value) => ClearError();
 
     partial void OnUseBatchedChanged(bool value) => ClearError();
+
+    partial void OnSelectedTranscriptionModelIndexChanged(int value) => ClearError();
+
+    partial void OnTranscriptionLanguageChanged(string value) => ClearError();
 
     partial void OnSelectedVideoCodecIndexChanged(int value)
     {
@@ -418,9 +425,17 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     partial void OnIsLoadingFormatsChanged(bool value) => RaiseEditorStateChanged();
 
-    partial void OnFormatLoadErrorChanged(string value) => OnPropertyChanged(nameof(HasFormatLoadError));
+    partial void OnFormatLoadErrorChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasFormatLoadError));
+        OnPropertyChanged(nameof(ShowDownloadStatus));
+    }
 
-    partial void OnFormatNoticeChanged(string value) => OnPropertyChanged(nameof(HasFormatNotice));
+    partial void OnFormatNoticeChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasFormatNotice));
+        OnPropertyChanged(nameof(ShowDownloadStatus));
+    }
 
     partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
 
@@ -442,7 +457,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         var workflow = new TaskWorkflowOptions(
             BuildDownloadOptions(),
             EnableTranscription,
-            new TranscriptionJobOptions(VadFilter, UseBatched));
+            BuildTranscriptionOptions());
         var validationError = TaskWorkflowValidation.ValidateForCreation(workflow);
         if (validationError is not null)
         {
@@ -487,6 +502,15 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             VideoFormatId = DownloadVideo && IncludeVideoStream ? videoFormat?.FormatId : null,
             AudioFormatId = DownloadVideo && IncludeAudioStream ? audioFormat?.FormatId : null
         };
+    }
+
+    private TranscriptionJobOptions BuildTranscriptionOptions()
+    {
+        var model = SelectedTranscriptionModelIndex >= 0 &&
+                    SelectedTranscriptionModelIndex < TranscriptionModelOptions.Count
+            ? TranscriptionModelOptions[SelectedTranscriptionModelIndex]
+            : TranscriptionJobOptions.DefaultModel;
+        return new TranscriptionJobOptions(VadFilter, UseBatched, model, TranscriptionLanguage);
     }
 
     private void PopulateFormatOptions()
@@ -649,6 +673,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasVideoFormats));
         OnPropertyChanged(nameof(HasAudioFormats));
+        OnPropertyChanged(nameof(ShowDownloadStatus));
         OnPropertyChanged(nameof(HasDownloadStep));
         OnPropertyChanged(nameof(HasAnySelectedStep));
         OnPropertyChanged(nameof(WillDownloadMedia));
@@ -656,8 +681,6 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(IsAudioStreamToggleEnabled));
         OnPropertyChanged(nameof(IsVideoOptionsEnabled));
         OnPropertyChanged(nameof(IsAudioOptionsEnabled));
-        OnPropertyChanged(nameof(TranscriptionSourceSummary));
-        OnPropertyChanged(nameof(TranscriptionOutputSummary));
         OnPropertyChanged(nameof(TranscriptionPrerequisiteMessage));
         OnPropertyChanged(nameof(HasTranscriptionPrerequisiteError));
         OnPropertyChanged(nameof(ShowTranscriptionPrerequisiteError));

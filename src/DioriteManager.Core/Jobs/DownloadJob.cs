@@ -157,6 +157,10 @@ public sealed class DownloadJob
 
     public bool TranscriptionUseBatched { get; set; } = true;
 
+    public string TranscriptionModel { get; set; } = TranscriptionJobOptions.DefaultModel;
+
+    public string TranscriptionLanguage { get; set; } = TranscriptionJobOptions.DefaultLanguage;
+
     public string? TranscriptionOutputPath { get; set; }
 
     public double? ProgressPercent { get; set; }

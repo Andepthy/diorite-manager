@@ -248,6 +248,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         existing.Kind = job.Kind;
         existing.TranscriptionVadFilter = job.TranscriptionVadFilter;
         existing.TranscriptionUseBatched = job.TranscriptionUseBatched;
+        existing.TranscriptionModel = job.TranscriptionModel;
+        existing.TranscriptionLanguage = job.TranscriptionLanguage;
         existing.TranscriptionOutputPath = job.TranscriptionOutputPath;
         existing.ProgressPercent = job.ProgressPercent;
         existing.EtaText = job.EtaText;

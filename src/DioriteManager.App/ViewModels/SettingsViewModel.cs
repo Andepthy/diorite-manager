@@ -18,6 +18,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IAppSettingsService _settingsService;
     private readonly IFilePickerService _filePickerService;
     private readonly IThemeApplier _themeApplier;
+    private readonly IExternalUriLauncher _externalUriLauncher;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _autoSaveCancellation;
     private bool _isLoaded;
@@ -50,19 +51,21 @@ public sealed partial class SettingsViewModel : ObservableObject
     public bool HasYtDlpPathError => !string.IsNullOrEmpty(YtDlpPathError);
     public bool HasFasterWhisperPathError => !string.IsNullOrEmpty(FasterWhisperPathError);
     public string AboutVersionText => "Diorite Manager 0.0.1";
-    public string AboutAuthorText => "Made by Andepthy";
+    public string AboutCopyrightText => "© 2026 Andepthy. 保留所有权利。";
 
-    /// <summary>Requests a transient UI notification: (message, isError).</summary>
-    public event Action<string, bool>? NotificationRequested;
+    /// <summary>Requests the window's error notification. Routine saves stay silent.</summary>
+    public event Action<string>? ErrorNotificationRequested;
 
     public SettingsViewModel(
         IAppSettingsService settingsService,
         IFilePickerService filePickerService,
-        IThemeApplier themeApplier)
+        IThemeApplier themeApplier,
+        IExternalUriLauncher externalUriLauncher)
     {
         _settingsService = settingsService;
         _filePickerService = filePickerService;
         _themeApplier = themeApplier;
+        _externalUriLauncher = externalUriLauncher;
     }
 
     partial void OnYtDlpPathChanged(string value)
@@ -156,6 +159,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private async Task OpenGitHubAsync()
+    {
+        var (success, error) = await _externalUriLauncher.OpenAsync(
+            "https://github.com/Andepthy/diorite-manager");
+        if (!success && !string.IsNullOrWhiteSpace(error))
+        {
+            NotifyError(error);
+        }
+    }
+
     private void ScheduleAutoSave()
     {
         if (!_isLoaded)
@@ -216,7 +230,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
 
             await _settingsService.SaveAsync(settings);
-            NotifyInfo("设置已保存。");
         }
         catch (Exception exception)
         {
@@ -252,7 +265,5 @@ public sealed partial class SettingsViewModel : ObservableObject
         };
     }
 
-    private void NotifyInfo(string message) => NotificationRequested?.Invoke(message, false);
-
-    private void NotifyError(string message) => NotificationRequested?.Invoke(message, true);
+    private void NotifyError(string message) => ErrorNotificationRequested?.Invoke(message);
 }
