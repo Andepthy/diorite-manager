@@ -2,8 +2,14 @@ namespace DioriteManager.Core.Jobs;
 
 public enum JobKind
 {
+    /// <summary>Legacy single-stage download attempt.</summary>
     Download = 0,
-    Transcription = 1
+
+    /// <summary>Legacy standalone transcription attempt.</summary>
+    Transcription = 1,
+
+    /// <summary>Unified task whose selected stages are stored as ordered JobSteps.</summary>
+    Workflow = 2
 }
 
 /// <summary>

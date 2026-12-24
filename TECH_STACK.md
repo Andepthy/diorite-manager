@@ -41,7 +41,8 @@
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
 | 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新；系统关联打开前解析打包虚拟路径的真实物理路径；日志页删除终态任务会同时删除任务日志、步骤日志及该任务的专属日志目录，失败时保留数据库记录可重试；日志筛选 / 搜索尚未实现 |
-| 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 已按用户旧工作流与本机 CLI 核实：`large-v3-turbo`、CUDA、`float16`、英语、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
+| 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 已按用户旧工作流与本机 CLI 核实：`large-v3-turbo`、CUDA、`float16`、英语、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；作为统一任务的可选步骤，可在创建时与下载一起勾选，由同一任务在下载完成后自动接续；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
+| 统一任务编排 | WinUI 原生 `SelectorBar` + 有序 `JobSteps` 工作流 | “创建任务”用一个对话框的下载 / 转录 / 翻译步骤页一次性设置；“将执行：下载 → 转录”摘要与“创建”按钮共享。创建时原子写入全部所选步骤，下载成功自动转交转录 worker，全部所选步骤成功才完成任务，失败 / 取消 / 中断后的后续步骤明确标记未执行。翻译页目前仅 WIP 占位并被创建校验拒绝 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知，成功约 4 秒、错误约 6 秒自动关闭；不引入系统 Toast 依赖 |
 | 任务状态图标 | WinUI `InfoBar` 同源叠层符号 + `ProgressRing` | 完成 / 失败使用与 `InfoBar` 相同的 16 DIP 原生圆底和勾 / 叉符号及严重性主题色；活动状态使用 16 DIP 不确定进度，避免手绘图标与通知不一致 |
 | 删除确认 | WinUI 原生 `ContentDialog` + `InfoBar`（Error）+ 基于 `AccentButtonStyle` 的 critical 危险按钮 | 所有删除 / 移除确认使用红色警示条和单一的红色主操作；沿用原生模板、圆角、反色前景；取消按钮保持中性原生样式并取得初始焦点，避免两个填充按钮同时竞争注意力 |
@@ -107,7 +108,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
 | 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
-| 任务步骤与尝试记录 | SQLite | `DownloadJobs` 以 `Kind` 区分 Download / Transcription 两类尝试，转录另存 VAD / batched 选项及输出路径；重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的同 `Kind` 行；每次尝试原子创建一条 `JobStep`（Download / Transcribe），状态变更、恢复和专属日志路径均已落库；`SucceededWithWarning` 用于已知崩溃但有有效 SRT 的转录；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项 |
+| 任务步骤与尝试记录 | SQLite | 新任务使用 `DownloadJobs.Kind=Workflow`，在其 `JobSteps` 中按 `Sequence` 原子写入全部所选步骤（Download / Transcribe；Translate 枚举预留但不可执行），由同一任务行保存聚合状态和转录选项 / 输出路径。历史 `Kind=Download` / `Kind=Transcription` 单步骤行继续兼容。重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的同 `Kind` 行并重建原步骤类型；状态变更、恢复、`SucceededWithWarning`、`Skipped` 和专属日志路径均已落库；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项。本轮复用已有表，无需新增数据库迁移 |
 | 模板库 | SQLite | 独立 `Templates` 表以 `Kind` 区分简介文本 / 翻译提示词，含名称、正文、创建 / 更新时间；可在模板库页面 CRUD 并在播放列表编辑器套用。播放列表仍保存自己的模板文本快照，原视频简介占位符渲染与复制行为不变 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
@@ -131,7 +132,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 用户指定的工作目录应独立于应用数据目录，例如 `D:\Videos\`，并由用户在设置中配置。
 
-当前工作集：下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；转录队列是容量 16 的有界 `Channel<Guid>`，1 个 worker，两类互不占用。进度数据库写入节流约 250ms，多流下载的进度保持单调不回退；转录不伪造百分比。完整 stdout / stderr 记录在每任务 / 步骤日志文件中，数据库只保存路径和摘要。每个运行中任务持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的同 `Kind` 尝试行后再入对应队列。启动时对中断下载任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功；中断转录只提示字幕未确认并允许重试。
+当前工作集：步骤队列按工具类别拆分，下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；转录队列是容量 16 的有界 `Channel<Guid>`，1 个 worker，互不占用。统一任务 `Download → Transcribe` 的下载步骤成功并提交后，同一 job id 自动放入转录队列，任务保持 `Running`；全部所选步骤成功才 `Completed`，失败 / 取消 / 中断的未开始后续步骤 `Skipped`。进度数据库写入节流约 250ms，多流下载的进度保持单调不回退；转录不伪造百分比。完整 stdout / stderr 记录在每任务 / 步骤日志文件中，数据库只保存路径和摘要；任务日志按阶段追加 `Stage completed: Download` / `Next step: Transcribe`，步骤日志各自独立。每个实际工具阶段持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`，停在阶段之间的任务可立即收尾；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的同 `Kind` 尝试行并重建原步骤类型后再入首个阶段队列。启动时对中断下载任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功；中断发生在转录阶段只提示字幕未确认并允许重试。
 
 ## 5. 外部工具集成约定
 
@@ -179,7 +180,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 1. **打包方式**：MSIX、未打包桌面应用或两者兼容。需验证外部工具路径、工作目录权限、安装 / 更新体验和依赖部署。
 2. **窗口关闭时的行为**：退出时提示、取消运行任务，还是最小化到托盘继续运行。
 3. **应用支持的最低 Windows 版本（已初步确定）**：当前设定为 `10.0.19041.0`（Windows 10 2004 及以上），并兼容 Windows 11。具体视觉效果（如 Mica）在不支持的系统版本上应优雅降级。
-4. **字幕工作流的自动化程度**：目前 faster-whisper 是已下载视频后的独立任务；是否以及如何把下载→转录自动串联为固定步骤链、如何支持用户自由组合步骤，尚未实现。
+4. **字幕工作流的自动化程度**：下载→转录已改为在“创建任务”里一次性选择并按固定流水线自动串联；转录也可单独或仅针对已有本地媒体执行。更自由的步骤组合 / DAG、最终翻译步骤执行与字幕语言配置仍是后续事项，翻译页当前为 WIP。
 5. **LLM 服务和模型**：由用户配置 Provider、API 地址、模型和提示词；不要硬编码单一供应商。
 6. **备份与恢复体验**：数据库备份频率、工作文件清理策略和恢复界面。
 

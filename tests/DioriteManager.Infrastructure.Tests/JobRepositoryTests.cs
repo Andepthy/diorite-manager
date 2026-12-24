@@ -253,7 +253,7 @@ public sealed class JobRepositoryTests : IDisposable
             ToolName = "yt-dlp"
         };
 
-        Assert.True(await repository.AddAsync(job, step));
+        Assert.True(await repository.AddAsync(job, [step]));
         var queued = Assert.Single(await repository.GetStepsAsync(job.Id));
         Assert.Equal(JobStepStatus.Queued, queued.Status);
 
@@ -261,7 +261,7 @@ public sealed class JobRepositoryTests : IDisposable
         job.StartedAtUtc = now;
         job.LogPath = @"C:\logs\job.log";
         step.Begin(now, @"C:\logs\job\step.log");
-        Assert.True(await repository.UpdateAsync(job, step));
+        Assert.True(await repository.UpdateAsync(job, [step]));
         var summary = Assert.Single(await repository.GetStepSummariesAsync([job.Id]));
         Assert.Equal(JobStepStatus.Running, summary.Status);
         Assert.Equal(@"C:\logs\job\step.log", summary.LogPath);
@@ -300,11 +300,11 @@ public sealed class JobRepositoryTests : IDisposable
             Status = JobStepStatus.Queued,
             ToolName = "yt-dlp"
         };
-        Assert.True(await repository.AddAsync(job, step));
+        Assert.True(await repository.AddAsync(job, [step]));
 
         job.Status = DownloadJobStatus.Running;
         step.Begin(now, Path.Combine(_tempDirectory, "logs", "step.log"));
-        Assert.True(await repository.UpdateAsync(job, step));
+        Assert.True(await repository.UpdateAsync(job, [step]));
         Assert.False(await repository.DeleteAsync(job.Id));
         Assert.NotNull(await repository.GetAsync(job.Id));
 
@@ -314,7 +314,7 @@ public sealed class JobRepositoryTests : IDisposable
         job.ExitCode = 0;
         job.LogPath = logPath;
         step.Complete(JobStepStatus.Succeeded, job.FinishedAtUtc.Value, 0, null);
-        Assert.True(await repository.UpdateAsync(job, step));
+        Assert.True(await repository.UpdateAsync(job, [step]));
 
         Assert.True(await repository.DeleteAsync(job.Id));
         Assert.Null(await repository.GetAsync(job.Id));
@@ -352,14 +352,14 @@ public sealed class JobRepositoryTests : IDisposable
             ToolName = "faster-whisper-xxl"
         };
 
-        Assert.True(await repository.AddAsync(job, step));
+        Assert.True(await repository.AddAsync(job, [step]));
         Assert.Equal(PlaylistItemStatus.Transcribing, (await GetItemAsync(seeded.ItemIds[0])).Status);
 
         job.Status = DownloadJobStatus.Running;
         job.StartedAtUtc = now;
         job.TranscriptionOutputPath = @"C:\Subtitles\01.srt";
         step.Begin(now, @"C:\logs\step.log");
-        Assert.True(await repository.UpdateAsync(job, step));
+        Assert.True(await repository.UpdateAsync(job, [step]));
         var reloaded = await repository.GetAsync(job.Id);
         Assert.Equal(JobKind.Transcription, reloaded!.Kind);
         Assert.False(reloaded.TranscriptionVadFilter);
@@ -371,7 +371,7 @@ public sealed class JobRepositoryTests : IDisposable
         job.FinishedAtUtc = now.AddMinutes(1);
         job.ExitCode = unchecked((int)0xC0000409);
         step.Complete(JobStepStatus.SucceededWithWarning, job.FinishedAtUtc.Value, job.ExitCode, "known crash on exit");
-        Assert.True(await repository.UpdateAsync(job, step));
+        Assert.True(await repository.UpdateAsync(job, [step]));
 
         var summary = Assert.Single(await repository.GetRecentSummariesAsync(5));
         Assert.Equal(JobKind.Transcription, summary.Kind);
@@ -379,6 +379,126 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.Equal(JobStepStatus.SucceededWithWarning, savedStep.Status);
         Assert.Equal(unchecked((int)0xC0000409), savedStep.ExitCode);
         Assert.Equal(PlaylistItemStatus.Completed, (await GetItemAsync(seeded.ItemIds[0])).Status);
+    }
+
+    [Fact]
+    public async Task JobRepository_PersistsWorkflowStagesAndMirrorsActiveStageToPlaylistItem()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 1);
+        var now = new DateTimeOffset(2026, 12, 24, 5, 0, 0, TimeSpan.Zero);
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            Kind = JobKind.Workflow,
+            Options = new DownloadJobOptions { VideoFormatId = "137", AudioFormatId = "140" },
+            TranscriptionVadFilter = false,
+            TranscriptionUseBatched = true,
+            CreatedAtUtc = now
+        };
+        var downloadStep = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Download,
+            Sequence = 0,
+            ToolName = "yt-dlp"
+        };
+        var transcriptionStep = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Transcribe,
+            Sequence = 1,
+            ToolName = "faster-whisper-xxl"
+        };
+
+        Assert.True(await repository.AddAsync(job, [downloadStep, transcriptionStep]));
+        Assert.Equal(PlaylistItemStatus.Queued, (await GetItemAsync(seeded.ItemIds[0])).Status);
+        Assert.Equal(2, (await repository.GetStepsAsync(job.Id)).Count);
+
+        job.Status = DownloadJobStatus.Running;
+        job.StartedAtUtc = now;
+        downloadStep.Begin(now, @"C:\logs\workflow\download.log");
+        Assert.True(await repository.UpdateAsync(job, [downloadStep, transcriptionStep]));
+        Assert.Equal(PlaylistItemStatus.Downloading, (await GetItemAsync(seeded.ItemIds[0])).Status);
+        Assert.True(await repository.UpdateProgressAsync(job.Id, 35, "2:00", now.AddSeconds(1)));
+        Assert.Equal(35, (await GetItemAsync(seeded.ItemIds[0])).DownloadProgressPercent);
+
+        downloadStep.Complete(JobStepStatus.Succeeded, now.AddSeconds(2), 0, null);
+        transcriptionStep.Begin(now.AddSeconds(3), @"C:\logs\workflow\transcribe.log");
+        job.ProgressPercent = null;
+        Assert.True(await repository.UpdateAsync(job, [downloadStep, transcriptionStep]));
+        var itemWhileTranscribing = await GetItemAsync(seeded.ItemIds[0]);
+        Assert.Equal(PlaylistItemStatus.Transcribing, itemWhileTranscribing.Status);
+        Assert.Null(itemWhileTranscribing.DownloadProgressPercent);
+        Assert.Null(itemWhileTranscribing.EtaText);
+
+        transcriptionStep.Complete(JobStepStatus.Succeeded, now.AddMinutes(1), 0, null);
+        job.Status = DownloadJobStatus.Completed;
+        job.FinishedAtUtc = now.AddMinutes(1);
+        Assert.True(await repository.UpdateAsync(job, [downloadStep, transcriptionStep]));
+
+        var savedSteps = await repository.GetStepsAsync(job.Id);
+        Assert.Equal([JobStepType.Download, JobStepType.Transcribe], savedSteps.Select(step => step.StepType));
+        Assert.All(savedSteps, step => Assert.Equal(JobStepStatus.Succeeded, step.Status));
+        Assert.Equal(PlaylistItemStatus.Completed, (await GetItemAsync(seeded.ItemIds[0])).Status);
+        var summary = Assert.Single(await repository.GetRecentSummariesAsync(5));
+        Assert.Equal(JobKind.Workflow, summary.Kind);
+        var stepSummaries = await repository.GetStepSummariesAsync([job.Id]);
+        Assert.Equal(2, stepSummaries.Count);
+        Assert.Equal("137", (await repository.GetAsync(job.Id))!.Options.VideoFormatId);
+    }
+
+    [Fact]
+    public async Task JobRepository_InterruptsRunningWorkflowStepAndSkipsFutureStages()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var repository = _provider.GetRequiredService<IJobRepository>();
+        var seeded = await SeedAsync(itemCount: 1);
+        var now = new DateTimeOffset(2026, 12, 24, 6, 0, 0, TimeSpan.Zero);
+        var job = new DownloadJob
+        {
+            Id = Guid.NewGuid(),
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemIds[0],
+            Kind = JobKind.Workflow,
+            CreatedAtUtc = now
+        };
+        var download = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Download,
+            Sequence = 0,
+            ToolName = "yt-dlp"
+        };
+        var transcribe = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            StepType = JobStepType.Transcribe,
+            Sequence = 1,
+            ToolName = "faster-whisper-xxl"
+        };
+        Assert.True(await repository.AddAsync(job, [download, transcribe]));
+        job.Status = DownloadJobStatus.Running;
+        job.StartedAtUtc = now;
+        download.Begin(now, @"C:\logs\workflow\download.log");
+        Assert.True(await repository.UpdateAsync(job, [download, transcribe]));
+
+        Assert.Equal(1, await repository.MarkInterruptedAsync(now.AddMinutes(1)));
+
+        var steps = await repository.GetStepsAsync(job.Id);
+        Assert.Equal(JobStepStatus.Interrupted, steps[0].Status);
+        Assert.Equal(JobStepStatus.Skipped, steps[1].Status);
+        Assert.Null(steps[1].StartedAtUtc);
+        Assert.Contains("未执行", steps[1].ErrorSummary);
+        Assert.Equal(DownloadJobStatus.Interrupted, (await repository.GetAsync(job.Id))!.Status);
+        Assert.Equal(PlaylistItemStatus.Interrupted, (await GetItemAsync(seeded.ItemIds[0])).Status);
     }
 
     private async Task<SeededPlaylist> SeedAsync(int itemCount)

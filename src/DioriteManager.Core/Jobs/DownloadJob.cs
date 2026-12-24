@@ -129,8 +129,8 @@ public static class DownloadJobValidation
 }
 
 /// <summary>
-/// One persisted user-requested download task. Steps such as transcription can be
-/// added later without changing the task identity or status history.
+/// Historical entity name; one row represents one user-requested task attempt.
+/// A workflow task can contain download, transcription and future stages as JobSteps.
 /// </summary>
 public sealed class DownloadJob
 {
@@ -147,8 +147,9 @@ public sealed class DownloadJob
     public DownloadJobOptions Options { get; set; } = new();
 
     /// <summary>
-    /// Historical table/entity name: a row can now also represent one transcription attempt.
-    /// Existing rows and migrated defaults are Download.
+    /// Historical discriminator retained for existing rows. New user-requested tasks use
+    /// <see cref="JobKind.Workflow"/> and store their selected stages as <see cref="JobStep"/> rows.
+    /// Download / Transcription values are legacy single-stage attempts.
     /// </summary>
     public JobKind Kind { get; set; } = JobKind.Download;
 

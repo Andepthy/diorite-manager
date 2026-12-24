@@ -4,20 +4,32 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
+using DioriteManager.Application.Transcription;
 using DioriteManager.Core.Jobs;
 
 namespace DioriteManager.App.ViewModels;
 
+public enum TaskEditorTab
+{
+    Download = 0,
+    Transcribe = 1,
+    Translate = 2
+}
+
 /// <summary>
-/// Backs the "创建任务" dialog. Stream choices are never hard-coded: on dialog open
-/// it asks yt-dlp for the current video's formats and only offers those actual choices.
+/// Backs the unified "创建任务" dialog. All selected stages are submitted once; the task
+/// service executes them in pipeline order. Download formats are always probed live.
 /// </summary>
-public sealed partial class DownloadJobEditorViewModel : ObservableObject
+public sealed partial class TaskEditorViewModel : ObservableObject
 {
     private readonly IDownloadJobService _downloadJobService;
     private readonly IDownloadFormatService _formatService;
     private readonly Guid _playlistId;
     private readonly Guid _playlistItemId;
+    private readonly string? _existingSourcePath;
+    private readonly string? _existingSourceError;
+    private readonly string? _subtitlePath;
+    private readonly string? _subtitlePathError;
     private YtDlpFormatCatalog? _catalog;
     private bool _suppressSelectionUpdates;
 
@@ -32,6 +44,16 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
     public ObservableCollection<string> AudioCodecOptions { get; } = [];
 
     public ObservableCollection<string> AudioQualityOptions { get; } = [];
+
+    public IReadOnlyList<string> TranscriptionModelOptions { get; } = ["large-v3-turbo"];
+
+    public IReadOnlyList<string> TranscriptionLanguageOptions { get; } = ["en"];
+
+    public string WorkflowSummaryText { get; } =
+        "large-v3-turbo · CUDA · float16 · 英语（en）· sentence · beam 5 / best_of 5 · temperature 0";
+
+    [ObservableProperty]
+    public partial TaskEditorTab SelectedTab { get; set; } = TaskEditorTab.Download;
 
     [ObservableProperty]
     public partial bool DownloadVideo { get; set; } = true;
@@ -61,6 +83,15 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
     public partial int SelectedAudioQualityIndex { get; set; } = -1;
 
     [ObservableProperty]
+    public partial bool EnableTranscription { get; set; }
+
+    [ObservableProperty]
+    public partial bool VadFilter { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool UseBatched { get; set; } = true;
+
+    [ObservableProperty]
     public partial bool IsLoadingFormats { get; set; }
 
     [ObservableProperty]
@@ -72,6 +103,12 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
     [ObservableProperty]
     public partial string ErrorMessage { get; set; } = string.Empty;
 
+    public bool IsDownloadTabSelected => SelectedTab == TaskEditorTab.Download;
+
+    public bool IsTranscriptionTabSelected => SelectedTab == TaskEditorTab.Transcribe;
+
+    public bool IsTranslationTabSelected => SelectedTab == TaskEditorTab.Translate;
+
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
     public bool HasFormatLoadError => !string.IsNullOrWhiteSpace(FormatLoadError);
@@ -81,6 +118,13 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
     public bool HasVideoFormats => _catalog is { VideoFormats.Count: > 0 };
 
     public bool HasAudioFormats => _catalog is { AudioFormats.Count: > 0 };
+
+    public bool HasDownloadStep => DownloadVideo || DownloadThumbnail || DownloadDescription;
+
+    public bool HasAnySelectedStep => HasDownloadStep || EnableTranscription;
+
+    public bool WillDownloadMedia =>
+        DownloadVideo && (IncludeVideoStream || IncludeAudioStream);
 
     public bool IsVideoStreamToggleEnabled => !IsLoadingFormats && HasVideoFormats && DownloadVideo;
 
@@ -92,23 +136,90 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
     public bool IsAudioOptionsEnabled =>
         IsAudioStreamToggleEnabled && IncludeAudioStream && AudioCodecOptions.Count > 0;
 
+    public bool HasTranscriptionPrerequisiteError =>
+        !string.IsNullOrWhiteSpace(TranscriptionPrerequisiteMessage);
+
+    public bool ShowTranscriptionPrerequisiteError =>
+        EnableTranscription && HasTranscriptionPrerequisiteError;
+
+    public string TranscriptionSourceSummary => WillDownloadMedia
+        ? "下载步骤完成后，将自动使用刚下载的媒体文件转录。"
+        : _existingSourcePath is not null
+            ? $"源文件：{Path.GetFileName(_existingSourcePath)}"
+            : "尚未找到该视频已有的本地媒体文件。";
+
+    public string TranscriptionOutputSummary => _subtitlePath is not null
+        ? File.Exists(_subtitlePath)
+            ? $"输出：{Path.GetFileName(_subtitlePath)}（已存在，将跳过转录）"
+            : $"输出：{_subtitlePath}"
+        : "尚未配置有效的字幕输出目录或视频代码。";
+
+    public string TranscriptionPrerequisiteMessage
+    {
+        get
+        {
+            var problems = new List<string>();
+            if (!string.IsNullOrWhiteSpace(_subtitlePathError))
+            {
+                problems.Add(_subtitlePathError);
+            }
+
+            if (!WillDownloadMedia && _existingSourcePath is null)
+            {
+                problems.Add(string.IsNullOrWhiteSpace(_existingSourceError)
+                    ? "尚未找到可转录的本地媒体文件，请勾选“下载视频”，或取消“转录视频为字幕”。"
+                    : $"找不到可转录的媒体文件：{_existingSourceError}");
+            }
+
+            return string.Join(" ", problems);
+        }
+    }
+
+    public string TaskPlanText
+    {
+        get
+        {
+            var steps = new List<string>();
+            if (HasDownloadStep)
+            {
+                steps.Add("下载");
+            }
+
+            if (EnableTranscription)
+            {
+                steps.Add("转录");
+            }
+
+            return steps.Count == 0
+                ? "请至少选择一个任务步骤。"
+                : $"将执行：{string.Join(" → ", steps)}";
+        }
+    }
+
+    public bool IsTaskPlanWarning => !HasAnySelectedStep;
+
     public bool CanCreateTask =>
-        !IsLoadingFormats &&
-        (DownloadVideo || DownloadThumbnail || DownloadDescription) &&
+        HasAnySelectedStep &&
         (!DownloadVideo ||
-         ((IncludeVideoStream || IncludeAudioStream) &&
+         (!IsLoadingFormats &&
+          (IncludeVideoStream || IncludeAudioStream) &&
           (!IncludeVideoStream || GetSelectedVideoFormat() is not null) &&
-          (!IncludeAudioStream || GetSelectedAudioFormat() is not null)));
+          (!IncludeAudioStream || GetSelectedAudioFormat() is not null))) &&
+        (!EnableTranscription || !HasTranscriptionPrerequisiteError);
 
     public Guid? CreatedJobId { get; private set; }
 
-    public DownloadJobEditorViewModel(
+    public TaskEditorViewModel(
         IDownloadJobService downloadJobService,
         IDownloadFormatService formatService,
         Guid playlistId,
         Guid playlistItemId,
         string videoTitle,
-        string? videoUrl)
+        string? videoUrl,
+        string? workingDirectory,
+        string? subtitleDirectory,
+        string? code,
+        string? externalId)
     {
         _downloadJobService = downloadJobService;
         _formatService = formatService;
@@ -116,6 +227,28 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
         _playlistItemId = playlistItemId;
         VideoTitle = videoTitle;
         VideoUrl = videoUrl;
+
+        try
+        {
+            _existingSourcePath = TranscriptionFiles.FindSourceVideo(workingDirectory, externalId);
+            if (_existingSourcePath is null)
+            {
+                _existingSourceError = "播放列表工作文件夹中没有匹配该视频的媒体文件。";
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            _existingSourceError = exception.Message;
+        }
+
+        try
+        {
+            _subtitlePath = TranscriptionFiles.GetEnglishSubtitlePath(subtitleDirectory, code);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            _subtitlePathError = exception.Message;
+        }
     }
 
     public async Task LoadFormatsAsync(CancellationToken cancellationToken = default)
@@ -165,7 +298,7 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
         finally
         {
             IsLoadingFormats = false;
-            RaiseFormatStateChanged();
+            RaiseEditorStateChanged();
         }
     }
 
@@ -182,35 +315,52 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
         await LoadFormatsAsync();
     }
 
+    partial void OnSelectedTabChanged(TaskEditorTab value)
+    {
+        OnPropertyChanged(nameof(IsDownloadTabSelected));
+        OnPropertyChanged(nameof(IsTranscriptionTabSelected));
+        OnPropertyChanged(nameof(IsTranslationTabSelected));
+    }
+
     partial void OnDownloadVideoChanged(bool value)
     {
         ClearError();
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
     partial void OnIncludeVideoStreamChanged(bool value)
     {
         ClearError();
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
     partial void OnIncludeAudioStreamChanged(bool value)
     {
         ClearError();
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
     partial void OnDownloadThumbnailChanged(bool value)
     {
         ClearError();
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
     partial void OnDownloadDescriptionChanged(bool value)
     {
         ClearError();
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
+
+    partial void OnEnableTranscriptionChanged(bool value)
+    {
+        ClearError();
+        RaiseEditorStateChanged();
+    }
+
+    partial void OnVadFilterChanged(bool value) => ClearError();
+
+    partial void OnUseBatchedChanged(bool value) => ClearError();
 
     partial void OnSelectedVideoCodecIndexChanged(int value)
     {
@@ -230,13 +380,13 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
             _suppressSelectionUpdates = false;
         }
 
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
     partial void OnSelectedVideoQualityIndexChanged(int value)
     {
         ClearError();
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
     partial void OnSelectedAudioCodecIndexChanged(int value)
@@ -257,16 +407,16 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
             _suppressSelectionUpdates = false;
         }
 
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
     partial void OnSelectedAudioQualityIndexChanged(int value)
     {
         ClearError();
-        RaiseFormatStateChanged();
+        RaiseEditorStateChanged();
     }
 
-    partial void OnIsLoadingFormatsChanged(bool value) => RaiseFormatStateChanged();
+    partial void OnIsLoadingFormatsChanged(bool value) => RaiseEditorStateChanged();
 
     partial void OnFormatLoadErrorChanged(string value) => OnPropertyChanged(nameof(HasFormatLoadError));
 
@@ -277,14 +427,23 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
     public async Task<bool> SaveAsync(CancellationToken cancellationToken = default)
     {
         ClearError();
-        if (IsLoadingFormats)
+        if (DownloadVideo && IsLoadingFormats)
         {
-            ErrorMessage = "正在获取可用格式，请稍候。";
+            ErrorMessage = "正在获取可用下载格式，请稍候。";
             return false;
         }
 
-        var options = BuildOptions();
-        var validationError = DownloadJobValidation.ValidateForCreation(options);
+        if (EnableTranscription && HasTranscriptionPrerequisiteError)
+        {
+            ErrorMessage = TranscriptionPrerequisiteMessage;
+            return false;
+        }
+
+        var workflow = new TaskWorkflowOptions(
+            BuildDownloadOptions(),
+            EnableTranscription,
+            new TranscriptionJobOptions(VadFilter, UseBatched));
+        var validationError = TaskWorkflowValidation.ValidateForCreation(workflow);
         if (validationError is not null)
         {
             ErrorMessage = validationError;
@@ -293,14 +452,14 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
 
         try
         {
-            var result = await _downloadJobService.CreateDownloadJobAsync(
+            var result = await _downloadJobService.CreateTaskAsync(
                 _playlistId,
                 _playlistItemId,
-                options,
+                workflow,
                 cancellationToken);
             if (!result.IsSuccess)
             {
-                ErrorMessage = result.ErrorMessage ?? "创建下载任务失败。";
+                ErrorMessage = result.ErrorMessage ?? "创建任务失败。";
                 return false;
             }
 
@@ -309,12 +468,12 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            ErrorMessage = $"创建下载任务失败：{exception.Message}";
+            ErrorMessage = $"创建任务失败：{exception.Message}";
             return false;
         }
     }
 
-    private DownloadJobOptions BuildOptions()
+    private DownloadJobOptions BuildDownloadOptions()
     {
         var videoFormat = GetSelectedVideoFormat();
         var audioFormat = GetSelectedAudioFormat();
@@ -486,14 +645,24 @@ public sealed partial class DownloadJobEditorViewModel : ObservableObject
         return $"{bitrate}{container} [{format.FormatId}]";
     }
 
-    private void RaiseFormatStateChanged()
+    private void RaiseEditorStateChanged()
     {
         OnPropertyChanged(nameof(HasVideoFormats));
         OnPropertyChanged(nameof(HasAudioFormats));
+        OnPropertyChanged(nameof(HasDownloadStep));
+        OnPropertyChanged(nameof(HasAnySelectedStep));
+        OnPropertyChanged(nameof(WillDownloadMedia));
         OnPropertyChanged(nameof(IsVideoStreamToggleEnabled));
         OnPropertyChanged(nameof(IsAudioStreamToggleEnabled));
         OnPropertyChanged(nameof(IsVideoOptionsEnabled));
         OnPropertyChanged(nameof(IsAudioOptionsEnabled));
+        OnPropertyChanged(nameof(TranscriptionSourceSummary));
+        OnPropertyChanged(nameof(TranscriptionOutputSummary));
+        OnPropertyChanged(nameof(TranscriptionPrerequisiteMessage));
+        OnPropertyChanged(nameof(HasTranscriptionPrerequisiteError));
+        OnPropertyChanged(nameof(ShowTranscriptionPrerequisiteError));
+        OnPropertyChanged(nameof(TaskPlanText));
+        OnPropertyChanged(nameof(IsTaskPlanWarning));
         OnPropertyChanged(nameof(CanCreateTask));
     }
 

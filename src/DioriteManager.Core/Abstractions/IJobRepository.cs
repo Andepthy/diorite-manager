@@ -12,7 +12,7 @@ public interface IJobRepository
     /// </summary>
     Task<bool> AddAsync(
         DownloadJob job,
-        JobStep? initialStep = null,
+        IReadOnlyList<JobStep>? initialSteps = null,
         CancellationToken cancellationToken = default);
 
     Task<DownloadJob?> GetAsync(Guid id, CancellationToken cancellationToken = default);
@@ -45,7 +45,7 @@ public interface IJobRepository
     /// </summary>
     Task<bool> UpdateAsync(
         DownloadJob job,
-        JobStep? step = null,
+        IReadOnlyList<JobStep>? steps = null,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<JobStep>> GetStepsAsync(Guid jobId, CancellationToken cancellationToken = default);

@@ -22,16 +22,10 @@ public interface IDownloadJobService
 
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
-    Task<DownloadJobCreateResult> CreateDownloadJobAsync(
+    Task<DownloadJobCreateResult> CreateTaskAsync(
         Guid playlistId,
         Guid playlistItemId,
-        DownloadJobOptions options,
-        CancellationToken cancellationToken = default);
-
-    Task<DownloadJobCreateResult> CreateTranscriptionJobAsync(
-        Guid playlistId,
-        Guid playlistItemId,
-        TranscriptionJobOptions options,
+        TaskWorkflowOptions options,
         CancellationToken cancellationToken = default);
 
     Task<DownloadJobOperationResult> CancelJobAsync(
@@ -60,8 +54,9 @@ public interface IDownloadJobService
 }
 
 /// <summary>
-/// Persists and schedules both download and transcription task kinds with independent
-/// bounded queues/workers. The historical class name predates transcription support.
+/// Persists and schedules unified workflow tasks. Download and transcription stages use
+/// independent bounded queues/workers, and a successful download hands the same task to
+/// its pre-selected transcription step. The historical class name predates workflows.
 /// </summary>
 public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 {
@@ -150,33 +145,58 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         var queuedJobs = await _jobRepository.GetQueuedAsync(cancellationToken).ConfigureAwait(false);
         foreach (var queuedJob in queuedJobs)
         {
-            if (queuedJob.Kind == JobKind.Transcription)
+            var firstStage = queuedJob.Kind switch
             {
-                if (_transcriber is not null)
-                {
-                    await _transcriptionQueue.Writer.WriteAsync(queuedJob.Id, cancellationToken).ConfigureAwait(false);
-                }
-            }
-            else
+                JobKind.Transcription => JobStepType.Transcribe,
+                JobKind.Workflow => (await _jobRepository.GetStepsAsync(queuedJob.Id, cancellationToken)
+                        .ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .FirstOrDefault(step => step.Status == JobStepStatus.Queued)?
+                    .StepType,
+                _ => JobStepType.Download
+            };
+            if (firstStage is not null)
             {
-                await _queue.Writer.WriteAsync(queuedJob.Id, cancellationToken).ConfigureAwait(false);
+                await EnqueueStageAsync(queuedJob.Id, firstStage.Value, cancellationToken).ConfigureAwait(false);
             }
         }
     }
 
-    public async Task<DownloadJobCreateResult> CreateDownloadJobAsync(
+    public async Task<DownloadJobCreateResult> CreateTaskAsync(
         Guid playlistId,
         Guid playlistItemId,
-        DownloadJobOptions options,
+        TaskWorkflowOptions options,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var validationError = DownloadJobValidation.ValidateForCreation(options);
+        var validationError = TaskWorkflowValidation.ValidateForCreation(options);
         if (validationError is not null)
         {
             return DownloadJobCreateResult.Failure(validationError);
         }
 
+        if (options.Transcribe)
+        {
+            if (_transcriber is null)
+            {
+                return DownloadJobCreateResult.Failure("当前未启用 faster-whisper 转录。");
+            }
+
+            try
+            {
+                var settings = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
+                _ = FasterWhisperExecutable.Resolve(settings.FasterWhisperPath);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                return DownloadJobCreateResult.Failure($"无法启动转录：{exception.Message}");
+            }
+        }
+
         if (await _jobRepository.HasActiveJobAsync(playlistItemId, cancellationToken).ConfigureAwait(false))
         {
             return DownloadJobCreateResult.Failure("该视频已有排队中或进行中的任务。");
@@ -187,72 +207,21 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             Id = Guid.NewGuid(),
             PlaylistId = playlistId,
             PlaylistItemId = playlistItemId,
-            Options = CloneOptions(options),
+            Kind = JobKind.Workflow,
+            Options = CloneOptions(options.Download),
+            TranscriptionVadFilter = options.Transcription.VadFilter,
+            TranscriptionUseBatched = options.Transcription.UseBatched,
             Status = DownloadJobStatus.Queued,
             CreatedAtUtc = _timeProvider.GetUtcNow()
         };
-
-        var step = CreateDownloadStep(job.Id);
-        if (!await _jobRepository.AddAsync(job, step, cancellationToken).ConfigureAwait(false))
+        var steps = CreateWorkflowSteps(job.Id, options);
+        if (!await _jobRepository.AddAsync(job, steps, cancellationToken).ConfigureAwait(false))
         {
             return DownloadJobCreateResult.Failure("无法创建任务：视频不存在，或该视频已有进行中的任务。");
         }
 
         NotifyPlaylistChanged(job.PlaylistId);
-        await _queue.Writer.WriteAsync(job.Id, cancellationToken).ConfigureAwait(false);
-        return DownloadJobCreateResult.Success(job.Id);
-    }
-
-    public async Task<DownloadJobCreateResult> CreateTranscriptionJobAsync(
-        Guid playlistId,
-        Guid playlistItemId,
-        TranscriptionJobOptions options,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        if (_transcriber is null)
-        {
-            return DownloadJobCreateResult.Failure("当前未启用 faster-whisper 转录。");
-        }
-
-        try
-        {
-            var settings = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
-            _ = FasterWhisperExecutable.Resolve(settings.FasterWhisperPath);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return DownloadJobCreateResult.Failure($"无法启动转录：{exception.Message}");
-        }
-
-        if (await _jobRepository.HasActiveJobAsync(playlistItemId, cancellationToken).ConfigureAwait(false))
-        {
-            return DownloadJobCreateResult.Failure("该视频已有排队中或进行中的任务。");
-        }
-
-        var job = new DownloadJob
-        {
-            Id = Guid.NewGuid(),
-            PlaylistId = playlistId,
-            PlaylistItemId = playlistItemId,
-            Kind = JobKind.Transcription,
-            TranscriptionVadFilter = options.VadFilter,
-            TranscriptionUseBatched = options.UseBatched,
-            Status = DownloadJobStatus.Queued,
-            CreatedAtUtc = _timeProvider.GetUtcNow()
-        };
-        var step = CreateTranscriptionStep(job.Id);
-        if (!await _jobRepository.AddAsync(job, step, cancellationToken).ConfigureAwait(false))
-        {
-            return DownloadJobCreateResult.Failure("无法创建转录任务：视频不存在，或该视频已有进行中的任务。");
-        }
-
-        NotifyPlaylistChanged(job.PlaylistId);
-        await _transcriptionQueue.Writer.WriteAsync(job.Id, cancellationToken).ConfigureAwait(false);
+        await EnqueueStageAsync(job.Id, steps[0].StepType, cancellationToken).ConfigureAwait(false);
         return DownloadJobCreateResult.Success(job.Id);
     }
 
@@ -276,36 +245,65 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 job.ProgressPercent = null;
                 job.EtaText = null;
                 job.ErrorSummary = "用户已取消任务。";
-                var stepType = job.Kind == JobKind.Transcription
-                    ? JobStepType.Transcribe
-                    : JobStepType.Download;
-                var downloadStep = (await _jobRepository.GetStepsAsync(jobId, cancellationToken).ConfigureAwait(false))
-                    .SingleOrDefault(step => step.StepType == stepType);
-                downloadStep?.Complete(
-                    JobStepStatus.Cancelled,
-                    job.FinishedAtUtc.Value,
-                    downloadStep.ExitCode,
-                    job.ErrorSummary);
-                await _jobRepository.UpdateAsync(job, downloadStep, cancellationToken).ConfigureAwait(false);
+                var steps = (await _jobRepository.GetStepsAsync(jobId, cancellationToken).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                foreach (var step in steps.Where(step => step.Status is JobStepStatus.Queued or JobStepStatus.Running))
+                {
+                    step.Complete(
+                        JobStepStatus.Cancelled,
+                        job.FinishedAtUtc.Value,
+                        step.ExitCode,
+                        job.ErrorSummary);
+                }
+
+                await _jobRepository.UpdateAsync(job, steps, cancellationToken).ConfigureAwait(false);
                 NotifyPlaylistChanged(job.PlaylistId);
                 return DownloadJobOperationResult.Success(jobId, job.AttemptNumber);
             }
 
             if (job.Status == DownloadJobStatus.Running)
             {
+                if (!_runningJobs.TryGetValue(jobId, out var cancellation))
+                {
+                    // The task is between stages and waiting in the next stage's channel.
+                    // No tool is active, so finish cancellation immediately.
+                    var finishedAt = _timeProvider.GetUtcNow();
+                    job.Status = DownloadJobStatus.Cancelled;
+                    job.FinishedAtUtc = finishedAt;
+                    job.ProgressPercent = null;
+                    job.EtaText = null;
+                    job.ErrorSummary = "用户已取消任务。";
+                    var steps = (await _jobRepository.GetStepsAsync(jobId, cancellationToken).ConfigureAwait(false))
+                        .OrderBy(step => step.Sequence)
+                        .ToList();
+                    foreach (var step in steps.Where(step => step.Status is JobStepStatus.Queued or JobStepStatus.Running))
+                    {
+                        if (step.Status == JobStepStatus.Running)
+                        {
+                            step.Complete(JobStepStatus.Cancelled, finishedAt, step.ExitCode, job.ErrorSummary);
+                        }
+                        else
+                        {
+                            step.Skip(finishedAt, "任务已取消，未执行。");
+                        }
+                    }
+
+                    await _jobRepository.UpdateAsync(job, steps, cancellationToken).ConfigureAwait(false);
+                    NotifyPlaylistChanged(job.PlaylistId);
+                    return DownloadJobOperationResult.Success(jobId, job.AttemptNumber);
+                }
+
                 job.Status = DownloadJobStatus.CancelRequested;
                 job.EtaText = null;
                 await _jobRepository.UpdateAsync(job, cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (_runningJobs.TryGetValue(jobId, out var cancellation))
+                try
                 {
-                    try
-                    {
-                        cancellation.Cancel();
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                        // The worker finished between the status check and the cancel signal.
-                    }
+                    cancellation.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The worker finished between the status check and the cancel signal.
                 }
 
                 NotifyPlaylistChanged(job.PlaylistId);
@@ -343,7 +341,23 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 return DownloadJobOperationResult.Failure("该视频已有排队中或进行中的任务。");
             }
 
-            if (original.Kind == JobKind.Transcription && _transcriber is null)
+            var retryStages = original.Kind == JobKind.Workflow
+                ? (await _jobRepository.GetStepsAsync(jobId, cancellationToken).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .Select(step => step.StepType)
+                    .ToList()
+                : [original.Kind == JobKind.Transcription ? JobStepType.Transcribe : JobStepType.Download];
+            if (retryStages.Count == 0)
+            {
+                return DownloadJobOperationResult.Failure("原任务没有可重试的步骤。");
+            }
+
+            if (retryStages.Contains(JobStepType.Translate))
+            {
+                return DownloadJobOperationResult.Failure("LLM 翻译步骤尚未实现，无法重试该任务。");
+            }
+
+            if (retryStages.Contains(JobStepType.Transcribe) && _transcriber is null)
             {
                 return DownloadJobOperationResult.Failure("当前未启用 faster-whisper 转录。");
             }
@@ -367,23 +381,16 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 CreatedAtUtc = _timeProvider.GetUtcNow()
             };
 
-            var retryStep = retry.Kind == JobKind.Transcription
-                ? CreateTranscriptionStep(retry.Id)
-                : CreateDownloadStep(retry.Id);
-            if (!await _jobRepository.AddAsync(retry, retryStep, cancellationToken).ConfigureAwait(false))
+            var retrySteps = retryStages
+                .Select((stage, sequence) => CreateStep(retry.Id, stage, sequence))
+                .ToList();
+            if (!await _jobRepository.AddAsync(retry, retrySteps, cancellationToken).ConfigureAwait(false))
             {
                 return DownloadJobOperationResult.Failure("无法重试任务：视频不存在或已有进行中的任务。");
             }
 
             NotifyPlaylistChanged(retry.PlaylistId);
-            if (retry.Kind == JobKind.Transcription)
-            {
-                await _transcriptionQueue.Writer.WriteAsync(retry.Id, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await _queue.Writer.WriteAsync(retry.Id, cancellationToken).ConfigureAwait(false);
-            }
+            await EnqueueStageAsync(retry.Id, retryStages[0], cancellationToken).ConfigureAwait(false);
             return DownloadJobOperationResult.Success(retry.Id, retry.AttemptNumber);
         }
         finally
@@ -481,9 +488,21 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         foreach (var job in interruptedJobs)
         {
             string note;
-            if (job.Kind == JobKind.Transcription)
+            var steps = (await _jobRepository.GetStepsAsync(job.Id, cancellationToken).ConfigureAwait(false))
+                .OrderBy(step => step.Sequence)
+                .ToList();
+            var unfinishedStep = steps.FirstOrDefault(step => step.Status is
+                JobStepStatus.Interrupted or JobStepStatus.Skipped or JobStepStatus.Running);
+            if (job.Kind == JobKind.Transcription ||
+                unfinishedStep?.StepType is JobStepType.Transcribe or JobStepType.Translate)
             {
-                note = "应用在任务完成前退出，转录任务已标记为中断。未确认字幕是否完整，请检查目标字幕或重试。";
+                var downloadCompleted = steps.Any(step =>
+                    step.StepType == JobStepType.Download && step.Status is JobStepStatus.Succeeded or JobStepStatus.SucceededWithWarning);
+                note = downloadCompleted
+                    ? unfinishedStep?.Status == JobStepStatus.Skipped
+                        ? "应用在任务完成前退出，下载步骤已完成，转录步骤尚未开始，任务已标记为中断。请重试。"
+                        : "应用在任务完成前退出，下载步骤已完成，但转录步骤已标记为中断。未确认字幕是否完整，请检查目标字幕或重试。"
+                    : "应用在任务完成前退出，转录任务已标记为中断。未确认字幕是否完整，请检查目标字幕或重试。";
                 await _jobRepository.SetRecoveryNoteAsync(job.Id, note, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -553,7 +572,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     private async Task ProcessJobAsync(Guid jobId, CancellationToken workerToken)
     {
         var initial = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
-        if (initial is null || initial.Status != DownloadJobStatus.Queued || initial.Kind != JobKind.Download)
+        if (initial is null || initial.Status != DownloadJobStatus.Queued ||
+            initial.Kind is not (JobKind.Download or JobKind.Workflow))
         {
             return;
         }
@@ -565,6 +585,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             return;
         }
 
+        JobStepType? nextStage = null;
         try
         {
             var startedAt = _timeProvider.GetUtcNow();
@@ -574,9 +595,53 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             try
             {
                 job = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
-                if (job is null || job.Status != DownloadJobStatus.Queued || job.Kind != JobKind.Download)
+                if (job is null)
                 {
                     return;
+                }
+
+                if (job.Status == DownloadJobStatus.CancelRequested && job.Kind == JobKind.Workflow)
+                {
+                    await CancelWaitingWorkflowAsync(job, workerToken).ConfigureAwait(false);
+                    return;
+                }
+
+                if (job.Status != DownloadJobStatus.Queued ||
+                    job.Kind is not (JobKind.Download or JobKind.Workflow))
+                {
+                    return;
+                }
+
+                var steps = (await _jobRepository.GetStepsAsync(jobId, workerToken).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                if (job.Kind == JobKind.Workflow)
+                {
+                    var firstQueued = steps.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
+                    if (firstQueued?.StepType != JobStepType.Download ||
+                        steps.Any(step => step.Status == JobStepStatus.Running))
+                    {
+                        return;
+                    }
+
+                    downloadStep = firstQueued;
+                }
+                else
+                {
+                    downloadStep = steps.FirstOrDefault(step =>
+                        step.StepType == JobStepType.Download && step.Status == JobStepStatus.Queued);
+                    if (downloadStep is null && steps.Count == 0)
+                    {
+                        // A Queued job persisted before JobSteps existed gets its factual
+                        // first step only when it actually starts executing.
+                        downloadStep = CreateStep(jobId, JobStepType.Download, 0);
+                        steps.Add(downloadStep);
+                    }
+
+                    if (downloadStep is null)
+                    {
+                        return;
+                    }
                 }
 
                 job.Status = DownloadJobStatus.Running;
@@ -587,17 +652,9 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 job.ErrorSummary = null;
                 job.ExitCode = null;
                 job.LogPath = _logWriter.GetLogPath(jobId);
-                var steps = await _jobRepository.GetStepsAsync(jobId, workerToken).ConfigureAwait(false);
-                downloadStep = steps.SingleOrDefault(step => step.StepType == JobStepType.Download);
-                if (downloadStep is null)
-                {
-                    // A Queued job persisted before JobSteps existed gets its factual
-                    // first step only when it actually starts executing.
-                    downloadStep = CreateDownloadStep(jobId);
-                }
 
                 downloadStep.Begin(startedAt, _logWriter.GetStepLogPath(jobId, downloadStep.Id));
-                if (!await _jobRepository.UpdateAsync(job, downloadStep, workerToken).ConfigureAwait(false))
+                if (!await _jobRepository.UpdateAsync(job, steps, workerToken).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -750,7 +807,17 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 var latest = await _jobRepository.GetAsync(jobId, CancellationToken.None).ConfigureAwait(false) ?? job;
                 var canceled = jobCancellation.IsCancellationRequested ||
                                latest.Status == DownloadJobStatus.CancelRequested;
-                latest.FinishedAtUtc = _timeProvider.GetUtcNow();
+                var finishedAt = _timeProvider.GetUtcNow();
+                var allSteps = (await _jobRepository.GetStepsAsync(jobId, CancellationToken.None).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                downloadStep = allSteps.FirstOrDefault(step => step.Id == downloadStep!.Id) ?? downloadStep;
+                if (downloadStep is not null && !allSteps.Contains(downloadStep))
+                {
+                    allSteps.Add(downloadStep);
+                }
+
+                latest.FinishedAtUtc = finishedAt;
                 latest.ExitCode = result?.ExitCode;
                 latest.LogPath = logPath;
                 latest.EtaText = null;
@@ -774,60 +841,124 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     latest.ErrorSummary = null;
                 }
 
-                var expectedStepStatus = latest.Status switch
+                var advanced = false;
+                if (latest.Status == DownloadJobStatus.Completed &&
+                    latest.Kind == JobKind.Workflow &&
+                    downloadStep is not null)
                 {
-                    DownloadJobStatus.Completed => JobStepStatus.Succeeded,
-                    DownloadJobStatus.Cancelled => JobStepStatus.Cancelled,
-                    _ => JobStepStatus.Failed
-                };
-                try
-                {
-                    await _logWriter.AppendAsync(
-                        logPath,
-                        $"Finished: {latest.FinishedAtUtc:O}{Environment.NewLine}" +
-                        $"Status: {latest.Status}{Environment.NewLine}" +
-                        $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
-                        (latest.ErrorSummary is null ? string.Empty : $"Error: {latest.ErrorSummary}{Environment.NewLine}"),
-                        CancellationToken.None).ConfigureAwait(false);
-                    if (downloadStep is not null)
+                    var following = allSteps.FirstOrDefault(step =>
+                        step.Sequence > downloadStep.Sequence && step.Status == JobStepStatus.Queued);
+                    if (following?.StepType == JobStepType.Transcribe)
                     {
-                        await _logWriter.AppendAsync(
-                            stepLogPathForRun,
-                            $"Finished: {latest.FinishedAtUtc:O}{Environment.NewLine}" +
-                            $"Status: {expectedStepStatus}{Environment.NewLine}" +
-                            $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
-                            (latest.ErrorSummary is null ? string.Empty : $"Error: {latest.ErrorSummary}{Environment.NewLine}"),
-                            CancellationToken.None).ConfigureAwait(false);
-                    }
-                }
-                catch (Exception exception)
-                {
-                    Debug.WriteLine($"Unable to append job or step footer: {exception}");
-                    if (latest.Status == DownloadJobStatus.Completed)
-                    {
-                        latest.Status = DownloadJobStatus.Failed;
-                        latest.ProgressPercent = null;
-                        latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
+                        try
+                        {
+                            await _logWriter.AppendAsync(
+                                logPath,
+                                $"Stage completed: Download{Environment.NewLine}" +
+                                $"Completed: {finishedAt:O}{Environment.NewLine}" +
+                                $"Status: Succeeded{Environment.NewLine}" +
+                                $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
+                                $"Next step: Transcribe{Environment.NewLine}",
+                                CancellationToken.None).ConfigureAwait(false);
+                            await _logWriter.AppendAsync(
+                                stepLogPathForRun,
+                                $"Finished: {finishedAt:O}{Environment.NewLine}" +
+                                $"Status: Succeeded{Environment.NewLine}" +
+                                $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}",
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception exception)
+                        {
+                            Debug.WriteLine($"Unable to append download stage footer: {exception}");
+                            latest.Status = DownloadJobStatus.Failed;
+                            latest.ProgressPercent = null;
+                            latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
+                            failure = latest.ErrorSummary;
+                        }
+
+                        if (latest.Status == DownloadJobStatus.Completed)
+                        {
+                            latest.Status = DownloadJobStatus.Running;
+                            latest.ProgressPercent = null;
+                            latest.EtaText = null;
+                            latest.ErrorSummary = null;
+                            latest.FinishedAtUtc = null;
+                            downloadStep.Complete(JobStepStatus.Succeeded, finishedAt, latest.ExitCode, null);
+                            await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
+                            NotifyPlaylistChanged(latest.PlaylistId);
+                            nextStage = JobStepType.Transcribe;
+                            advanced = true;
+                        }
                     }
                 }
 
-                if (downloadStep is not null)
+                if (!advanced)
                 {
-                    var finalStepStatus = latest.Status switch
+                    var expectedStepStatus = latest.Status switch
                     {
                         DownloadJobStatus.Completed => JobStepStatus.Succeeded,
                         DownloadJobStatus.Cancelled => JobStepStatus.Cancelled,
                         _ => JobStepStatus.Failed
                     };
-                    downloadStep.Complete(
-                        finalStepStatus,
-                        latest.FinishedAtUtc.Value,
-                        latest.ExitCode,
-                        latest.ErrorSummary);
-                }
+                    try
+                    {
+                        await _logWriter.AppendAsync(
+                            logPath,
+                            $"Finished: {latest.FinishedAtUtc:O}{Environment.NewLine}" +
+                            $"Status: {latest.Status}{Environment.NewLine}" +
+                            $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
+                            (latest.ErrorSummary is null ? string.Empty : $"Error: {latest.ErrorSummary}{Environment.NewLine}"),
+                            CancellationToken.None).ConfigureAwait(false);
+                        if (downloadStep is not null)
+                        {
+                            await _logWriter.AppendAsync(
+                                stepLogPathForRun,
+                                $"Finished: {latest.FinishedAtUtc:O}{Environment.NewLine}" +
+                                $"Status: {expectedStepStatus}{Environment.NewLine}" +
+                                $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
+                                (latest.ErrorSummary is null ? string.Empty : $"Error: {latest.ErrorSummary}{Environment.NewLine}"),
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.WriteLine($"Unable to append job or step footer: {exception}");
+                        if (latest.Status == DownloadJobStatus.Completed)
+                        {
+                            latest.Status = DownloadJobStatus.Failed;
+                            latest.ProgressPercent = null;
+                            latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
+                        }
+                    }
 
-                await _jobRepository.UpdateAsync(latest, downloadStep, CancellationToken.None).ConfigureAwait(false);
-                NotifyPlaylistChanged(latest.PlaylistId);
+                    if (downloadStep is not null)
+                    {
+                        var finalStepStatus = latest.Status switch
+                        {
+                            DownloadJobStatus.Completed => JobStepStatus.Succeeded,
+                            DownloadJobStatus.Cancelled => JobStepStatus.Cancelled,
+                            _ => JobStepStatus.Failed
+                        };
+                        downloadStep.Complete(
+                            finalStepStatus,
+                            finishedAt,
+                            latest.ExitCode,
+                            latest.ErrorSummary);
+                    }
+
+                    foreach (var remaining in allSteps.Where(step =>
+                                 step.Id != downloadStep?.Id && step.Status == JobStepStatus.Queued))
+                    {
+                        remaining.Skip(
+                            finishedAt,
+                            latest.Status == DownloadJobStatus.Cancelled
+                                ? "任务已取消，未执行。"
+                                : "前序下载步骤未成功，未执行。");
+                    }
+
+                    await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
+                    NotifyPlaylistChanged(latest.PlaylistId);
+                }
             }
             finally
             {
@@ -844,14 +975,22 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
             jobCancellation.Dispose();
         }
+
+        if (nextStage is { } stage)
+        {
+            await EnqueueStageAsync(jobId, stage, workerToken).ConfigureAwait(false);
+        }
     }
 
     private async Task ProcessTranscriptionJobAsync(Guid jobId, CancellationToken workerToken)
     {
         var transcriber = _transcriber;
         var initial = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
-        if (initial is null || initial.Status != DownloadJobStatus.Queued ||
-            initial.Kind != JobKind.Transcription || transcriber is null)
+        if (initial is null || transcriber is null ||
+            initial.Kind is not (JobKind.Transcription or JobKind.Workflow) ||
+            (initial.Kind == JobKind.Transcription && initial.Status != DownloadJobStatus.Queued) ||
+            (initial.Kind == JobKind.Workflow &&
+             initial.Status is not (DownloadJobStatus.Queued or DownloadJobStatus.Running or DownloadJobStatus.CancelRequested)))
         {
             return;
         }
@@ -872,30 +1011,70 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             try
             {
                 job = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
-                if (job is null || job.Status != DownloadJobStatus.Queued ||
-                    job.Kind != JobKind.Transcription)
+                if (job is null)
+                {
+                    return;
+                }
+
+                if (job.Kind == JobKind.Workflow && job.Status == DownloadJobStatus.CancelRequested)
+                {
+                    await CancelWaitingWorkflowAsync(job, workerToken).ConfigureAwait(false);
+                    return;
+                }
+
+                var steps = (await _jobRepository.GetStepsAsync(jobId, workerToken).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                if (job.Kind == JobKind.Transcription)
+                {
+                    if (job.Status != DownloadJobStatus.Queued)
+                    {
+                        return;
+                    }
+
+                    transcriptionStep = steps.FirstOrDefault(step =>
+                        step.StepType == JobStepType.Transcribe && step.Status == JobStepStatus.Queued);
+                    if (transcriptionStep is null && steps.Count == 0)
+                    {
+                        transcriptionStep = CreateStep(jobId, JobStepType.Transcribe, 0);
+                        steps.Add(transcriptionStep);
+                    }
+                }
+                else
+                {
+                    if (job.Status is not (DownloadJobStatus.Queued or DownloadJobStatus.Running) ||
+                        steps.Any(step => step.Status == JobStepStatus.Running))
+                    {
+                        return;
+                    }
+
+                    transcriptionStep = steps.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
+                    if (transcriptionStep?.StepType != JobStepType.Transcribe)
+                    {
+                        return;
+                    }
+                }
+
+                if (transcriptionStep is null)
                 {
                     return;
                 }
 
                 job.Status = DownloadJobStatus.Running;
-                job.StartedAtUtc = startedAt;
+                if (job.Kind != JobKind.Workflow || job.StartedAtUtc is null)
+                {
+                    job.StartedAtUtc = startedAt;
+                }
+
                 job.FinishedAtUtc = null;
                 job.ProgressPercent = null;
                 job.EtaText = null;
                 job.ErrorSummary = null;
                 job.ExitCode = null;
                 job.TranscriptionOutputPath = null;
-                job.LogPath = _logWriter.GetLogPath(jobId);
-                var steps = await _jobRepository.GetStepsAsync(jobId, workerToken).ConfigureAwait(false);
-                transcriptionStep = steps.SingleOrDefault(step => step.StepType == JobStepType.Transcribe);
-                if (transcriptionStep is null)
-                {
-                    transcriptionStep = CreateTranscriptionStep(jobId);
-                }
-
+                job.LogPath ??= _logWriter.GetLogPath(jobId);
                 transcriptionStep.Begin(startedAt, _logWriter.GetStepLogPath(jobId, transcriptionStep.Id));
-                if (!await _jobRepository.UpdateAsync(job, transcriptionStep, workerToken).ConfigureAwait(false))
+                if (!await _jobRepository.UpdateAsync(job, steps, workerToken).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -914,6 +1093,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             string? targetPath = null;
             var skippedExistingSubtitle = false;
             Exception? outputLogFailure = null;
+            var kindLabel = job.Kind == JobKind.Workflow ? "Workflow" : "Transcription";
 
             try
             {
@@ -921,7 +1101,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     logPath,
                     $"Job ID: {job.Id}{Environment.NewLine}" +
                     $"Attempt: {job.AttemptNumber}{Environment.NewLine}" +
-                    $"Kind: Transcription{Environment.NewLine}" +
+                    $"Kind: {kindLabel}{Environment.NewLine}" +
                     $"Tool: faster-whisper-xxl{Environment.NewLine}" +
                     $"Started: {startedAt:O}{Environment.NewLine}" +
                     $"Step: Transcribe {transcriptionStep.Id} → {stepLogPath}{Environment.NewLine}",
@@ -1070,7 +1250,17 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 var latest = await _jobRepository.GetAsync(jobId, CancellationToken.None).ConfigureAwait(false) ?? job;
                 var canceled = jobCancellation.IsCancellationRequested ||
                                latest.Status == DownloadJobStatus.CancelRequested;
-                latest.FinishedAtUtc = _timeProvider.GetUtcNow();
+                var finishedAt = _timeProvider.GetUtcNow();
+                var allSteps = (await _jobRepository.GetStepsAsync(jobId, CancellationToken.None).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                transcriptionStep = allSteps.FirstOrDefault(step => step.Id == transcriptionStep!.Id) ?? transcriptionStep;
+                if (transcriptionStep is not null && !allSteps.Contains(transcriptionStep))
+                {
+                    allSteps.Add(transcriptionStep);
+                }
+
+                latest.FinishedAtUtc = finishedAt;
                 latest.EtaText = null;
                 latest.ProgressPercent = null;
                 latest.LogPath = logPath;
@@ -1136,12 +1326,26 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     }
                 }
 
-                transcriptionStep.Complete(
-                    finalStepStatus,
-                    latest.FinishedAtUtc.Value,
-                    latest.ExitCode,
-                    failure ?? latest.ErrorSummary ?? warning);
-                await _jobRepository.UpdateAsync(latest, transcriptionStep, CancellationToken.None).ConfigureAwait(false);
+                if (transcriptionStep is not null)
+                {
+                    transcriptionStep.Complete(
+                        finalStepStatus,
+                        latest.FinishedAtUtc.Value,
+                        latest.ExitCode,
+                        failure ?? latest.ErrorSummary ?? warning);
+                }
+
+                foreach (var remaining in allSteps.Where(step =>
+                             step.Id != transcriptionStep?.Id && step.Status == JobStepStatus.Queued))
+                {
+                    remaining.Skip(
+                        finishedAt,
+                        latest.Status == DownloadJobStatus.Cancelled
+                            ? "任务已取消，未执行。"
+                            : "前序转录步骤未成功，未执行。");
+                }
+
+                await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
                 NotifyPlaylistChanged(latest.PlaylistId);
             }
             finally
@@ -1330,24 +1534,88 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         AudioFormatId = source.AudioFormatId
     };
 
-    private static JobStep CreateDownloadStep(Guid jobId) => new()
+    private async Task EnqueueStageAsync(
+        Guid jobId,
+        JobStepType stage,
+        CancellationToken cancellationToken)
     {
-        Id = Guid.NewGuid(),
-        JobId = jobId,
-        StepType = JobStepType.Download,
-        Sequence = 0,
-        Status = JobStepStatus.Queued,
-        ToolName = "yt-dlp"
-    };
+        switch (stage)
+        {
+            case JobStepType.Download:
+                await _queue.Writer.WriteAsync(jobId, cancellationToken).ConfigureAwait(false);
+                break;
+            case JobStepType.Transcribe when _transcriber is not null:
+                await _transcriptionQueue.Writer.WriteAsync(jobId, cancellationToken).ConfigureAwait(false);
+                break;
+            case JobStepType.Transcribe:
+                break;
+            default:
+                throw new NotSupportedException($"任务步骤 {stage} 尚未实现，无法加入执行队列。");
+        }
+    }
 
-    private static JobStep CreateTranscriptionStep(Guid jobId) => new()
+    private async Task CancelWaitingWorkflowAsync(DownloadJob job, CancellationToken cancellationToken)
+    {
+        var finishedAt = _timeProvider.GetUtcNow();
+        var steps = (await _jobRepository.GetStepsAsync(job.Id, cancellationToken).ConfigureAwait(false))
+            .OrderBy(step => step.Sequence)
+            .ToList();
+        job.Status = DownloadJobStatus.Cancelled;
+        job.FinishedAtUtc = finishedAt;
+        job.ProgressPercent = null;
+        job.EtaText = null;
+        job.ErrorSummary = "用户已取消任务。";
+        foreach (var step in steps.Where(step => step.Status is JobStepStatus.Queued or JobStepStatus.Running))
+        {
+            if (step.Status == JobStepStatus.Running)
+            {
+                step.Complete(JobStepStatus.Cancelled, finishedAt, step.ExitCode, job.ErrorSummary);
+            }
+            else
+            {
+                step.Skip(finishedAt, "任务已取消，未执行。");
+            }
+        }
+
+        await _jobRepository.UpdateAsync(job, steps, CancellationToken.None).ConfigureAwait(false);
+        NotifyPlaylistChanged(job.PlaylistId);
+    }
+
+    private static List<JobStep> CreateWorkflowSteps(Guid jobId, TaskWorkflowOptions options)
+    {
+        var stages = new List<JobStepType>();
+        if (options.HasDownloadStep)
+        {
+            stages.Add(JobStepType.Download);
+        }
+
+        if (options.Transcribe)
+        {
+            stages.Add(JobStepType.Transcribe);
+        }
+
+        if (options.Translate)
+        {
+            stages.Add(JobStepType.Translate);
+        }
+
+        return stages.Select((stage, sequence) => CreateStep(jobId, stage, sequence)).ToList();
+    }
+
+    private static JobStep CreateStep(Guid jobId, JobStepType stepType, int sequence) => new()
     {
         Id = Guid.NewGuid(),
         JobId = jobId,
-        StepType = JobStepType.Transcribe,
-        Sequence = 0,
+        StepType = stepType,
+        Sequence = sequence,
         Status = JobStepStatus.Queued,
-        ToolName = "faster-whisper-xxl"
+        ToolName = stepType switch
+        {
+            JobStepType.Download => "yt-dlp",
+            JobStepType.Transcribe => "faster-whisper-xxl",
+            JobStepType.Translate => "llm",
+            _ => stepType.ToString()
+        }
     };
 
     private static string DescribeOptions(DownloadJobOptions options) =>

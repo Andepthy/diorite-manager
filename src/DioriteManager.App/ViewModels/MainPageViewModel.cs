@@ -370,34 +370,20 @@ public sealed partial class MainPageViewModel : ObservableObject
         TemplateDto? existing = null) =>
         new(_templateService, kind, existing);
 
-    public DownloadJobEditorViewModel CreateDownloadJobEditor(PlaylistVideoRowViewModel item)
+    public TaskEditorViewModel CreateTaskEditor(PlaylistVideoRowViewModel item)
     {
         if (CurrentPlaylist is not { } playlist)
         {
             throw new InvalidOperationException("没有选中的播放列表。");
         }
 
-        return new DownloadJobEditorViewModel(
+        return new TaskEditorViewModel(
             _downloadJobService,
             _downloadFormatService,
             playlist.Id,
             item.ItemId,
             item.Title,
-            item.Url);
-    }
-
-    public TranscriptionJobEditorViewModel CreateTranscriptionJobEditor(PlaylistVideoRowViewModel item)
-    {
-        if (CurrentPlaylist is not { } playlist)
-        {
-            throw new InvalidOperationException("没有选中的播放列表。");
-        }
-
-        return new TranscriptionJobEditorViewModel(
-            _downloadJobService,
-            playlist.Id,
-            item.ItemId,
-            item.Title,
+            item.Url,
             playlist.WorkingDirectory,
             playlist.SubtitleDirectory,
             item.Code,
@@ -792,8 +778,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _downloadJobService.RetryJobAsync(job.Id);
             if (result.IsSuccess)
             {
-                var taskLabel = job.Kind == JobKind.Transcription ? "转录" : "下载";
-                ShowInfo($"已重新排队{taskLabel}任务（第 {result.AttemptNumber} 次尝试）。");
+                ShowInfo($"已重新排队任务（第 {result.AttemptNumber} 次尝试）。");
             }
             else
             {

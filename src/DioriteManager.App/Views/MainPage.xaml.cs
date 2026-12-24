@@ -411,15 +411,15 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async void OnCreateDownloadTaskMenuClick(object sender, RoutedEventArgs e)
+    private async void OnCreateTaskMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
             return;
         }
 
-        var editor = ViewModel.CreateDownloadJobEditor(item);
-        var dialog = new CreateDownloadJobDialog(editor)
+        var editor = ViewModel.CreateTaskEditor(item);
+        var dialog = new CreateTaskDialog(editor)
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme
@@ -429,28 +429,7 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editor.CreatedJobId.HasValue)
         {
             await ViewModel.RefreshCurrentPlaylistAsync();
-            ViewModel.ShowInfo($"已创建下载任务（{item.Title}）。");
-        }
-    }
-
-    private async void OnCreateTranscriptionTaskMenuClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
-        {
-            return;
-        }
-
-        var editor = ViewModel.CreateTranscriptionJobEditor(item);
-        var dialog = new TranscriptionJobDialog(editor)
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme
-        };
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary && editor.CreatedJobId.HasValue)
-        {
-            await ViewModel.RefreshCurrentPlaylistAsync();
-            ViewModel.ShowInfo($"已创建转录任务（{item.Title}）。");
+            ViewModel.ShowInfo($"已创建任务（{item.Title}）。");
         }
     }
 

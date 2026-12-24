@@ -20,17 +20,20 @@ public sealed class DownloadJobServiceTests
         var handler = new StubDownloader();
         var service = new DownloadJobService(repository, new StubSettings(), handler, new MemoryLogWriter());
         var seeded = repository.Seed();
-        var invalid = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, new DownloadJobOptions
-        {
-            DownloadVideo = false,
-            DownloadThumbnail = false,
-            DownloadDescription = false
-        });
+        var invalid = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            DownloadWorkflow(new DownloadJobOptions
+            {
+                DownloadVideo = false,
+                DownloadThumbnail = false,
+                DownloadDescription = false
+            }));
         Assert.False(invalid.IsSuccess);
         Assert.Contains("至少选择", invalid.ErrorMessage);
         Assert.Empty(repository.Jobs);
 
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
         Assert.True(created.IsSuccess);
         Assert.Equal(PlaylistItemStatus.Queued, repository.Items[seeded.ItemId].Status);
         var queuedStep = Assert.Single(repository.Steps.Values);
@@ -38,7 +41,7 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(JobStepType.Download, queuedStep.StepType);
         Assert.Equal(JobStepStatus.Queued, queuedStep.Status);
 
-        var duplicate = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        var duplicate = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
         Assert.False(duplicate.IsSuccess);
         Assert.Contains("已有", duplicate.ErrorMessage);
         Assert.Single(repository.Jobs);
@@ -52,15 +55,18 @@ public sealed class DownloadJobServiceTests
         var service = new DownloadJobService(repository, new StubSettings(), new StubDownloader(), new MemoryLogWriter());
         var seeded = repository.Seed();
 
-        var result = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, new DownloadJobOptions());
+        var result = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            DownloadWorkflow(new DownloadJobOptions()));
 
         Assert.False(result.IsSuccess);
         Assert.Contains("格式", result.ErrorMessage);
         Assert.Empty(repository.Jobs);
-        var unsafeSelector = await service.CreateDownloadJobAsync(
+        var unsafeSelector = await service.CreateTaskAsync(
             seeded.PlaylistId,
             seeded.ItemId,
-            new DownloadJobOptions { VideoFormatId = "137+best", AudioFormatId = "140" });
+            DownloadWorkflow(new DownloadJobOptions { VideoFormatId = "137+best", AudioFormatId = "140" }));
         Assert.False(unsafeSelector.IsSuccess);
         Assert.Contains("格式", unsafeSelector.ErrorMessage);
         Assert.Empty(repository.Jobs);
@@ -84,7 +90,7 @@ public sealed class DownloadJobServiceTests
         var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
         var seeded = repository.Seed();
         await service.InitializeAsync();
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
 
         var observedProgress = await WaitUntilAsync(() =>
             repository.Items[seeded.ItemId].DownloadProgressPercent == 45.5);
@@ -129,7 +135,7 @@ public sealed class DownloadJobServiceTests
         var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
         var seeded = repository.Seed();
         await service.InitializeAsync();
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
 
         var failed = await WaitUntilAsync(() => repository.Jobs[created.JobId].Status == DownloadJobStatus.Failed);
 
@@ -163,7 +169,7 @@ public sealed class DownloadJobServiceTests
         var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
         var seeded = repository.Seed();
         await service.InitializeAsync();
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
         Assert.True(await WaitUntilAsync(() => repository.Jobs[created.JobId].Status == DownloadJobStatus.Running));
 
         var cancelled = await service.CancelJobAsync(created.JobId);
@@ -239,7 +245,7 @@ public sealed class DownloadJobServiceTests
         var handler = new StubDownloader();
         var service = new DownloadJobService(repository, new StubSettings(), handler, new MemoryLogWriter());
         var seeded = repository.Seed();
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
 
         var cancelled = await service.CancelJobAsync(created.JobId);
 
@@ -280,7 +286,7 @@ public sealed class DownloadJobServiceTests
             Status = JobStepStatus.Queued,
             ToolName = "yt-dlp"
         };
-        Assert.True(await repository.AddAsync(job, step));
+        Assert.True(await repository.AddAsync(job, [step]));
         await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
         await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
         var otherJobId = Guid.NewGuid();
@@ -338,7 +344,7 @@ public sealed class DownloadJobServiceTests
             Status = JobStepStatus.Queued,
             ToolName = "yt-dlp"
         };
-        Assert.True(await repository.AddAsync(job, step));
+        Assert.True(await repository.AddAsync(job, [step]));
         repository.Jobs[job.Id].Status = DownloadJobStatus.Completed;
         await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
         await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
@@ -383,7 +389,7 @@ public sealed class DownloadJobServiceTests
             Status = JobStepStatus.Queued,
             ToolName = "yt-dlp"
         };
-        Assert.True(await repository.AddAsync(job, step));
+        Assert.True(await repository.AddAsync(job, [step]));
         repository.Jobs[job.Id].Status = DownloadJobStatus.Completed;
         await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
         await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
@@ -422,7 +428,7 @@ public sealed class DownloadJobServiceTests
         var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
         var seeded = repository.Seed();
         await service.InitializeAsync();
-        var created = await service.CreateDownloadJobAsync(seeded.PlaylistId, seeded.ItemId, ValidOptions());
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
 
         var completed = await WaitUntilAsync(() =>
             repository.Jobs[created.JobId].Status == DownloadJobStatus.Completed);
@@ -460,14 +466,14 @@ public sealed class DownloadJobServiceTests
             transcriber);
         await service.InitializeAsync();
 
-        var created = await service.CreateTranscriptionJobAsync(
+        var created = await service.CreateTaskAsync(
             seeded.PlaylistId,
             seeded.ItemId,
-            new TranscriptionJobOptions(VadFilter: false, UseBatched: false));
+            TranscriptionOnly(new TranscriptionJobOptions(VadFilter: false, UseBatched: false)));
         var queuedStep = Assert.Single(repository.Steps.Values);
         Assert.Equal(JobStepType.Transcribe, queuedStep.StepType);
         Assert.Equal("faster-whisper-xxl", queuedStep.ToolName);
-        Assert.Equal(JobKind.Transcription, repository.Jobs[created.JobId].Kind);
+        Assert.Equal(JobKind.Workflow, repository.Jobs[created.JobId].Kind);
         Assert.True(await WaitUntilAsync(() =>
             repository.Jobs.TryGetValue(created.JobId, out var job) &&
             job.Status == DownloadJobStatus.Completed));
@@ -482,7 +488,7 @@ public sealed class DownloadJobServiceTests
         var completedStep = Assert.Single(await repository.GetStepsAsync(created.JobId));
         Assert.Equal(JobStepStatus.Succeeded, completedStep.Status);
         Assert.Equal(0, completedStep.ExitCode);
-        Assert.Contains("Kind: Transcription", logs.Get(created.JobId));
+        Assert.Contains("Kind: Workflow", logs.Get(created.JobId));
         Assert.Contains("[stdout] [transcribe] 25%", logs.Get(created.JobId));
         Assert.Contains("[stdout] [transcribe] 25%", logs.GetAt(completedStep.LogPath!));
         Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
@@ -520,10 +526,10 @@ public sealed class DownloadJobServiceTests
             logs,
             transcriber);
         await service.InitializeAsync();
-        var created = await service.CreateTranscriptionJobAsync(
+        var created = await service.CreateTaskAsync(
             seeded.PlaylistId,
             seeded.ItemId,
-            TranscriptionJobOptions.Default);
+            TranscriptionOnly());
 
         Assert.True(await WaitUntilAsync(() =>
             repository.Jobs.TryGetValue(created.JobId, out var job) &&
@@ -554,10 +560,10 @@ public sealed class DownloadJobServiceTests
             logs,
             transcriber);
         await service.InitializeAsync();
-        var created = await service.CreateTranscriptionJobAsync(
+        var created = await service.CreateTaskAsync(
             seeded.PlaylistId,
             seeded.ItemId,
-            TranscriptionJobOptions.Default);
+            TranscriptionOnly());
 
         Assert.True(await WaitUntilAsync(() =>
             repository.Jobs.TryGetValue(created.JobId, out var job) &&
@@ -585,10 +591,10 @@ public sealed class DownloadJobServiceTests
             logs,
             transcriber);
         await service.InitializeAsync();
-        var created = await service.CreateTranscriptionJobAsync(
+        var created = await service.CreateTaskAsync(
             seeded.PlaylistId,
             seeded.ItemId,
-            TranscriptionJobOptions.Default);
+            TranscriptionOnly());
 
         Assert.True(await WaitUntilAsync(() =>
             repository.Jobs.TryGetValue(created.JobId, out var job) &&
@@ -629,10 +635,10 @@ public sealed class DownloadJobServiceTests
             new MemoryLogWriter(),
             transcriber);
         await service.InitializeAsync();
-        var created = await service.CreateTranscriptionJobAsync(
+        var created = await service.CreateTaskAsync(
             seeded.PlaylistId,
             seeded.ItemId,
-            new TranscriptionJobOptions(VadFilter: false, UseBatched: true));
+            TranscriptionOnly(new TranscriptionJobOptions(VadFilter: false, UseBatched: true)));
         Assert.True(await WaitUntilAsync(() =>
             repository.Jobs.TryGetValue(created.JobId, out var job) &&
             job.Status == DownloadJobStatus.Failed));
@@ -645,13 +651,314 @@ public sealed class DownloadJobServiceTests
             repository.Jobs.TryGetValue(retried.JobId, out var job) &&
             job.Status == DownloadJobStatus.Completed));
         var retry = repository.Jobs[retried.JobId];
-        Assert.Equal(JobKind.Transcription, retry.Kind);
+        Assert.Equal(JobKind.Workflow, retry.Kind);
         Assert.Equal(created.JobId, retry.RetryOfJobId);
         Assert.False(retry.TranscriptionVadFilter);
         Assert.True(retry.TranscriptionUseBatched);
         Assert.Equal(2, calls);
         Assert.Equal(JobStepType.Transcribe, Assert.Single(await repository.GetStepsAsync(retried.JobId)).StepType);
     }
+
+    [Fact]
+    public async Task CreateTaskAsync_RequiresAtLeastOneStageAndRejectsUnsupportedTranslation()
+    {
+        var repository = new InMemoryJobRepository();
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings(),
+            new StubDownloader(),
+            new MemoryLogWriter());
+        var seeded = repository.Seed();
+        var noStages = new TaskWorkflowOptions(
+            new DownloadJobOptions
+            {
+                DownloadVideo = false,
+                DownloadThumbnail = false,
+                DownloadDescription = false
+            },
+            Transcribe: false,
+            TranscriptionJobOptions.Default);
+
+        var empty = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, noStages);
+        Assert.False(empty.IsSuccess);
+        Assert.Contains("至少选择一个", empty.ErrorMessage);
+
+        var translation = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            noStages with { Translate = true });
+        Assert.False(translation.IsSuccess);
+        Assert.Contains("翻译步骤尚未实现", translation.ErrorMessage);
+        Assert.Empty(repository.Jobs);
+        Assert.Empty(repository.Steps);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_RunsDownloadThenTranscriptionAsOneTaskWithBothStepLogs()
+    {
+        using var workspace = new TranscriptionWorkspace(createVideo: false);
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var order = new List<string>();
+        var downloader = new StubDownloader((request, progress, _, _) =>
+        {
+            order.Add("download");
+            File.WriteAllText(workspace.VideoPath, "downloaded media fixture");
+            progress?.Invoke(new YtDlpDownloadProgress(100, null));
+            return Task.FromResult(new YtDlpDownloadResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, 1));
+        });
+        var transcriber = new StubTranscriber((request, output, _) =>
+        {
+            order.Add("transcribe");
+            output?.Invoke(new ProcessOutputLine(ProcessOutputChannel.StandardOutput, "[transcribe] 25%"));
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(outputPath, "1\n00:00:00,000 --> 00:00:01,500\nHello workflow\n");
+            return Task.FromResult(new FasterWhisperTranscriptionResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(2), null, null, outputPath));
+        });
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            downloader,
+            logs,
+            transcriber);
+        await service.InitializeAsync();
+
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TaskWorkflowOptions(
+                ValidOptions(),
+                Transcribe: true,
+                new TranscriptionJobOptions(VadFilter: false, UseBatched: false)));
+
+        Assert.True(created.IsSuccess, created.ErrorMessage);
+        var queuedJob = Assert.Single(repository.Jobs.Values);
+        Assert.Equal(JobKind.Workflow, queuedJob.Kind);
+        var queuedSteps = await repository.GetStepsAsync(created.JobId);
+        Assert.Equal([JobStepType.Download, JobStepType.Transcribe], queuedSteps.Select(step => step.StepType));
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+
+        Assert.Equal(["download", "transcribe"], order);
+        var completed = repository.Jobs[created.JobId];
+        Assert.Equal(workspace.TargetSubtitlePath, completed.TranscriptionOutputPath);
+        Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
+        var completedSteps = await repository.GetStepsAsync(created.JobId);
+        Assert.Equal(2, completedSteps.Count);
+        Assert.All(completedSteps, step => Assert.Equal(JobStepStatus.Succeeded, step.Status));
+        Assert.Equal("yt-dlp", completedSteps[0].ToolName);
+        Assert.Equal("faster-whisper-xxl", completedSteps[1].ToolName);
+        Assert.NotEqual(completedSteps[0].LogPath, completedSteps[1].LogPath);
+        var taskLog = logs.Get(created.JobId);
+        Assert.Contains("Stage completed: Download", taskLog);
+        Assert.Contains("Next step: Transcribe", taskLog);
+        Assert.Contains("Tool: yt-dlp", taskLog);
+        Assert.Contains("Tool: faster-whisper-xxl", taskLog);
+        Assert.Contains("[stdout] [transcribe] 25%", taskLog);
+        Assert.Contains("[stdout] [transcribe] 25%", logs.GetAt(completedSteps[1].LogPath!));
+        Assert.Equal(
+            "1\n00:00:00,000 --> 00:00:01,500\nHello workflow\n",
+            await File.ReadAllTextAsync(workspace.TargetSubtitlePath));
+        Assert.Single(repository.Jobs);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WhenDownloadFails_SkipsTranscriptionAndMarksItNotExecuted()
+    {
+        using var workspace = new TranscriptionWorkspace(createVideo: false);
+        var repository = new InMemoryJobRepository();
+        var transcriber = new StubTranscriber((_, _, _) =>
+            throw new InvalidOperationException("Transcription must not run after a download failure."));
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader((_, _, _, _) => Task.FromResult(new YtDlpDownloadResult(
+                false, 1, string.Empty, "network error", TimeSpan.Zero, "下载失败", 0))),
+            new MemoryLogWriter(),
+            transcriber);
+        await service.InitializeAsync();
+
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TaskWorkflowOptions(ValidOptions(), Transcribe: true, TranscriptionJobOptions.Default));
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Failed));
+
+        var steps = await repository.GetStepsAsync(created.JobId);
+        Assert.Equal([JobStepStatus.Failed, JobStepStatus.Skipped], steps.Select(step => step.Status));
+        Assert.Contains("前序下载步骤未成功", steps[1].ErrorSummary);
+        Assert.Null(steps[1].StartedAtUtc);
+        Assert.Empty(transcriber.Requests);
+        Assert.Equal(PlaylistItemStatus.Failed, repository.Items[seeded.ItemId].Status);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WhenTranscriptionFails_KeepsSuccessfulDownloadStepInSameTask()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        var downloader = new StubDownloader((_, _, _, _) => Task.FromResult(new YtDlpDownloadResult(
+            true, 0, string.Empty, string.Empty, TimeSpan.Zero, null, 1)));
+        var transcriber = new StubTranscriber((_, _, _) => Task.FromResult(
+            new FasterWhisperTranscriptionResult(
+                false, 1, string.Empty, "gpu error", TimeSpan.Zero, "转录失败", null, null)));
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            downloader,
+            new MemoryLogWriter(),
+            transcriber);
+        await service.InitializeAsync();
+
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TaskWorkflowOptions(ValidOptions(), Transcribe: true, TranscriptionJobOptions.Default));
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Failed));
+
+        Assert.Single(repository.Jobs);
+        var steps = await repository.GetStepsAsync(created.JobId);
+        Assert.Equal([JobStepStatus.Succeeded, JobStepStatus.Failed], steps.Select(step => step.Status));
+        Assert.Equal(PlaylistItemStatus.Failed, repository.Items[seeded.ItemId].Status);
+        Assert.Contains("转录失败", repository.Jobs[created.JobId].ErrorSummary);
+    }
+
+    [Fact]
+    public async Task RetryJobAsync_WorkflowRestartsSelectedStagesInANewAttempt()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        var downloadCalls = 0;
+        var transcriptionCalls = 0;
+        var downloader = new StubDownloader((_, _, _, _) =>
+        {
+            Interlocked.Increment(ref downloadCalls);
+            return Task.FromResult(new YtDlpDownloadResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.Zero, null, 1));
+        });
+        var transcriber = new StubTranscriber((request, _, _) =>
+        {
+            if (Interlocked.Increment(ref transcriptionCalls) == 1)
+            {
+                return Task.FromResult(new FasterWhisperTranscriptionResult(
+                    false, 1, string.Empty, "temporary failure", TimeSpan.Zero, "temporary failure", null, null));
+            }
+
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(outputPath, "1\n00:00:00,000 --> 00:00:01,000\nRetried workflow\n");
+            return Task.FromResult(new FasterWhisperTranscriptionResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.Zero, null, null, outputPath));
+        });
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            downloader,
+            new MemoryLogWriter(),
+            transcriber);
+        await service.InitializeAsync();
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TaskWorkflowOptions(
+                ValidOptions(),
+                Transcribe: true,
+                new TranscriptionJobOptions(VadFilter: false, UseBatched: true)));
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Failed));
+
+        var retried = await service.RetryJobAsync(created.JobId);
+
+        Assert.True(retried.IsSuccess, retried.ErrorMessage);
+        Assert.Equal(2, retried.AttemptNumber);
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(retried.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+        var retry = repository.Jobs[retried.JobId];
+        Assert.Equal(JobKind.Workflow, retry.Kind);
+        Assert.Equal(created.JobId, retry.RetryOfJobId);
+        Assert.False(retry.TranscriptionVadFilter);
+        Assert.True(retry.TranscriptionUseBatched);
+        var retrySteps = await repository.GetStepsAsync(retried.JobId);
+        Assert.Equal([JobStepType.Download, JobStepType.Transcribe], retrySteps.Select(step => step.StepType));
+        Assert.All(retrySteps, step => Assert.Equal(JobStepStatus.Succeeded, step.Status));
+        Assert.Equal(2, downloadCalls);
+        Assert.Equal(2, transcriptionCalls);
+        Assert.Equal(2, repository.Jobs.Count);
+    }
+
+    [Fact]
+    public async Task CancelJobAsync_DuringDownloadCancelsTaskAndSkipsTranscriptionStage()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var transcriber = new StubTranscriber((_, _, _) =>
+            throw new InvalidOperationException("Transcription must not start after cancellation."));
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        var downloader = new StubDownloader(async (_, _, _, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new YtDlpDownloadResult(true, 0, string.Empty, string.Empty, TimeSpan.Zero, null, 1);
+        });
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            downloader,
+            new MemoryLogWriter(),
+            transcriber);
+        await service.InitializeAsync();
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TaskWorkflowOptions(ValidOptions(), Transcribe: true, TranscriptionJobOptions.Default));
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Steps.Values.Any(step =>
+                step.JobId == created.JobId &&
+                step.StepType == JobStepType.Download &&
+                step.Status == JobStepStatus.Running)));
+
+        var cancelled = await service.CancelJobAsync(created.JobId);
+
+        Assert.True(cancelled.IsSuccess, cancelled.ErrorMessage);
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Cancelled));
+        var steps = await repository.GetStepsAsync(created.JobId);
+        Assert.Equal([JobStepStatus.Cancelled, JobStepStatus.Skipped], steps.Select(step => step.Status));
+        Assert.Contains("任务已取消", steps[1].ErrorSummary);
+        Assert.Null(steps[1].StartedAtUtc);
+        Assert.Empty(transcriber.Requests);
+        Assert.Equal(PlaylistItemStatus.Cancelled, repository.Items[seeded.ItemId].Status);
+    }
+
+    private static TaskWorkflowOptions DownloadWorkflow(DownloadJobOptions options) =>
+        new(options, Transcribe: false, TranscriptionJobOptions.Default);
+
+    private static TaskWorkflowOptions TranscriptionOnly(TranscriptionJobOptions? options = null) =>
+        new(
+            new DownloadJobOptions
+            {
+                DownloadVideo = false,
+                DownloadThumbnail = false,
+                DownloadDescription = false
+            },
+            Transcribe: true,
+            options ?? TranscriptionJobOptions.Default);
 
     private static DownloadJobOptions ValidOptions() => new()
     {
@@ -724,7 +1031,7 @@ public sealed class DownloadJobServiceTests
 
         public Task<bool> AddAsync(
             DownloadJob job,
-            JobStep? initialStep = null,
+            IReadOnlyList<JobStep>? initialSteps = null,
             CancellationToken cancellationToken = default)
         {
             if (!Items.TryGetValue(job.PlaylistItemId, out var item))
@@ -737,14 +1044,15 @@ public sealed class DownloadJobServiceTests
             copy.VideoId = item.VideoId;
             copy.Status = DownloadJobStatus.Queued;
             Jobs[copy.Id] = copy;
-            if (initialStep is not null)
+            if (initialSteps is not null)
             {
-                Steps[initialStep.Id] = Clone(initialStep);
+                foreach (var initialStep in initialSteps)
+                {
+                    Steps[initialStep.Id] = Clone(initialStep);
+                }
             }
 
-            item.Status = job.Kind == JobKind.Transcription
-                ? PlaylistItemStatus.Transcribing
-                : PlaylistItemStatus.Queued;
+            item.Status = ToItemStatus(copy.Status, copy.Kind, initialSteps ?? []);
             item.DownloadProgressPercent = null;
             item.EtaText = null;
             return Task.FromResult(true);
@@ -840,7 +1148,7 @@ public sealed class DownloadJobServiceTests
 
         public Task<bool> UpdateAsync(
             DownloadJob job,
-            JobStep? step = null,
+            IReadOnlyList<JobStep>? steps = null,
             CancellationToken cancellationToken = default)
         {
             if (!Jobs.ContainsKey(job.Id))
@@ -849,41 +1157,86 @@ public sealed class DownloadJobServiceTests
             }
 
             Jobs[job.Id] = Clone(job);
-            if (step is not null)
+            if (steps is not null)
             {
-                Steps[step.Id] = Clone(step);
+                foreach (var step in steps)
+                {
+                    Steps[step.Id] = Clone(step);
+                }
             }
 
             if (Items.TryGetValue(job.PlaylistItemId, out var item))
             {
-                item.Status = job.Kind == JobKind.Transcription
-                    ? job.Status switch
-                    {
-                        DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or
-                            DownloadJobStatus.CancelRequested => PlaylistItemStatus.Transcribing,
-                        DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-                        DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-                        DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-                        DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-                        _ => PlaylistItemStatus.NotDownloaded
-                    }
-                    : job.Status switch
-                    {
-                        DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
-                        DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
-                        DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-                        DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-                        DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-                        DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-                        _ => PlaylistItemStatus.NotDownloaded
-                    };
+                var storedSteps = Steps.Values
+                    .Where(step => step.JobId == job.Id)
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                item.Status = ToItemStatus(job.Status, job.Kind, storedSteps);
+                var activeStep = storedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Running);
+                var isDownloadActive = job.Kind == JobKind.Download ||
+                    (job.Kind == JobKind.Workflow && activeStep?.StepType == JobStepType.Download);
                 item.DownloadProgressPercent =
-                    job.Kind == JobKind.Download && job.Status == DownloadJobStatus.Running ? job.ProgressPercent : null;
+                    isDownloadActive && job.Status == DownloadJobStatus.Running ? job.ProgressPercent : null;
                 item.EtaText =
-                    job.Kind == JobKind.Download && job.Status == DownloadJobStatus.Running ? job.EtaText : null;
+                    isDownloadActive && job.Status == DownloadJobStatus.Running ? job.EtaText : null;
             }
 
             return Task.FromResult(true);
+        }
+
+        private static PlaylistItemStatus ToItemStatus(
+            DownloadJobStatus status,
+            JobKind kind,
+            IReadOnlyList<JobStep> steps)
+        {
+            if (kind == JobKind.Transcription)
+            {
+                return status switch
+                {
+                    DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or
+                        DownloadJobStatus.CancelRequested => PlaylistItemStatus.Transcribing,
+                    DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+                    DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+                    DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+                    DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+                    _ => PlaylistItemStatus.NotDownloaded
+                };
+            }
+
+            if (kind == JobKind.Workflow)
+            {
+                var ordered = steps.OrderBy(step => step.Sequence).ToList();
+                var activeStage = (ordered.FirstOrDefault(step => step.Status == JobStepStatus.Running)
+                                   ?? ordered.FirstOrDefault(step => step.Status == JobStepStatus.Queued))?.StepType;
+                return status switch
+                {
+                    DownloadJobStatus.Pending or DownloadJobStatus.Queued => activeStage == JobStepType.Transcribe
+                        ? PlaylistItemStatus.Transcribing
+                        : PlaylistItemStatus.Queued,
+                    DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => activeStage switch
+                    {
+                        JobStepType.Transcribe => PlaylistItemStatus.Transcribing,
+                        JobStepType.Translate => PlaylistItemStatus.Translating,
+                        _ => PlaylistItemStatus.Downloading
+                    },
+                    DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+                    DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+                    DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+                    DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+                    _ => PlaylistItemStatus.NotDownloaded
+                };
+            }
+
+            return status switch
+            {
+                DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
+                DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
+                DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+                DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+                DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+                DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+                _ => PlaylistItemStatus.NotDownloaded
+            };
         }
 
         public Task<IReadOnlyList<JobStep>> GetStepsAsync(Guid jobId, CancellationToken cancellationToken = default) =>
@@ -953,9 +1306,15 @@ public sealed class DownloadJobServiceTests
             }
 
             foreach (var step in Steps.Values.Where(step => running.Any(job => job.Id == step.JobId) &&
-                                                              step.Status is JobStepStatus.Queued or JobStepStatus.Running))
+                                                              step.Status == JobStepStatus.Running))
             {
                 step.Interrupt(timestampUtc, "应用在任务完成前退出，任务已标记为中断。");
+            }
+
+            foreach (var step in Steps.Values.Where(step => running.Any(job => job.Id == step.JobId) &&
+                                                              step.Status == JobStepStatus.Queued))
+            {
+                step.Skip(timestampUtc, "任务中断，未执行。");
             }
 
             return Task.FromResult(running.Count);

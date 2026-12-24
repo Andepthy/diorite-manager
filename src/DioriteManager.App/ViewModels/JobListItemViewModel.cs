@@ -7,14 +7,18 @@ public sealed class JobListItemViewModel
 {
     public JobListItemViewModel(DownloadJobSummary summary, IReadOnlyList<JobStepSummary>? steps = null)
     {
+        var orderedSteps = steps?.OrderBy(step => step.Sequence).ToList() ?? [];
+        var activeStep = orderedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Running)
+            ?? orderedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
         Id = summary.Id;
         Kind = summary.Kind;
         VideoTitle = string.IsNullOrWhiteSpace(summary.VideoTitle) ? "(未知标题)" : summary.VideoTitle;
         CreatedText = summary.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-        StatusText = FormatStatus(summary.Kind, summary.Status, summary.ProgressPercent);
+        StatusText = FormatStatus(summary, activeStep);
         ProgressValue = summary.ProgressPercent ?? 0;
         ShowProgress = summary.Status is DownloadJobStatus.Running or DownloadJobStatus.CancelRequested &&
-                       summary.ProgressPercent.HasValue;
+                       summary.ProgressPercent.HasValue &&
+                       (activeStep?.StepType is null or JobStepType.Download);
         EtaText = summary.EtaText is { Length: > 0 } eta ? $"ETA {eta}" : string.Empty;
         ErrorSummary = summary.ErrorSummary ?? string.Empty;
         LogPath = summary.LogPath;
@@ -27,9 +31,14 @@ public sealed class JobListItemViewModel
             DownloadJobStatus.Running or DownloadJobStatus.CancelRequested;
         IsFailure = !IsCompleted && !IsInProgress;
         HasLog = !string.IsNullOrWhiteSpace(summary.LogPath);
-        Steps = steps?.Select(step => new JobStepListItemViewModel(step, summary.AttemptNumber)).ToList() ?? [];
+        Steps = orderedSteps.Select(step => new JobStepListItemViewModel(step, summary.AttemptNumber)).ToList();
         StepsSummary = Steps.Count == 0
-            ? summary.Kind == JobKind.Transcription ? "转录" : "下载"
+            ? summary.Kind switch
+            {
+                JobKind.Transcription => "转录",
+                JobKind.Workflow => "任务",
+                _ => "下载"
+            }
             : string.Join("、", Steps.Select(step => step.StepTitle).Distinct());
         MetadataText = $"{StepsSummary} · {CreatedText}";
         StepsHeader = $"步骤详情（{Steps.Count}）";
@@ -67,18 +76,31 @@ public sealed class JobListItemViewModel
 
     public override string ToString() => $"{VideoTitle}，{StatusText}";
 
-    private static string FormatStatus(JobKind kind, DownloadJobStatus status, double? progress) => status switch
+    private static string FormatStatus(DownloadJobSummary summary, JobStepSummary? activeStep) => summary.Status switch
     {
         DownloadJobStatus.Pending or DownloadJobStatus.Queued => "排队中",
-        DownloadJobStatus.Running when kind == JobKind.Transcription => "转录中",
-        DownloadJobStatus.Running => progress.HasValue
-            ? $"下载中 ({progress.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)"
+        DownloadJobStatus.Running when activeStep is { Status: JobStepStatus.Queued } =>
+            $"等待{FormatStepTitle(activeStep.StepType)}",
+        DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Download ||
+                                       (activeStep is null && summary.Kind != JobKind.Transcription) =>
+            summary.ProgressPercent.HasValue
+            ? $"下载中 ({summary.ProgressPercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)"
             : "下载中",
+        DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Translate => "翻译中",
+        DownloadJobStatus.Running => "转录中",
         DownloadJobStatus.CancelRequested => "正在取消…",
         DownloadJobStatus.Completed => "已完成",
         DownloadJobStatus.Failed => "失败",
         DownloadJobStatus.Cancelled => "已取消",
         DownloadJobStatus.Interrupted => "已中断",
-        _ => status.ToString()
+        _ => summary.Status.ToString()
+    };
+
+    private static string FormatStepTitle(JobStepType stepType) => stepType switch
+    {
+        JobStepType.Download => "下载",
+        JobStepType.Transcribe => "转录",
+        JobStepType.Translate => "翻译",
+        _ => stepType.ToString()
     };
 }

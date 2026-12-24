@@ -3,7 +3,10 @@ namespace DioriteManager.Core.Jobs;
 public enum JobStepType
 {
     Download = 0,
-    Transcribe = 1
+    Transcribe = 1,
+
+    /// <summary>Reserved for the planned LLM translation stage; not executable yet.</summary>
+    Translate = 2
 }
 
 public enum JobStepStatus
@@ -14,12 +17,15 @@ public enum JobStepStatus
     Failed = 3,
     Cancelled = 4,
     Interrupted = 5,
-    SucceededWithWarning = 6
+    SucceededWithWarning = 6,
+
+    /// <summary>This selected step never ran because an earlier stage failed or the task was cancelled/interrupted.</summary>
+    Skipped = 7
 }
 
 /// <summary>
-/// One concrete operation inside a task attempt: Download for a yt-dlp attempt or
-/// Transcribe for a faster-whisper attempt. Retries create new steps.
+/// One concrete operation inside a task attempt. A unified workflow stores every user-selected
+/// stage up front in execution order; legacy single-stage tasks have one step.
 /// </summary>
 public sealed class JobStep
 {
@@ -98,6 +104,19 @@ public sealed class JobStep
         Status = JobStepStatus.Interrupted;
         FinishedAtUtc = finishedAtUtc;
         ErrorSummary = errorSummary;
+    }
+
+    public void Skip(DateTimeOffset finishedAtUtc, string reason)
+    {
+        if (Status != JobStepStatus.Queued)
+        {
+            throw new InvalidOperationException($"只有尚未开始的步骤可以标记为未执行，当前状态为 {Status}。");
+        }
+
+        Status = JobStepStatus.Skipped;
+        FinishedAtUtc = finishedAtUtc;
+        ExitCode = null;
+        ErrorSummary = reason;
     }
 }
 

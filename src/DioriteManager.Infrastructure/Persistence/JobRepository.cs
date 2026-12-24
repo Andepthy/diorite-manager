@@ -24,13 +24,15 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
 
     public async Task<bool> AddAsync(
         DownloadJob job,
-        JobStep? initialStep = null,
+        IReadOnlyList<JobStep>? initialSteps = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
-        if (initialStep is not null && initialStep.JobId != job.Id)
+        if (initialSteps is not null &&
+            (initialSteps.Any(step => step.JobId != job.Id) ||
+             initialSteps.Select(step => step.Sequence).Distinct().Count() != initialSteps.Count))
         {
-            throw new InvalidOperationException("步骤必须属于即将保存的任务。");
+            throw new InvalidOperationException("初始步骤必须属于即将保存的任务，且顺序不能重复。");
         }
 
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -61,14 +63,12 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         job.PlaylistId = item.PlaylistId;
         job.VideoId = item.VideoId;
         dbContext.DownloadJobs.Add(job);
-        if (initialStep is not null)
+        if (initialSteps is not null)
         {
-            dbContext.JobSteps.Add(initialStep);
+            dbContext.JobSteps.AddRange(initialSteps);
         }
 
-        item.Status = job.Kind == JobKind.Transcription
-            ? PlaylistItemStatus.Transcribing
-            : PlaylistItemStatus.Queued;
+        item.Status = ToInitialItemStatus(job.Kind, initialSteps);
         item.DownloadProgressPercent = null;
         item.EtaText = null;
 
@@ -225,12 +225,12 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
     }
     public async Task<bool> UpdateAsync(
         DownloadJob job,
-        JobStep? step = null,
+        IReadOnlyList<JobStep>? steps = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(job.Options);
-        if (step is not null && step.JobId != job.Id)
+        if (steps is not null && steps.Any(step => step.JobId != job.Id))
         {
             throw new InvalidOperationException("步骤不属于要更新的任务。");
         }
@@ -261,27 +261,32 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         existing.FinishedAtUtc = job.FinishedAtUtc;
         CopyOptions(job.Options, existing.Options);
 
-        if (step is not null)
+        var storedSteps = await dbContext.JobSteps
+            .Where(candidate => candidate.JobId == job.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (steps is not null)
         {
-            var existingStep = await dbContext.JobSteps
-                .FirstOrDefaultAsync(candidate => candidate.Id == step.Id, cancellationToken)
-                .ConfigureAwait(false);
-            if (existingStep is null)
+            foreach (var step in steps)
             {
-                dbContext.JobSteps.Add(step);
-            }
-            else
-            {
-                existingStep.JobId = step.JobId;
-                existingStep.StepType = step.StepType;
-                existingStep.Sequence = step.Sequence;
-                existingStep.Status = step.Status;
-                existingStep.ToolName = step.ToolName;
-                existingStep.ExitCode = step.ExitCode;
-                existingStep.ErrorSummary = step.ErrorSummary;
-                existingStep.LogPath = step.LogPath;
-                existingStep.StartedAtUtc = step.StartedAtUtc;
-                existingStep.FinishedAtUtc = step.FinishedAtUtc;
+                var existingStep = storedSteps.FirstOrDefault(candidate => candidate.Id == step.Id);
+                if (existingStep is null)
+                {
+                    dbContext.JobSteps.Add(step);
+                    storedSteps.Add(step);
+                }
+                else
+                {
+                    existingStep.StepType = step.StepType;
+                    existingStep.Sequence = step.Sequence;
+                    existingStep.Status = step.Status;
+                    existingStep.ToolName = step.ToolName;
+                    existingStep.ExitCode = step.ExitCode;
+                    existingStep.ErrorSummary = step.ErrorSummary;
+                    existingStep.LogPath = step.LogPath;
+                    existingStep.StartedAtUtc = step.StartedAtUtc;
+                    existingStep.FinishedAtUtc = step.FinishedAtUtc;
+                }
             }
         }
 
@@ -290,8 +295,14 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ConfigureAwait(false);
         if (item is not null)
         {
-            item.Status = ToItemStatus(existing.Status, existing.Kind);
-            if (existing.Kind == JobKind.Download && existing.Status == DownloadJobStatus.Running)
+            item.Status = ToItemStatus(existing.Status, existing.Kind, storedSteps);
+            var activeStep = storedSteps
+                .OrderBy(step => step.Sequence)
+                .FirstOrDefault(step => step.Status == JobStepStatus.Running);
+            var isDownloadActive = existing.Kind == JobKind.Download ||
+                (existing.Kind == JobKind.Workflow &&
+                 activeStep?.StepType == JobStepType.Download);
+            if (existing.Status == DownloadJobStatus.Running && isDownloadActive)
             {
                 item.DownloadProgressPercent = existing.ProgressPercent;
                 item.EtaText = existing.EtaText;
@@ -429,12 +440,21 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         var jobIds = jobs.Select(job => job.Id).ToList();
         var steps = await dbContext.JobSteps
             .Where(step => jobIds.Contains(step.JobId) &&
-                           (step.Status == JobStepStatus.Queued || step.Status == JobStepStatus.Running))
+                           step.Status == JobStepStatus.Running)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         foreach (var step in steps)
         {
             step.Interrupt(timestampUtc, interruptedMessage);
+        }
+
+        var queuedSteps = await dbContext.JobSteps
+            .Where(step => jobIds.Contains(step.JobId) && step.Status == JobStepStatus.Queued)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var step in queuedSteps)
+        {
+            step.Skip(timestampUtc, "任务中断，未执行。");
         }
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -460,7 +480,33 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static PlaylistItemStatus ToItemStatus(DownloadJobStatus status, JobKind kind)
+    private static PlaylistItemStatus ToInitialItemStatus(JobKind kind, IReadOnlyList<JobStep>? steps)
+    {
+        if (kind == JobKind.Transcription)
+        {
+            return PlaylistItemStatus.Transcribing;
+        }
+
+        if (kind == JobKind.Workflow)
+        {
+            return steps?
+                .OrderBy(step => step.Sequence)
+                .FirstOrDefault()?
+                .StepType switch
+            {
+                JobStepType.Transcribe => PlaylistItemStatus.Transcribing,
+                JobStepType.Translate => PlaylistItemStatus.Translating,
+                _ => PlaylistItemStatus.Queued
+            };
+        }
+
+        return PlaylistItemStatus.Queued;
+    }
+
+    private static PlaylistItemStatus ToItemStatus(
+        DownloadJobStatus status,
+        JobKind kind,
+        IReadOnlyList<JobStep> steps)
     {
         if (kind == JobKind.Transcription)
         {
@@ -468,6 +514,25 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             {
                 DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or
                     DownloadJobStatus.CancelRequested => PlaylistItemStatus.Transcribing,
+                DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
+                DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
+                DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
+                DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
+                _ => PlaylistItemStatus.NotDownloaded
+            };
+        }
+
+        if (kind == JobKind.Workflow)
+        {
+            var ordered = steps.OrderBy(step => step.Sequence).ToList();
+            var activeStep = ordered.FirstOrDefault(step => step.Status == JobStepStatus.Running)
+                ?? ordered.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
+            return status switch
+            {
+                DownloadJobStatus.Pending or DownloadJobStatus.Queued =>
+                    ToStageItemStatus(activeStep?.StepType, queued: true),
+                DownloadJobStatus.Running or DownloadJobStatus.CancelRequested =>
+                    ToStageItemStatus(activeStep?.StepType, queued: false),
                 DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
                 DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
                 DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
@@ -488,6 +553,14 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         };
     }
 
+    private static PlaylistItemStatus ToStageItemStatus(JobStepType? stage, bool queued) => stage switch
+    {
+        JobStepType.Download => queued ? PlaylistItemStatus.Queued : PlaylistItemStatus.Downloading,
+        JobStepType.Transcribe => PlaylistItemStatus.Transcribing,
+        JobStepType.Translate => PlaylistItemStatus.Translating,
+        _ => queued ? PlaylistItemStatus.Queued : PlaylistItemStatus.Downloading
+    };
+
     private static void CopyOptions(DownloadJobOptions source, DownloadJobOptions target)
     {
         target.DownloadVideo = source.DownloadVideo;
@@ -499,5 +572,7 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         target.IncludeAudioStream = source.IncludeAudioStream;
         target.AudioCodec = source.AudioCodec;
         target.AudioQuality = source.AudioQuality;
+        target.VideoFormatId = source.VideoFormatId;
+        target.AudioFormatId = source.AudioFormatId;
     }
 }

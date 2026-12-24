@@ -12,6 +12,7 @@ public sealed class JobStepListItemViewModel
         {
             JobStepType.Download => "下载",
             JobStepType.Transcribe => "转录",
+            JobStepType.Translate => "翻译",
             _ => step.StepType.ToString()
         };
         StatusText = step.Status switch
@@ -23,6 +24,7 @@ public sealed class JobStepListItemViewModel
             JobStepStatus.Failed => "失败",
             JobStepStatus.Cancelled => "已取消",
             JobStepStatus.Interrupted => "已中断",
+            JobStepStatus.Skipped => "未执行",
             _ => step.Status.ToString()
         };
         AttemptNumber = attemptNumber;

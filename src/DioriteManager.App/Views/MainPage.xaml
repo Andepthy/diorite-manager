@@ -685,17 +685,9 @@
                             <MenuFlyoutItem
                               Text="创建任务"
                               Tag="{x:Bind}"
-                              Click="OnCreateDownloadTaskMenuClick">
+                              Click="OnCreateTaskMenuClick">
                               <MenuFlyoutItem.Icon>
                                 <FontIcon Glyph="&#xE710;" />
-                              </MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
-                            <MenuFlyoutItem
-                              Text="转录字幕"
-                              Tag="{x:Bind}"
-                              Click="OnCreateTranscriptionTaskMenuClick">
-                              <MenuFlyoutItem.Icon>
-                                <FontIcon Glyph="&#xE720;" />
                               </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSubItem
