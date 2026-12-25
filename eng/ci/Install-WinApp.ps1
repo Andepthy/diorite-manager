@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$env:WINAPP_CLI_TELEMETRY_OPTOUT = '1'
 $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $toolDirectory = Join-Path $tempRoot "winapp-$Version"
 $downloadPath = Join-Path $tempRoot "winapp-$Version.zip"
@@ -22,13 +23,13 @@ if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
     throw "WinApp CLI executable was not found at $executable"
 }
 
-$reportedVersion = & $executable --version
-if ($LASTEXITCODE -ne 0 -or $reportedVersion.Trim() -ne $Version) {
-    throw "WinApp CLI version mismatch: expected $Version, got '$reportedVersion'."
+$reportedOutput = (& $executable --version 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $reportedOutput -notmatch "Version\s+$([regex]::Escape($Version))\b") {
+    throw "WinApp CLI $Version did not report the expected version. Output: $reportedOutput"
 }
 
 if ($env:GITHUB_PATH) {
     Add-Content -LiteralPath $env:GITHUB_PATH -Value (Split-Path -Parent $executable)
 }
 
-Write-Host "WinApp CLI $reportedVersion is ready at $executable"
+Write-Host "WinApp CLI $Version is ready at $executable"
