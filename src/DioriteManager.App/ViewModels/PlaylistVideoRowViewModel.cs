@@ -8,19 +8,31 @@ namespace DioriteManager.App.ViewModels;
 public sealed partial class PlaylistVideoRowViewModel : ObservableObject
 {
     public Guid ItemId { get; }
-    public string Code { get; }
-    public string Title { get; }
-    public string DurationText { get; }
-    public string StatusText { get; }
-    public string EtaText { get; }
-    public string CustomCode { get; }
-    public string CustomPlaceholder { get; }
-    public string? Url { get; }
-    public string ExternalId { get; }
-    public string? Description { get; }
-    public DateOnly? PublishedDate { get; }
-    public IReadOnlyList<PlaylistVideoChapterDto> Chapters { get; }
-    public bool HasDetailsMetadata { get; }
+    public Guid VideoId { get; private set; }
+
+    [ObservableProperty]
+    public partial string Code { get; set; } = "--";
+
+    [ObservableProperty]
+    public partial string Title { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string DurationText { get; set; } = "--:--";
+
+    [ObservableProperty]
+    public partial string StatusText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string EtaText { get; set; } = string.Empty;
+
+    public string CustomCode { get; private set; } = string.Empty;
+    public string CustomPlaceholder { get; private set; } = string.Empty;
+    public string? Url { get; private set; }
+    public string ExternalId { get; private set; } = string.Empty;
+    public string? Description { get; private set; }
+    public DateOnly? PublishedDate { get; private set; }
+    public IReadOnlyList<PlaylistVideoChapterDto> Chapters { get; private set; } = [];
+    public bool HasDetailsMetadata { get; private set; }
 
     [ObservableProperty]
     public partial bool IsRefreshingMetadata { get; set; }
@@ -28,6 +40,17 @@ public sealed partial class PlaylistVideoRowViewModel : ObservableObject
     public PlaylistVideoRowViewModel(PlaylistVideoItemDto dto)
     {
         ItemId = dto.ItemId;
+        Apply(dto);
+    }
+
+    public void Apply(PlaylistVideoItemDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        if (dto.ItemId != ItemId)
+        {
+            throw new ArgumentException("Video item ID does not match this row.", nameof(dto));
+        }
+
         VideoId = dto.VideoId;
         Code = string.IsNullOrWhiteSpace(dto.Code) ? "--" : dto.Code;
         Title = dto.Title;
@@ -43,8 +66,6 @@ public sealed partial class PlaylistVideoRowViewModel : ObservableObject
         Chapters = dto.Chapters ?? [];
         HasDetailsMetadata = dto.DetailsUpdatedAtUtc.HasValue;
     }
-
-    public Guid VideoId { get; }
 
     private static string FormatDuration(TimeSpan? duration)
     {

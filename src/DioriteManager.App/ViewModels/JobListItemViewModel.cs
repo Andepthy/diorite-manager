@@ -1,17 +1,94 @@
 using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using DioriteManager.Core.Jobs;
 
 namespace DioriteManager.App.ViewModels;
 
-public sealed class JobListItemViewModel
+public sealed partial class JobListItemViewModel : ObservableObject
 {
+    private string _stepsSummary = string.Empty;
+    private int? _exitCode;
+
     public JobListItemViewModel(DownloadJobSummary summary, IReadOnlyList<JobStepSummary>? steps = null)
     {
+        Id = summary.Id;
+        Kind = summary.Kind;
+        Steps = [];
+        Apply(summary, steps);
+    }
+
+    public Guid Id { get; }
+    public JobKind Kind { get; }
+
+    [ObservableProperty]
+    public partial string VideoTitle { get; set; }
+
+    [ObservableProperty]
+    public partial string CreatedText { get; set; }
+
+    [ObservableProperty]
+    public partial string StatusText { get; set; }
+
+    [ObservableProperty]
+    public partial double ProgressValue { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowProgress { get; set; }
+
+    [ObservableProperty]
+    public partial string EtaText { get; set; }
+
+    [ObservableProperty]
+    public partial string ErrorSummary { get; set; }
+
+    [ObservableProperty]
+    public partial string? LogPath { get; set; }
+
+    [ObservableProperty]
+    public partial bool CanCancel { get; set; }
+
+    [ObservableProperty]
+    public partial bool CanRetry { get; set; }
+
+    [ObservableProperty]
+    public partial bool CanDelete { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsCompleted { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsInProgress { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsFailure { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasLog { get; set; }
+
+    [ObservableProperty]
+    public partial IReadOnlyList<JobStepListItemViewModel> Steps { get; set; }
+
+    public string MetadataText => $"{_stepsSummary} · {CreatedText}";
+    public string StepsHeader => $"步骤详情（{Steps.Count}）";
+    public string StatusAutomationText => _exitCode.HasValue
+        ? $"状态：{StatusText}，退出码 {_exitCode.Value}"
+        : $"状态：{StatusText}";
+
+    public bool HasSteps => Steps.Count > 0;
+    public bool HasEta => !string.IsNullOrWhiteSpace(EtaText);
+    public bool HasErrorSummary => !string.IsNullOrWhiteSpace(ErrorSummary);
+
+    public void Apply(DownloadJobSummary summary, IReadOnlyList<JobStepSummary>? steps = null)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        if (summary.Id != Id)
+        {
+            throw new ArgumentException("Job summary ID does not match this item.", nameof(summary));
+        }
+
         var orderedSteps = steps?.OrderBy(step => step.Sequence).ToList() ?? [];
         var activeStep = orderedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Running)
             ?? orderedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
-        Id = summary.Id;
-        Kind = summary.Kind;
         VideoTitle = string.IsNullOrWhiteSpace(summary.VideoTitle) ? "(未知标题)" : summary.VideoTitle;
         CreatedText = summary.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         StatusText = FormatStatus(summary, activeStep);
@@ -31,48 +108,32 @@ public sealed class JobListItemViewModel
             DownloadJobStatus.Running or DownloadJobStatus.CancelRequested;
         IsFailure = !IsCompleted && !IsInProgress;
         HasLog = !string.IsNullOrWhiteSpace(summary.LogPath);
-        Steps = orderedSteps.Select(step => new JobStepListItemViewModel(step, summary.AttemptNumber)).ToList();
-        StepsSummary = Steps.Count == 0
+        _exitCode = summary.ExitCode;
+
+        var nextSteps = orderedSteps
+            .Select(step => new JobStepListItemViewModel(step, summary.AttemptNumber))
+            .ToList();
+        if (!Steps.SequenceEqual(nextSteps))
+        {
+            Steps = nextSteps;
+        }
+
+        _stepsSummary = nextSteps.Count == 0
             ? summary.Kind switch
             {
                 JobKind.Transcription => "转录",
                 JobKind.Workflow => "任务",
                 _ => "下载"
             }
-            : string.Join("、", Steps.Select(step => step.StepTitle).Distinct());
-        MetadataText = $"{StepsSummary} · {CreatedText}";
-        StepsHeader = $"步骤详情（{Steps.Count}）";
-        StatusAutomationText = summary.ExitCode.HasValue
-            ? $"状态：{StatusText}，退出码 {summary.ExitCode.Value}"
-            : $"状态：{StatusText}";
+            : string.Join("、", nextSteps.Select(step => step.StepTitle).Distinct());
+
+        OnPropertyChanged(nameof(MetadataText));
+        OnPropertyChanged(nameof(StepsHeader));
+        OnPropertyChanged(nameof(StatusAutomationText));
+        OnPropertyChanged(nameof(HasSteps));
+        OnPropertyChanged(nameof(HasEta));
+        OnPropertyChanged(nameof(HasErrorSummary));
     }
-
-    public Guid Id { get; }
-    public JobKind Kind { get; }
-    public string VideoTitle { get; }
-    public string CreatedText { get; }
-    public string MetadataText { get; }
-    public string StepsSummary { get; }
-    public string StepsHeader { get; }
-    public string StatusText { get; }
-    public string StatusAutomationText { get; }
-    public double ProgressValue { get; }
-    public bool ShowProgress { get; }
-    public string EtaText { get; }
-    public string ErrorSummary { get; }
-    public string? LogPath { get; }
-    public bool CanCancel { get; }
-    public bool CanRetry { get; }
-    public bool CanDelete { get; }
-    public bool IsCompleted { get; }
-    public bool IsInProgress { get; }
-    public bool IsFailure { get; }
-    public bool HasLog { get; }
-    public IReadOnlyList<JobStepListItemViewModel> Steps { get; }
-    public bool HasSteps => Steps.Count > 0;
-
-    public bool HasEta => !string.IsNullOrWhiteSpace(EtaText);
-    public bool HasErrorSummary => !string.IsNullOrWhiteSpace(ErrorSummary);
 
     public override string ToString() => $"{VideoTitle}，{StatusText}";
 

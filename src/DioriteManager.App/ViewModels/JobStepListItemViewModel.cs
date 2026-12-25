@@ -2,7 +2,7 @@ using DioriteManager.Core.Jobs;
 
 namespace DioriteManager.App.ViewModels;
 
-public sealed class JobStepListItemViewModel
+public sealed record JobStepListItemViewModel
 {
     public JobStepListItemViewModel(JobStepSummary step, int attemptNumber)
     {

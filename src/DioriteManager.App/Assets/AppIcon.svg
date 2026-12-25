@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 48 48" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Diorite — Fluent app icon</title>
+  <desc id="desc">A Fluent-style app icon of a diorite cube, drawn on a 48-unit grid: three flat, softly rounded layers in a restrained cool monochrome palette, patterned with nine rounded mineral grains in a salt-and-pepper rhythm.</desc>
+
+  <defs>
+    <!-- ===== grid geometry ===== -->
+    <clipPath id="cube"><path d="M 25.79,4.89 L 40.21,12.11 Q 42,13 42,15 L 42,33 Q 42,35 40.21,35.89 L 25.79,43.11 Q 24,44 22.21,43.11 L 7.79,35.89 Q 6,35 6,33 L 6,15 Q 6,13 7.79,12.11 L 22.21,4.89 Q 24,4 25.79,4.89 Z"/></clipPath>
+    <clipPath id="clipTop"><path d="M 24,4 L 42,13 L 24,22 L 6,13 Z"/></clipPath>
+    <clipPath id="clipLeft"><path d="M 6,13 L 24,22 L 24,44 L 6,35 Z"/></clipPath>
+    <clipPath id="clipRight"><path d="M 24,22 L 42,13 L 42,35 L 24,44 Z"/></clipPath>
+
+    <!-- ===== face gradients: subtle two-step ramps in one cool blue-grey palette ===== -->
+    <linearGradient id="gTop" x1="10" y1="5.5" x2="38" y2="22.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F8FBFF"/>
+      <stop offset="0.50" stop-color="#E6EFFC"/>
+      <stop offset="1" stop-color="#C9DAF3"/>
+    </linearGradient>
+    <linearGradient id="gLeft" x1="6" y1="13.5" x2="24" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#CBDBF2"/>
+      <stop offset="0.50" stop-color="#ABC1E1"/>
+      <stop offset="1" stop-color="#819BC4"/>
+    </linearGradient>
+    <linearGradient id="gRight" x1="24" y1="22" x2="42" y2="43.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#667DA9"/>
+      <stop offset="0.48" stop-color="#4C628E"/>
+      <stop offset="1" stop-color="#334770"/>
+    </linearGradient>
+
+    <!-- ===== shadows: cast by the top layer onto the side layers only ===== -->
+    <linearGradient id="gTopShadow" x1="0" y1="22.2" x2="0" y2="26.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#12264A" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#12264A" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#12264A" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gLeftTopShadow" x1="0" y1="13.8" x2="0" y2="17.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#173059" stop-opacity="0.26"/>
+      <stop offset="0.6" stop-color="#173059" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#173059" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gSeamShade" x1="24" y1="34" x2="28.5" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0A1830" stop-opacity="0.40"/>
+      <stop offset="0.45" stop-color="#0A1830" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#0A1830" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- ===== edge highlights ===== -->
+    <linearGradient id="gRim" x1="6" y1="13" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="0.26" stop-color="#F4F9FF" stop-opacity="0.78"/>
+      <stop offset="0.44" stop-color="#D9E9FF" stop-opacity="0.42"/>
+      <stop offset="0.72" stop-color="#C4D9F6" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#B4CCEE" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="gEdgeTop" x1="6" y1="13" x2="42" y2="13" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.84"/>
+      <stop offset="0.50" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#EEF6FF" stop-opacity="0.66"/>
+    </linearGradient>
+    <linearGradient id="gEdgeVert" x1="24" y1="22" x2="24" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.74"/>
+      <stop offset="0.55" stop-color="#D8E8FF" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#C4DAF6" stop-opacity="0.16"/>
+    </linearGradient>
+  </defs>
+
+  <g id="diorite" clip-path="url(#cube)">
+
+    <!-- ================= LEFT LAYER (middle value) ================= -->
+    <g id="left-face">
+      <path d="M 6,13 L 24,22 L 24,44 L 6,35 Z" fill="url(#gLeft)"/>
+      <g clip-path="url(#clipLeft)">
+        <path d="M 15.36,21.31 L 16.8,22.03 Q 17.43,22.34 17.43,23.04 L 17.43,24.95 Q 17.43,25.64 16.8,25.33 L 15.36,24.61 Q 14.73,24.3 14.73,23.6 L 14.73,21.7 Q 14.73,21 15.36,21.31 Z" fill="#F4F9FF"/>
+        <path d="M 9.78,30.84 L 11.22,31.56 Q 11.85,31.88 11.85,32.58 L 11.85,34.47 Q 11.85,35.17 11.22,34.86 L 9.78,34.14 Q 9.15,33.83 9.15,33.12 L 9.15,31.23 Q 9.15,30.53 9.78,30.84 Z" fill="#53709F"/>
+        <path d="M 18.6,29.53 L 19.32,29.89 Q 19.95,30.21 19.95,30.91 L 19.95,31.93 Q 19.95,32.62 19.32,32.31 L 18.6,31.95 Q 17.97,31.64 17.97,30.94 L 17.97,29.91 Q 17.97,29.21 18.6,29.53 Z" fill="#607CA9"/>
+      </g>
+    </g>
+
+    <!-- ================= RIGHT LAYER (dark value) ================= -->
+    <g id="right-face">
+      <path d="M 24,22 L 42,13 L 42,35 L 24,44 Z" fill="url(#gRight)"/>
+      <g clip-path="url(#clipRight)">
+        <path d="M 35.16,29.29 L 36.96,28.39 Q 37.59,28.08 37.59,28.78 L 37.59,31.11 Q 37.59,31.81 36.96,32.13 L 35.16,33.03 Q 34.53,33.34 34.53,32.64 L 34.53,30.3 Q 34.53,29.61 35.16,29.29 Z" fill="#D2E4FF"/>
+        <path d="M 27.42,35.58 L 28.5,35.04 Q 29.13,34.73 29.13,35.43 L 29.13,36.88 Q 29.13,37.58 28.5,37.9 L 27.42,38.44 Q 26.79,38.75 26.79,38.05 L 26.79,36.6 Q 26.79,35.9 27.42,35.58 Z" fill="#213458"/>
+        <path d="M 31.47,25.75 L 32.01,25.47 Q 32.64,25.16 32.64,25.86 L 32.64,26.66 Q 32.64,27.36 32.01,27.67 L 31.47,27.95 Q 30.84,28.26 30.84,27.56 L 30.84,26.76 Q 30.84,26.06 31.47,25.75 Z" fill="#A9C7EF"/>
+        <!-- ambient occlusion at the inside edge -->
+        <rect x="24" y="22" width="4.6" height="22.2" fill="url(#gSeamShade)"/>
+      </g>
+    </g>
+
+    <!-- ================= TOP-LAYER CAST SHADOW (onto side layers only) ================= -->
+    <g id="top-cast-shadow">
+      <g clip-path="url(#clipLeft)">
+        <path d="M 5.8,14.7 L 24,23.4 L 24,27.2 L 5.8,18.5 Z" fill="url(#gLeftTopShadow)"/>
+      </g>
+      <g clip-path="url(#clipRight)">
+        <path d="M 24,23.4 L 42.2,14.7 L 42.2,18.9 L 24,27.6 Z" fill="url(#gTopShadow)"/>
+      </g>
+    </g>
+
+    <!-- ================= TOP LAYER (light value) ================= -->
+    <g id="top-face" clip-path="url(#clipTop)">
+      <path d="M 24,4 L 42,13 L 24,22 L 6,13 Z" fill="url(#gTop)"/>
+      <path d="M 24.18,8.95 L 22.74,9.67 Q 22.11,9.98 22.74,10.3 L 24.18,11.02 Q 24.81,11.34 25.44,11.02 L 26.88,10.3 Q 27.51,9.98 26.88,9.67 L 25.44,8.95 Q 24.81,8.63 24.18,8.95 Z" fill="#8FA9D2"/>
+        <path d="M 21.75,13.71 L 20.92,14.13 Q 20.29,14.44 20.92,14.75 L 21.75,15.17 Q 22.38,15.48 23.01,15.17 L 23.84,14.75 Q 24.47,14.44 23.84,14.13 L 23.01,13.71 Q 22.38,13.4 21.75,13.71 Z" fill="#FFFFFF"/>
+        <path d="M 24.99,16.46 L 24.63,16.65 Q 24,16.96 24.63,17.27 L 24.99,17.46 Q 25.62,17.77 26.25,17.46 L 26.61,17.27 Q 27.24,16.96 26.61,16.65 L 26.25,16.46 Q 25.62,16.15 24.99,16.46 Z" fill="#A9C1E4"/>
+    </g>
+
+    <!-- ================= SHARED EDGE LIGHTS ================= -->
+    <g id="edges">
+      <!-- top-layer highlights -->
+      <path d="M 6.3,13.2 L 24,22.05" stroke="url(#gEdgeTop)" stroke-width="0.55" stroke-linecap="round"/>
+      <path d="M 24,22.05 L 41.7,13.2" stroke="url(#gEdgeTop)" stroke-width="0.55" stroke-linecap="round" opacity="0.80"/>
+      <!-- vertical crease: subtle light on the lit half, shadow falls into the right half -->
+      <path d="M 23.72,22.4 L 23.72,43.7" stroke="url(#gEdgeVert)" stroke-width="0.55" stroke-linecap="round"/>
+      <!-- outer rim, clipped inside the silhouette -->
+      <path d="M 25.79,4.89 L 40.21,12.11 Q 42,13 42,15 L 42,33 Q 42,35 40.21,35.89 L 25.79,43.11 Q 24,44 22.21,43.11 L 7.79,35.89 Q 6,35 6,33 L 6,15 Q 6,13 7.79,12.11 L 22.21,4.89 Q 24,4 25.79,4.89 Z" stroke="url(#gRim)" stroke-width="0.9"/>
+    </g>
+  </g>
+</svg>

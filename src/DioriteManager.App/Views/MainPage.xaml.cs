@@ -19,6 +19,7 @@ namespace DioriteManager.App.Views;
 public sealed partial class MainPage : Page
 {
     private const string NewPlaylistNavigationTag = "NewPlaylist";
+    private const int DynamicPlaylistMenuOffset = 2;
     private readonly List<NavigationViewItem> _playlistNavigationItems = [];
     private bool _isCreatePlaylistDialogOpen;
     private bool _initializationScheduled;
@@ -179,17 +180,46 @@ public sealed partial class MainPage : Page
         _isSynchronizingNavigationSelection = true;
         try
         {
-            foreach (var oldItem in _playlistNavigationItems)
+            var desiredIds = ViewModel.Playlists.Select(playlist => playlist.Id).ToHashSet();
+            for (var index = _playlistNavigationItems.Count - 1; index >= 0; index--)
             {
-                PlaylistNavigationGroup.MenuItems.Remove(oldItem);
+                var item = _playlistNavigationItems[index];
+                if (item.Tag is Guid id && desiredIds.Contains(id))
+                {
+                    continue;
+                }
+
+                PlaylistNavigationGroup.MenuItems.Remove(item);
+                _playlistNavigationItems.RemoveAt(index);
+                if (item.Content is PlaylistListItemViewModel removed)
+                {
+                    removed.PropertyChanged -= OnPlaylistNavigationItemPropertyChanged;
+                }
             }
 
-            _playlistNavigationItems.Clear();
-            foreach (var playlist in ViewModel.Playlists)
+            for (var desiredIndex = 0; desiredIndex < ViewModel.Playlists.Count; desiredIndex++)
             {
-                var item = CreatePlaylistNavigationItem(playlist);
-                _playlistNavigationItems.Add(item);
-                PlaylistNavigationGroup.MenuItems.Add(item);
+                var playlist = ViewModel.Playlists[desiredIndex];
+                var existingIndex = _playlistNavigationItems.FindIndex(
+                    item => item.Tag is Guid id && id == playlist.Id);
+                if (existingIndex < 0)
+                {
+                    var item = CreatePlaylistNavigationItem(playlist);
+                    _playlistNavigationItems.Insert(desiredIndex, item);
+                    PlaylistNavigationGroup.MenuItems.Insert(DynamicPlaylistMenuOffset + desiredIndex, item);
+                    continue;
+                }
+
+                if (existingIndex != desiredIndex)
+                {
+                    var item = _playlistNavigationItems[existingIndex];
+                    _playlistNavigationItems.RemoveAt(existingIndex);
+                    PlaylistNavigationGroup.MenuItems.Remove(item);
+                    _playlistNavigationItems.Insert(desiredIndex, item);
+                    PlaylistNavigationGroup.MenuItems.Insert(DynamicPlaylistMenuOffset + desiredIndex, item);
+                }
+
+                UpdatePlaylistNavigationItemPresentation(_playlistNavigationItems[desiredIndex], playlist);
             }
 
             UpdateSelectedNavigationItem();
@@ -209,12 +239,8 @@ public sealed partial class MainPage : Page
             Tag = playlist.Id,
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
-        AutomationProperties.SetName(
-            item,
-            playlist.VideoCount > 0
-                ? $"{playlist.Name}，{playlist.VideoCount} 个视频"
-                : playlist.Name);
-        ToolTipService.SetToolTip(item, playlist.Name);
+        UpdatePlaylistNavigationItemPresentation(item, playlist);
+        playlist.PropertyChanged += OnPlaylistNavigationItemPropertyChanged;
 
         var editItem = new MenuFlyoutItem
         {
@@ -238,6 +264,32 @@ public sealed partial class MainPage : Page
         menu.Items.Add(deleteItem);
         item.ContextFlyout = menu;
         return item;
+    }
+
+    private void OnPlaylistNavigationItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName) ||
+            e.PropertyName == nameof(PlaylistListItemViewModel.CardAutomationName))
+        {
+            if (sender is PlaylistListItemViewModel playlist &&
+                _playlistNavigationItems.FirstOrDefault(
+                    item => item.Tag is Guid id && id == playlist.Id) is { } item)
+            {
+                UpdatePlaylistNavigationItemPresentation(item, playlist);
+            }
+        }
+    }
+
+    private static void UpdatePlaylistNavigationItemPresentation(
+        NavigationViewItem item,
+        PlaylistListItemViewModel playlist)
+    {
+        AutomationProperties.SetName(
+            item,
+            playlist.VideoCount > 0
+                ? $"{playlist.Name}，{playlist.VideoCount} 个视频"
+                : playlist.Name);
+        ToolTipService.SetToolTip(item, playlist.Name);
     }
 
     private void SynchronizeNavigationSelection()
@@ -774,6 +826,15 @@ public sealed partial class MainPage : Page
         deleteItem.Click += OnDeleteJobClick;
         var menu = new MenuFlyout();
         menu.Items.Add(deleteItem);
+        menu.Opening += (_, _) =>
+        {
+            // Job cards are updated in place, so keep the existing context menu in
+            // sync with the job's latest terminal state.
+            deleteItem.IsEnabled = job.CanDelete;
+            ToolTipService.SetToolTip(
+                deleteItem,
+                job.CanDelete ? null : "任务仍处于活动状态，结束后可以删除。");
+        };
         return menu;
     }
 

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Abstractions;
+using DioriteManager.Application.Collections;
 using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Playlists;
@@ -441,11 +442,13 @@ public sealed partial class MainPageViewModel : ObservableObject
     {
         var summaries = await _playlistService.GetPlaylistsAsync(cancellationToken);
 
-        Playlists.Clear();
-        foreach (var summary in summaries)
-        {
-            Playlists.Add(new PlaylistListItemViewModel(summary));
-        }
+        KeyedCollectionReconciler.Reconcile(
+            Playlists,
+            summaries,
+            playlist => playlist.Id,
+            summary => summary.Id,
+            summary => new PlaylistListItemViewModel(summary),
+            (playlist, summary) => playlist.ApplySummary(summary));
 
         OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
@@ -557,7 +560,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     private async Task NavigateToLogsAsync()
     {
         ActiveSection = AppSection.Logs;
-        await LoadJobsAsync();
+        await LoadJobsAsync(showLoadingIndicator: true);
     }
 
     [RelayCommand]
@@ -603,9 +606,14 @@ public sealed partial class MainPageViewModel : ObservableObject
         IsStatusOpen = false;
     }
 
-    private async Task LoadJobsAsync()
+    private async Task LoadJobsAsync(bool showLoadingIndicator = false)
     {
-        IsLoadingJobs = true;
+        var showLoadingOverlay = showLoadingIndicator && Jobs.Count == 0;
+        if (showLoadingOverlay)
+        {
+            IsLoadingJobs = true;
+        }
+
         try
         {
             var summaries = await _downloadJobService.GetRecentJobsAsync(100);
@@ -614,13 +622,18 @@ public sealed partial class MainPageViewModel : ObservableObject
                 : (await _downloadJobService.GetJobStepsAsync(summaries.Select(summary => summary.Id).ToList()))
                     .GroupBy(step => step.JobId)
                     .ToDictionary(group => group.Key, group => group.ToList());
-            Jobs.Clear();
-            foreach (var summary in summaries)
-            {
-                Jobs.Add(new JobListItemViewModel(
+            var desiredJobs = summaries
+                .Select(summary => (
                     summary,
-                    stepsByJob.GetValueOrDefault(summary.Id)));
-            }
+                    steps: (IReadOnlyList<JobStepSummary>?)stepsByJob.GetValueOrDefault(summary.Id)))
+                .ToList();
+            KeyedCollectionReconciler.Reconcile(
+                Jobs,
+                desiredJobs,
+                job => job.Id,
+                source => source.summary.Id,
+                source => new JobListItemViewModel(source.summary, source.steps),
+                (job, source) => job.Apply(source.summary, source.steps));
         }
         catch (Exception exception)
         {
@@ -628,7 +641,11 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         finally
         {
-            IsLoadingJobs = false;
+            if (showLoadingOverlay)
+            {
+                IsLoadingJobs = false;
+            }
+
             OnPropertyChanged(nameof(ShowEmptyJobsState));
         }
     }
@@ -849,19 +866,38 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public void ApplyPlaylistDetail(PlaylistDetailDto? detail)
     {
-        CurrentPlaylist = detail;
-        CurrentVideos.Clear();
-
-        if (detail is not null)
+        if (detail is null)
         {
-            foreach (var item in detail.Items)
-            {
-                CurrentVideos.Add(new PlaylistVideoRowViewModel(item));
-            }
+            CurrentPlaylist = null;
         }
+        else if (CurrentPlaylist is null || !HasSameHeader(CurrentPlaylist, detail))
+        {
+            CurrentPlaylist = detail;
+        }
+
+        var items = detail?.Items ?? (IReadOnlyList<PlaylistVideoItemDto>)[];
+        KeyedCollectionReconciler.Reconcile(
+            CurrentVideos,
+            items,
+            video => video.ItemId,
+            item => item.ItemId,
+            item => new PlaylistVideoRowViewModel(item),
+            (video, item) => video.Apply(item));
 
         OnPropertyChanged(nameof(ShowNoVideosState));
     }
+
+    private static bool HasSameHeader(PlaylistDetailDto left, PlaylistDetailDto right) =>
+        left.Id == right.Id &&
+        left.Name == right.Name &&
+        left.WorkingDirectory == right.WorkingDirectory &&
+        left.SubtitleDirectory == right.SubtitleDirectory &&
+        left.SourceUrl == right.SourceUrl &&
+        left.DescriptionTemplate == right.DescriptionTemplate &&
+        left.TranslationPromptTemplate == right.TranslationPromptTemplate &&
+        left.ThumbnailPath == right.ThumbnailPath &&
+        left.LastSyncedAtUtc == right.LastSyncedAtUtc &&
+        left.Items.Count == right.Items.Count;
 
     public VideoDescriptionRenderResult RenderGeneratedDescription(PlaylistVideoRowViewModel item)
     {

@@ -641,19 +641,19 @@
 
                       <TextBlock
                         Grid.Column="0"
-                        Text="{x:Bind Code}"
+                        Text="{x:Bind Code, Mode=OneWay}"
                         FontFamily="Consolas"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
                         VerticalAlignment="Center" />
                       <TextBlock
                         Grid.Column="1"
-                        Text="{x:Bind Title}"
+                        Text="{x:Bind Title, Mode=OneWay}"
                         TextTrimming="CharacterEllipsis"
                         VerticalAlignment="Center"
-                        ToolTipService.ToolTip="{x:Bind Title}" />
+                        ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
                       <TextBlock
                         Grid.Column="2"
-                        Text="{x:Bind DurationText}"
+                        Text="{x:Bind DurationText, Mode=OneWay}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         VerticalAlignment="Center" />
                       <StackPanel
@@ -662,7 +662,7 @@
                         Spacing="8"
                         VerticalAlignment="Center">
                         <TextBlock
-                          Text="{x:Bind StatusText}"
+                          Text="{x:Bind StatusText, Mode=OneWay}"
                           VerticalAlignment="Center" />
                         <ProgressRing
                           Width="16"
@@ -673,7 +673,7 @@
                       </StackPanel>
                       <TextBlock
                         Grid.Column="4"
-                        Text="{x:Bind EtaText}"
+                        Text="{x:Bind EtaText, Mode=OneWay}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         VerticalAlignment="Center" />
                       <Button
@@ -906,26 +906,26 @@
                           <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock
-                          Text="{x:Bind VideoTitle}"
+                          Text="{x:Bind VideoTitle, Mode=OneWay}"
                           Style="{StaticResource BodyStrongTextBlockStyle}"
                           VerticalAlignment="Center"
                           TextTrimming="CharacterEllipsis"
-                          ToolTipService.ToolTip="{x:Bind VideoTitle}" />
+                          ToolTipService.ToolTip="{x:Bind VideoTitle, Mode=OneWay}" />
                         <Grid
                           Grid.Column="1"
                           Width="20"
                           Height="20"
                           VerticalAlignment="Center"
-                          ToolTipService.ToolTip="{x:Bind StatusText}"
-                          AutomationProperties.Name="{x:Bind StatusAutomationText}">
+                          ToolTipService.ToolTip="{x:Bind StatusText, Mode=OneWay}"
+                          AutomationProperties.Name="{x:Bind StatusAutomationText, Mode=OneWay}">
                           <ProgressRing
                             Width="16"
                             Height="16"
-                            IsActive="{x:Bind IsInProgress}"
-                            Visibility="{x:Bind IsInProgress}"
+                            IsActive="{x:Bind IsInProgress, Mode=OneWay}"
+                            Visibility="{x:Bind IsInProgress, Mode=OneWay}"
                             AutomationProperties.AccessibilityView="Raw" />
                           <Grid
-                            Visibility="{x:Bind IsCompleted}"
+                            Visibility="{x:Bind IsCompleted, Mode=OneWay}"
                             AutomationProperties.AccessibilityView="Raw">
                             <TextBlock
                               Text="&#xF136;"
@@ -943,7 +943,7 @@
                               VerticalAlignment="Center" />
                           </Grid>
                           <Grid
-                            Visibility="{x:Bind IsFailure}"
+                            Visibility="{x:Bind IsFailure, Mode=OneWay}"
                             AutomationProperties.AccessibilityView="Raw">
                             <TextBlock
                               Text="&#xF136;"
@@ -966,7 +966,7 @@
                           Content="查看日志"
                           Tag="{x:Bind}"
                           Click="OnViewJobLogClick"
-                          IsEnabled="{x:Bind HasLog}"
+                          IsEnabled="{x:Bind HasLog, Mode=OneWay}"
                           VerticalAlignment="Center"
                           AutomationProperties.Name="查看任务日志" />
                         <Button
@@ -984,30 +984,30 @@
                       </Grid>
 
                       <TextBlock
-                        Text="{x:Bind MetadataText}"
+                        Text="{x:Bind MetadataText, Mode=OneWay}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource BodyTextBlockStyle}" />
 
                       <TextBlock
-                        Text="{x:Bind ErrorSummary}"
-                        Visibility="{x:Bind HasErrorSummary}"
+                        Text="{x:Bind ErrorSummary, Mode=OneWay}"
+                        Visibility="{x:Bind HasErrorSummary, Mode=OneWay}"
                         Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         TextWrapping="Wrap"
                         MaxLines="2"
                         TextTrimming="CharacterEllipsis"
-                        ToolTipService.ToolTip="{x:Bind ErrorSummary}" />
+                        ToolTipService.ToolTip="{x:Bind ErrorSummary, Mode=OneWay}" />
 
                       <StackPanel
                         Spacing="4"
-                        Visibility="{x:Bind ShowProgress}">
+                        Visibility="{x:Bind ShowProgress, Mode=OneWay}">
                         <ProgressBar
                           Maximum="100"
-                          Value="{x:Bind ProgressValue}"
+                          Value="{x:Bind ProgressValue, Mode=OneWay}"
                           Height="4" />
                         <TextBlock
-                          Text="{x:Bind EtaText}"
-                          Visibility="{x:Bind HasEta}"
+                          Text="{x:Bind EtaText, Mode=OneWay}"
+                          Visibility="{x:Bind HasEta, Mode=OneWay}"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                           Style="{StaticResource CaptionTextBlockStyle}" />
                       </StackPanel>
@@ -1015,8 +1015,8 @@
                       <Grid>
                         <Button
                           HorizontalAlignment="Left"
-                          Content="{x:Bind StepsHeader}"
-                          Visibility="{x:Bind HasSteps}"
+                          Content="{x:Bind StepsHeader, Mode=OneWay}"
+                          Visibility="{x:Bind HasSteps, Mode=OneWay}"
                           Padding="10,4"
                           MinHeight="32"
                           AutomationProperties.Name="查看任务步骤">
@@ -1026,7 +1026,7 @@
                                 <TextBlock
                                   Text="步骤详情"
                                   Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <ItemsControl ItemsSource="{x:Bind Steps}">
+                                <ItemsControl ItemsSource="{x:Bind Steps, Mode=OneWay}">
                                   <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:JobStepListItemViewModel">
                                       <Grid ColumnSpacing="12" Padding="0,4">
@@ -1074,13 +1074,13 @@
                             Content="取消"
                             Tag="{x:Bind}"
                             Click="OnCancelJobClick"
-                            Visibility="{x:Bind CanCancel}"
+                            Visibility="{x:Bind CanCancel, Mode=OneWay}"
                             AutomationProperties.Name="取消任务" />
                           <Button
                             Content="重试"
                             Tag="{x:Bind}"
                             Click="OnRetryJobClick"
-                            Visibility="{x:Bind CanRetry}"
+                            Visibility="{x:Bind CanRetry, Mode=OneWay}"
                             AutomationProperties.Name="重试任务" />
                         </StackPanel>
                       </Grid>

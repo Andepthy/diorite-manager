@@ -8,6 +8,7 @@ namespace DioriteManager.App.ViewModels;
 public sealed partial class PlaylistListItemViewModel : ObservableObject
 {
     private ImageSource? _thumbnailImage;
+    private string? _thumbnailPath;
 
     public Guid Id { get; }
 
@@ -47,15 +48,38 @@ public sealed partial class PlaylistListItemViewModel : ObservableObject
     public PlaylistListItemViewModel(PlaylistSummary summary)
     {
         Id = summary.Id;
+        ApplySummary(summary);
+    }
+
+    public void ApplySummary(PlaylistSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        if (summary.Id != Id)
+        {
+            throw new ArgumentException("Playlist summary ID does not match this item.", nameof(summary));
+        }
+
         Name = summary.Name;
         VideoCount = summary.VideoCount;
+
+        if (string.Equals(_thumbnailPath, summary.ThumbnailPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _thumbnailPath = summary.ThumbnailPath;
+        if (_thumbnailImage is BitmapImage previousBitmap)
+        {
+            previousBitmap.ImageFailed -= OnThumbnailImageFailed;
+        }
+
         var thumbnail = LoadThumbnailImage(summary.ThumbnailPath);
         if (thumbnail is BitmapImage bitmap)
         {
             bitmap.ImageFailed += OnThumbnailImageFailed;
         }
 
-        _thumbnailImage = thumbnail;
+        ThumbnailImage = thumbnail;
     }
 
     partial void OnVideoCountChanged(int value)
@@ -104,6 +128,7 @@ public sealed partial class PlaylistListItemViewModel : ObservableObject
 
         if (ReferenceEquals(sender, _thumbnailImage))
         {
+            _thumbnailPath = null;
             ThumbnailImage = null;
         }
     }
