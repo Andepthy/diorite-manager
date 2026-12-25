@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 48 48" fill="none" role="img" aria-labelledby="title desc">
   <title id="title">Diorite — Fluent app icon</title>
-  <desc id="desc">A Fluent-style app icon of a diorite cube, drawn on a 48-unit grid: three flat, softly rounded layers in a restrained cool monochrome palette, patterned with nine rounded mineral grains in a salt-and-pepper rhythm.</desc>
+  <desc id="desc">A Fluent-style app icon of a diorite cube, drawn on a 48-unit grid and fitted to fill the canvas height: three flat, softly rounded layers in a restrained cool monochrome palette, patterned with nine rounded mineral grains in a salt-and-pepper rhythm.</desc>
 
   <defs>
     <!-- ===== grid geometry ===== -->
@@ -63,7 +63,7 @@
     </linearGradient>
   </defs>
 
-  <g id="diorite" clip-path="url(#cube)">
+  <g id="diorite" clip-path="url(#cube)" transform="matrix(1.20 0 0 1.20 -4.80 -4.80)">
 
     <!-- ================= LEFT LAYER (middle value) ================= -->
     <g id="left-face">
