@@ -117,6 +117,21 @@ dotnet build DioriteManager.sln -p:Platform=x64 --no-restore
 
 Release 发布构建是 .NET 自包含并保留 ReadyToRun，但禁用 IL trimming。WinUI 3、EF Core 与 CommunityToolkit 依赖反射所需的元数据，开启 trimming 会导致安装包启动即崩溃；请勿为追求体积重新开启 `PublishTrimmed`。
 
+## CI 与发布
+
+- `.github/workflows/ci.yml` 在推送到 `main`、针对 `main` 的 Pull Request 或手动触发时，在 `windows-latest` 上还原、构建并运行全部测试。
+- `.github/workflows/release.yml` 在推送三段式纯数字标签（如 `1.0.1`）或手动输入已有标签时运行：校验标签、项目版本与清单版本，重新构建和测试，安装固定版本 WinApp CLI `0.9.0`，生成并签名 x86 / x64 / ARM64 MSIX Bundle 和安装 ZIP，然后自动创建或更新预发布 Release。
+- 应用版本、关于文本和标签使用三段式 `1.0.1`；Windows `Package.appxmanifest` 强制四段数字，因此内部包版本写 `1.0.1.0`。三处版本不一致时发布脚本会失败。
+- 发布前将简短说明写入 `release-notes/<版本>.md`，并确认仓库 Secrets `MSIX_CERTIFICATE_BASE64`（签名 PFX 的 Base64）与 `MSIX_CERTIFICATE_PASSWORD` 已设置。工作流只读取 Secrets，私钥不会进入仓库或 Release。
+- 常规发布只需提交版本号和说明、创建并推送标签；无需在本地打包或上传：
+
+```powershell
+git tag 1.0.1
+git push origin main 1.0.1
+```
+
+发布脚本位于 `eng/ci/Build-Release.ps1`，安装脚本模板位于 `eng/ci/templates/`。工作流会核验 Bundle 确实包含三个架构切片、证书与清单发布者一致，并输出安装包与 ZIP 的 SHA-256。
+
 还原本地 EF Core 工具并管理数据库迁移：
 
 ```powershell

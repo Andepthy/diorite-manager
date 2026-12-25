@@ -1,0 +1,127 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing numeric release tag (for example 1.0.1)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    steps:
+      - name: Validate version
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') {
+              throw "Release version must contain exactly three numeric parts: $env:VERSION"
+          }
+
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Install pinned WinApp CLI
+        shell: pwsh
+        run: ./eng/ci/Install-WinApp.ps1 -Version 0.9.0
+
+      - name: Verify tag and checkout
+        shell: pwsh
+        run: |
+          $tagCommit = git rev-list -n 1 "refs/tags/$env:VERSION"
+          if ($LASTEXITCODE -ne 0 -or -not $tagCommit) {
+              throw "Tag '$env:VERSION' does not exist."
+          }
+          $headCommit = git rev-parse HEAD
+          if ($tagCommit.Trim() -ne $headCommit.Trim()) {
+              throw "Checked-out commit $headCommit does not match tag $env:VERSION ($tagCommit)."
+          }
+
+      - name: Restore
+        run: dotnet restore DioriteManager.sln -p:Platform=x64
+
+      - name: Build
+        run: dotnet build DioriteManager.sln -p:Platform=x64 --no-restore
+
+      - name: Test
+        run: dotnet test DioriteManager.sln --no-build -p:Platform=x64 --logger "console;verbosity=minimal"
+
+      - name: Build signed universal installer
+        shell: pwsh
+        env:
+          MSIX_CERTIFICATE_BASE64: ${{ secrets.MSIX_CERTIFICATE_BASE64 }}
+          MSIX_CERTIFICATE_PASSWORD: ${{ secrets.MSIX_CERTIFICATE_PASSWORD }}
+        run: ./eng/ci/Build-Release.ps1 -Version $env:VERSION -OutputDirectory "$env:RUNNER_TEMP\release"
+
+      - name: Publish prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:VERSION
+          $notes = "release-notes/$version.md"
+          if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) {
+              throw "Release notes were not found: $notes"
+          }
+
+          $output = Join-Path $env:RUNNER_TEMP 'release'
+          $bundle = Join-Path $output "DioriteManager-$version-windows.msixbundle"
+          $zip = Join-Path $output "DioriteManager-$version-windows.zip"
+          $certificate = Join-Path $output 'DioriteManager-Preview-Test.cer'
+          foreach ($asset in $bundle, $zip, $certificate) {
+              if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
+                  throw "Release asset was not found: $asset"
+              }
+          }
+
+          $title = "Diorite Manager $version"
+          $releases = @(gh release list --limit 100 --json tagName | ConvertFrom-Json)
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Unable to query existing GitHub releases.'
+          }
+          $exists = @($releases | Where-Object { $_.tagName -eq $version }).Count -gt 0
+          if ($exists) {
+              gh release edit $version --title $title --notes-file $notes
+          }
+          else {
+              gh release create $version --draft --verify-tag --title $title --notes-file $notes
+          }
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Unable to create or update the draft release.'
+          }
+
+          gh release upload $version $bundle $zip $certificate --clobber
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Unable to upload release assets.'
+          }
+
+          gh release edit $version --draft=false --prerelease
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Unable to publish the prerelease.'
+          }
+
+          gh release view $version --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
