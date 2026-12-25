@@ -125,6 +125,66 @@ public sealed class DownloadJobServiceTests
     }
 
     [Fact]
+    public async Task InitializeAsync_CollapsesCarriageReturnUpdatesToLatestLineInTaskAndStepLogs()
+    {
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var handler = new StubDownloader((_, _, output, _) =>
+        {
+            void Emit(ProcessOutputChannel channel, string text, bool isCarriageReturnUpdate = false) =>
+                output?.Invoke(new ProcessOutputLine(channel, text, isCarriageReturnUpdate));
+
+            Emit(ProcessOutputChannel.StandardOutput, "start");
+            Emit(ProcessOutputChannel.StandardOutput, "[download]  10.0% of 1.00MiB at 1.00MiB/s ETA 00:10", true);
+            Emit(ProcessOutputChannel.StandardOutput, "[download]  50.0% of 1.00MiB at 1.00MiB/s ETA 00:05", true);
+            Emit(ProcessOutputChannel.StandardOutput, "[download] 100% of 1.00MiB in 00:01");
+            Emit(ProcessOutputChannel.StandardOutput, "stdout after");
+            Emit(ProcessOutputChannel.StandardOutput, "stdout pending 25%", true);
+            Emit(ProcessOutputChannel.StandardOutput, "stdout pending 80%", true);
+            Emit(ProcessOutputChannel.StandardError, "stderr warning");
+            Emit(ProcessOutputChannel.StandardOutput, "tail 10%", true);
+            Emit(ProcessOutputChannel.StandardOutput, "tail 90%", true);
+            return Task.FromResult(new YtDlpDownloadResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, 1));
+        });
+        var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            DownloadWorkflow(ValidOptions()));
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+
+        var log = logs.Get(created.JobId);
+        Assert.Contains("[stdout] start", log);
+        Assert.Contains("[stdout] [download] 100% of 1.00MiB in 00:01", log);
+        Assert.DoesNotContain("10.0%", log);
+        Assert.DoesNotContain("50.0%", log);
+        Assert.Equal(1, log.Split("[download]").Length - 1);
+        Assert.Contains("[stdout] stdout after", log);
+        Assert.Contains("[stdout] stdout pending 80%", log);
+        Assert.DoesNotContain("stdout pending 25%", log);
+        Assert.Contains("[stderr] stderr warning", log);
+        Assert.True(
+            log.IndexOf("[stdout] stdout pending 80%", StringComparison.Ordinal) <
+            log.IndexOf("[stderr] stderr warning", StringComparison.Ordinal));
+        Assert.Contains("[stdout] tail 90%", log);
+        Assert.DoesNotContain("tail 10%", log);
+
+        var step = Assert.Single(repository.Steps.Values);
+        var stepLog = logs.GetAt(step.LogPath!);
+        Assert.Contains("[stdout] [download] 100% of 1.00MiB in 00:01", stepLog);
+        Assert.DoesNotContain("10.0%", stepLog);
+        Assert.Contains("[stdout] tail 90%", stepLog);
+        Assert.DoesNotContain("tail 10%", stepLog);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
     public async Task InitializeAsync_MarksFailedToolResultOnJobAndItem()
     {
         var repository = new InMemoryJobRepository();

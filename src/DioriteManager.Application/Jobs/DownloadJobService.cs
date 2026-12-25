@@ -1427,8 +1427,42 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         string stepLogPath)
     {
         var batch = new StringBuilder();
+        var pendingByChannel = new Dictionary<ProcessOutputChannel, string>();
         var streamedCharacters = 0;
         var outputLimitReached = false;
+
+        void AppendFormattedLine(string formattedLine)
+        {
+            if (outputLimitReached)
+            {
+                return;
+            }
+
+            var formattedLength = formattedLine.Length + Environment.NewLine.Length;
+            if (streamedCharacters + formattedLength > MaxStreamedOutputCharacters)
+            {
+                outputLimitReached = true;
+                batch.AppendLine("[output truncated: streamed log character limit reached]");
+                return;
+            }
+
+            batch.AppendLine(formattedLine);
+            streamedCharacters += formattedLength;
+        }
+
+        async Task FlushBatchAsync()
+        {
+            if (batch.Length == 0)
+            {
+                return;
+            }
+
+            var text = batch.ToString();
+            batch.Clear();
+            await _logWriter.AppendAsync(logPath, text, CancellationToken.None).ConfigureAwait(false);
+            await _logWriter.AppendAsync(stepLogPath, text, CancellationToken.None).ConfigureAwait(false);
+        }
+
         try
         {
             while (await reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
@@ -1441,30 +1475,46 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     }
 
                     var prefix = line.Channel == ProcessOutputChannel.StandardError ? "[stderr] " : "[stdout] ";
-                    var formattedLength = prefix.Length + line.Text.Length + Environment.NewLine.Length;
-                    if (streamedCharacters + formattedLength > MaxStreamedOutputCharacters)
+                    var formattedLine = prefix + line.Text;
+
+                    if (line.IsCarriageReturnUpdate)
                     {
-                        outputLimitReached = true;
-                        batch.AppendLine("[output truncated: streamed log character limit reached]");
+                        // A lone CR rewrites the current terminal line. Only the
+                        // latest state per stream belongs in the persistent log.
+                        pendingByChannel[line.Channel] = formattedLine;
                         continue;
                     }
 
-                    batch.Append(prefix);
-                    batch.AppendLine(line.Text);
-                    streamedCharacters += formattedLength;
+                    // A normal line finalizes the same logical line on this stream.
+                    pendingByChannel.Remove(line.Channel);
+                    if (pendingByChannel.Count > 0)
+                    {
+                        // Persist another stream's latest in-place state before
+                        // this newer complete line, then clear that pending state.
+                        var pendingLines = pendingByChannel.Values.ToArray();
+                        pendingByChannel.Clear();
+                        foreach (var pendingLine in pendingLines)
+                        {
+                            AppendFormattedLine(pendingLine);
+                            if (outputLimitReached)
+                            {
+                                break;
+                            }
+                        }
+                    }
+
+                    AppendFormattedLine(formattedLine);
                 }
 
-                if (batch.Length == 0)
-                {
-                    continue;
-                }
-
-                var text = batch.ToString();
-                batch.Clear();
-                await _logWriter.AppendAsync(logPath, text, CancellationToken.None).ConfigureAwait(false);
-                await _logWriter.AppendAsync(stepLogPath, text, CancellationToken.None).ConfigureAwait(false);
+                await FlushBatchAsync().ConfigureAwait(false);
             }
 
+            foreach (var pendingLine in pendingByChannel.Values)
+            {
+                AppendFormattedLine(pendingLine);
+            }
+
+            await FlushBatchAsync().ConfigureAwait(false);
             return null;
         }
         catch (Exception exception)

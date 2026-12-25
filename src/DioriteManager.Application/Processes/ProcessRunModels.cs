@@ -12,7 +12,10 @@ public enum ProcessOutputChannel
     StandardError = 1
 }
 
-public sealed record ProcessOutputLine(ProcessOutputChannel Channel, string Text);
+public sealed record ProcessOutputLine(
+    ProcessOutputChannel Channel,
+    string Text,
+    bool IsCarriageReturnUpdate = false);
 
 public sealed record ProcessRunRequest(
     string FileName,

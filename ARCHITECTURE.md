@@ -439,7 +439,7 @@ stateDiagram-v2
 9. 由 Adapter 判断退出代码和输出文件是否满足成功条件。
 10. 向 JobService 报告结果，由 JobService 更新数据库状态。
 
-当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析；`YtDlpDownloader` 使用 `--newline --progress` 等参数解析进度。下载参数优先用探测得到的 `VideoFormatId` / `AudioFormatId` 组合 exact `-f` 选择器，只有旧任务缺少格式 id 时才回退旧的 codec / quality 选择器。下载成功除检查退出码 0 外，还通过 `DownloadOutputInspector` 验证每类已勾选输出：视频任务至少有一个媒体文件、缩略图任务有 PNG/JPG/WebP 等图像、说明任务有 `.description`，缺少任一预期类别即失败；候选文件命名以 ` [<videoId>]` 结尾。下载超时为 6 小时，取消或超时会终止进程树。
+当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析。`YtDlpDownloader` 只使用 `--progress`，不传 `--newline`，让 yt-dlp 保留终端式回车刷新；`ProcessRunner` 将单独 `\r` 标记为 `IsCarriageReturnUpdate=true` 的同一行更新（进度解析仍逐次收到最新百分比），`\r\n` / `\n` 才是完整行。`DownloadJobService` 的日志泵按输出通道缓存这些更新，只把每路流最新的进度写入任务与步骤日志；遇到完整行时同通道的待写更新由最终行替代，其他通道的待写更新先落盘，进程结束时提交剩余最新状态。因此 yt-dlp 的每时刻百分比不会再逐条写入磁盘，普通日志、错误输出和最大 2,000,000 字符上限保持不变。下载参数优先用探测得到的 `VideoFormatId` / `AudioFormatId` 组合 exact `-f` 选择器，只有旧任务缺少格式 id 时才回退旧的 codec / quality 选择器。下载成功除检查退出码 0 外，还通过 `DownloadOutputInspector` 验证每类已勾选输出：视频任务至少有一个媒体文件、缩略图任务有 PNG/JPG/WebP 等图像、说明任务有 `.description`，缺少任一预期类别即失败；候选文件命名以 ` [<videoId>]` 结尾。下载超时为 6 小时，取消或超时会终止进程树。
 
 单视频元数据刷新也复用同一 `ProcessRunner` 与 `YtDlpAdapter`：只读取 JSON，不下载媒体；超时 2 分钟，stdout / stderr 有长度上限并保留错误摘要。`YtDlpAdapter` 同时服务播放列表同步、创建任务的格式探测与完整元数据刷新；业务层分别使用 `IPlaylistSyncService`、`DownloadFormatService` 与 `VideoMetadataService`，避免让 UI 直接解析外部程序输出。
 

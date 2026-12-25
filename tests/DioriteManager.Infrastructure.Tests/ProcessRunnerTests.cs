@@ -113,6 +113,29 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_ReportsCarriageReturnUpdatesSeparatelyFromCompleteLines()
+    {
+        var lines = new List<ProcessOutputLine>();
+        var result = await _runner.RunAsync(
+            new ProcessRunRequest(
+                FakeProcessLocator.ExecutablePath,
+                ["carriage-return"],
+                Timeout: TimeSpan.FromSeconds(10)),
+            lines.Add);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Collection(
+            lines,
+            line => AssertLine(line, "progress 10%", isCarriageReturnUpdate: true),
+            line => AssertLine(line, "progress 50%", isCarriageReturnUpdate: true),
+            line => AssertLine(line, "progress 100%", isCarriageReturnUpdate: false),
+            line => AssertLine(line, "line1", isCarriageReturnUpdate: false),
+            line => AssertLine(line, "line2", isCarriageReturnUpdate: false),
+            line => AssertLine(line, "tail 25%", isCarriageReturnUpdate: true),
+            line => AssertLine(line, "tail 75%", isCarriageReturnUpdate: true));
+    }
+
+    [Fact]
     public async Task RunAsync_TruncatesOversizeOutputButStillDrainsProcess()
     {
         var result = await _runner.RunAsync(new ProcessRunRequest(
@@ -148,5 +171,15 @@ public sealed class ProcessRunnerTests
         }
 
         return false;
+    }
+
+    private static void AssertLine(
+        ProcessOutputLine line,
+        string expectedText,
+        bool isCarriageReturnUpdate)
+    {
+        Assert.Equal(ProcessOutputChannel.StandardOutput, line.Channel);
+        Assert.Equal(expectedText, line.Text);
+        Assert.Equal(isCarriageReturnUpdate, line.IsCarriageReturnUpdate);
     }
 }

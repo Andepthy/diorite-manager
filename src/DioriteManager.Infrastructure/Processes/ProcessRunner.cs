@@ -100,13 +100,19 @@ public sealed class ProcessRunner : IProcessRunner
             request.MaxOutputCharacters,
             onOutputLine is null
                 ? null
-                : line => onOutputLine(new ProcessOutputLine(ProcessOutputChannel.StandardOutput, line)));
+                : (line, isCarriageReturnUpdate) => onOutputLine(new ProcessOutputLine(
+                    ProcessOutputChannel.StandardOutput,
+                    line,
+                    isCarriageReturnUpdate)));
         var errorTask = ReadLimitedAsync(
             process.StandardError,
             request.MaxErrorCharacters,
             onOutputLine is null
                 ? null
-                : line => onOutputLine(new ProcessOutputLine(ProcessOutputChannel.StandardError, line)));
+                : (line, isCarriageReturnUpdate) => onOutputLine(new ProcessOutputLine(
+                    ProcessOutputChannel.StandardError,
+                    line,
+                    isCarriageReturnUpdate)));
         using var timeoutSource = request.Timeout is null ? null : new CancellationTokenSource();
         if (timeoutSource is not null)
         {
@@ -161,13 +167,26 @@ public sealed class ProcessRunner : IProcessRunner
     private static async Task<StreamReadResult> ReadLimitedAsync(
         StreamReader reader,
         int limit,
-        Action<string>? onLine = null)
+        Action<string, bool>? onLine = null)
     {
         var builder = new StringBuilder(Math.Min(limit, 4096));
         var buffer = new char[4096];
         var truncated = false;
         var lineBuilder = new StringBuilder();
         var lineTruncated = false;
+        var pendingCarriageReturn = false;
+
+        void EmitCurrentLine(bool isCarriageReturnUpdate)
+        {
+            if (lineBuilder.Length == 0 && !lineTruncated)
+            {
+                return;
+            }
+
+            onLine?.Invoke(lineBuilder.ToString(), isCarriageReturnUpdate);
+            lineBuilder.Clear();
+            lineTruncated = false;
+        }
 
         while (true)
         {
@@ -200,15 +219,32 @@ public sealed class ProcessRunner : IProcessRunner
             for (var index = 0; index < read; index++)
             {
                 var character = buffer[index];
-                if (character is '\r' or '\n')
+
+                if (pendingCarriageReturn)
                 {
-                    if (lineBuilder.Length > 0 || lineTruncated)
+                    pendingCarriageReturn = false;
+                    if (character == '\n')
                     {
-                        onLine(lineBuilder.ToString());
-                        lineBuilder.Clear();
-                        lineTruncated = false;
+                        // A CRLF pair is one normal line ending, not an in-place update.
+                        EmitCurrentLine(isCarriageReturnUpdate: false);
+                        continue;
                     }
 
+                    // A lone CR returns to the start of the current line. Emit the
+                    // text before it as an update so progress parsing stays live,
+                    // while log writers can replace it with the final line later.
+                    EmitCurrentLine(isCarriageReturnUpdate: true);
+                }
+
+                if (character == '\r')
+                {
+                    pendingCarriageReturn = true;
+                    continue;
+                }
+
+                if (character == '\n')
+                {
+                    EmitCurrentLine(isCarriageReturnUpdate: false);
                     continue;
                 }
 
@@ -223,9 +259,16 @@ public sealed class ProcessRunner : IProcessRunner
             }
         }
 
-        if (onLine is not null && (lineBuilder.Length > 0 || lineTruncated))
+        if (onLine is not null)
         {
-            onLine(lineBuilder.ToString());
+            if (pendingCarriageReturn)
+            {
+                EmitCurrentLine(isCarriageReturnUpdate: true);
+            }
+            else
+            {
+                EmitCurrentLine(isCarriageReturnUpdate: false);
+            }
         }
 
         return new StreamReadResult(builder.ToString(), truncated);

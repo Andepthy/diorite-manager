@@ -35,7 +35,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
 
         var arguments = YtDlpDownloader.BuildArguments(request);
 
-        Assert.Contains("--newline", arguments);
+        Assert.DoesNotContain("--newline", arguments);
         Assert.Contains("--progress", arguments);
         Assert.Contains("--no-playlist", arguments);
         Assert.Contains("--write-thumbnail", arguments);

@@ -81,7 +81,8 @@ if (args.Contains("--progress", StringComparer.Ordinal))
         }
     }
 
-    Console.Error.WriteLine("[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:30");
+    Console.Error.Write("\r[download]  20.0% of 1.00MiB at 1.00MiB/s ETA 00:40");
+    Console.Error.Write("\r[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:30");
     Console.Error.Flush();
     var delayMilliseconds = int.TryParse(
         Environment.GetEnvironmentVariable("DIORITE_FAKE_DOWNLOAD_DELAY_MS"),
@@ -89,7 +90,8 @@ if (args.Contains("--progress", StringComparer.Ordinal))
         ? configuredDelay
         : videoId.StartsWith("video-", StringComparison.Ordinal) ? 1400 : 900;
     await Task.Delay(delayMilliseconds);
-    Console.Error.WriteLine("[download] 100% of 1.00MiB in 00:01");
+    Console.Error.Write("\r[download]  70.0% of 1.00MiB at 1.00MiB/s ETA 00:05");
+    Console.Error.Write("\r[download] 100% of 1.00MiB in 00:01\n");
     Console.Error.Flush();
 
     var outputDirectory = Environment.CurrentDirectory;
@@ -176,6 +178,12 @@ try
         case "noisy":
             var length = args.Length > 1 ? int.Parse(args[1]) : 100000;
             Console.Out.Write(new string('x', length));
+            return 0;
+
+        case "carriage-return":
+            Console.Out.Write("progress 10%\rprogress 50%\rprogress 100%\n");
+            Console.Out.Write("line1\r\nline2\n");
+            Console.Out.Write("tail 25%\rtail 75%\r");
             return 0;
 
         case "crash":

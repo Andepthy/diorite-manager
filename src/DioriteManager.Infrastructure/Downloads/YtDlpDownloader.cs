@@ -118,9 +118,10 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         ArgumentNullException.ThrowIfNull(request.Options);
         var options = request.Options;
 
+        // Keep yt-dlp's carriage-return progress updates. --newline would turn
+        // every refresh into a complete line and flood the persisted job logs.
         var arguments = new List<string>
         {
-            "--newline",
             "--no-warnings",
             "--no-color",
             "--progress",
