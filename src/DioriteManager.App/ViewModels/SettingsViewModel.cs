@@ -50,7 +50,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool HasYtDlpPathError => !string.IsNullOrEmpty(YtDlpPathError);
     public bool HasFasterWhisperPathError => !string.IsNullOrEmpty(FasterWhisperPathError);
-    public string AboutVersionText => "Diorite Manager 1.0.1";
+    public string AboutVersionText => "Diorite Manager 1.0.2";
     public string AboutCopyrightText => "© 2026 Andepthy. 保留所有权利。";
 
     /// <summary>Requests the window's error notification. Routine saves stay silent.</summary>

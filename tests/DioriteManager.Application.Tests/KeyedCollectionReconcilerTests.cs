@@ -106,6 +106,31 @@ public sealed class KeyedCollectionReconcilerTests
         Assert.DoesNotContain(changes, change => change.Action == NotifyCollectionChangedAction.Reset);
     }
 
+    [Fact]
+    public void Reconcile_ReplacingWholeList_RemovesOldItemsBeforeInsertingNewOnes()
+    {
+        var target = new ObservableCollection<Item> { new("a", 1), new("b", 2) };
+        var changes = RecordChanges(target);
+
+        KeyedCollectionReconciler.Reconcile(
+            target,
+            new[] { new Item("c", 3), new Item("d", 4) },
+            item => item.Key,
+            item => item.Key,
+            source => new Item(source.Key, source.Value),
+            (item, source) => item.Value = source.Value);
+
+        Assert.Equal(["c", "d"], target.Select(item => item.Key));
+        Assert.Equal(
+            [
+                NotifyCollectionChangedAction.Remove,
+                NotifyCollectionChangedAction.Remove,
+                NotifyCollectionChangedAction.Add,
+                NotifyCollectionChangedAction.Add
+            ],
+            changes.Select(change => change.Action));
+    }
+
     private static List<NotifyCollectionChangedEventArgs> RecordChanges(ObservableCollection<Item> target)
     {
         var changes = new List<NotifyCollectionChangedEventArgs>();

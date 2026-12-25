@@ -576,15 +576,15 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void OnCopyVideoUrlMenuClick(object sender, RoutedEventArgs e)
+    private async void OnCopyVideoUrlMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
-            CopyVideoText(item.Url, "该视频没有可用的 URL。", "已复制视频 URL。");
+            await CopyVideoTextAsync(item.Url, "该视频没有可用的 URL。", "已复制视频 URL。");
         }
     }
 
-    private void OnCopyVideoTitleMenuClick(object sender, RoutedEventArgs e)
+    private async void OnCopyVideoTitleMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
@@ -597,10 +597,10 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        CopyVideoText(item.Title, "该视频没有可用的标题。", "已复制视频标题。");
+        await CopyVideoTextAsync(item.Title, "该视频没有可用的标题。", "已复制视频标题。");
     }
 
-    private void OnCopyVideoDescriptionMenuClick(object sender, RoutedEventArgs e)
+    private async void OnCopyVideoDescriptionMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
@@ -609,14 +609,16 @@ public sealed partial class MainPage : Page
 
         if (!item.HasDetailsMetadata)
         {
-            ViewModel.ShowError("尚未获取该视频的原始说明，请先在视频菜单中执行“重新获取数据”。");
-            return;
+            if (!await ViewModel.EnsureVideoMetadataAsync(item))
+            {
+                return;
+            }
         }
 
-        CopyVideoText(item.Description, "该视频没有可复制的原始说明。", "已复制视频原始说明。");
+        await CopyVideoTextAsync(item.Description, "该视频没有可复制的原始说明。", "已复制视频原始说明。");
     }
 
-    private void OnCopyGeneratedDescriptionMenuClick(object sender, RoutedEventArgs e)
+    private async void OnCopyGeneratedDescriptionMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
@@ -624,16 +626,28 @@ public sealed partial class MainPage : Page
         }
 
         var rendered = ViewModel.RenderGeneratedDescription(item);
+        if (!rendered.IsSuccess &&
+            !item.HasDetailsMetadata &&
+            rendered.ErrorMessage?.Contains("发布日期", StringComparison.Ordinal) == true)
+        {
+            if (!await ViewModel.EnsureVideoMetadataAsync(item))
+            {
+                return;
+            }
+
+            rendered = ViewModel.RenderGeneratedDescription(item);
+        }
+
         if (!rendered.IsSuccess)
         {
             ViewModel.ShowError(rendered.ErrorMessage ?? "无法生成视频简介。");
             return;
         }
 
-        CopyVideoText(rendered.Text, "模板生成的简介为空。", "已复制由模板生成的简介。");
+        await CopyVideoTextAsync(rendered.Text, "模板生成的简介为空。", "已复制由模板生成的简介。");
     }
 
-    private void OnCopyChaptersMenuClick(object sender, RoutedEventArgs e)
+    private async void OnCopyChaptersMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
@@ -642,11 +656,13 @@ public sealed partial class MainPage : Page
 
         if (!item.HasDetailsMetadata)
         {
-            ViewModel.ShowError("尚未获取该视频的章节信息，请先在视频菜单中执行“重新获取数据”。");
-            return;
+            if (!await ViewModel.EnsureVideoMetadataAsync(item))
+            {
+                return;
+            }
         }
 
-        CopyVideoText(
+        await CopyVideoTextAsync(
             item.Chapters.Count == 0 ? null : VideoChapterTextFormatter.Format(item.Chapters),
             "该视频没有章节目录。",
             "已复制章节时间戳。");
@@ -660,7 +676,7 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void CopyVideoText(string? text, string emptyMessage, string successMessage)
+    private async Task CopyVideoTextAsync(string? text, string emptyMessage, string successMessage)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -668,18 +684,47 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        try
+        const int maxAttempts = 4;
+        Exception? lastException = null;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
-            var package = new DataPackage();
-            package.SetText(text);
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-            ViewModel.ShowInfo(successMessage);
+            try
+            {
+                var package = new DataPackage();
+                package.SetText(text);
+                Clipboard.SetContent(package);
+                Clipboard.Flush();
+                ViewModel.ShowInfo(successMessage);
+                return;
+            }
+            catch (Exception exception)
+            {
+                lastException = exception;
+                System.Diagnostics.Debug.WriteLine(
+                    $"Clipboard copy attempt {attempt + 1}/{maxAttempts} failed: {exception}");
+                if (attempt + 1 < maxAttempts)
+                {
+                    // Clipboard ownership can be briefly held by another process.
+                    // Retry without blocking the UI thread before reporting failure.
+                    await Task.Delay(TimeSpan.FromMilliseconds(70 * (attempt + 1)));
+                }
+            }
         }
-        catch (Exception exception)
+
+        ViewModel.ShowError($"复制到剪贴板失败：{DescribeException(lastException!)}");
+    }
+
+    private static string DescribeException(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
         {
-            ViewModel.ShowError($"复制到剪贴板失败：{exception.Message}");
+            if (!string.IsNullOrWhiteSpace(current.Message))
+            {
+                return current.Message;
+            }
         }
+
+        return $"{exception.GetType().Name}（HRESULT 0x{exception.HResult:X8}）";
     }
 
     private async void OnMarkVideoCompletedMenuClick(object sender, RoutedEventArgs e)

@@ -19,6 +19,42 @@
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorInverseBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource SystemFillColorCriticalBrush}" />
       </Style>
+      <!-- Same determinate ProgressBar brushes/geometry as the WinUI template,
+           without its Updating -> Determinate RepositionThemeAnimation. Job
+           progress arrives every 250 ms; restarting that transition each time
+           makes the fill trail far behind the real percentage. -->
+      <Style x:Key="DioriteDeterminateProgressBarStyle" TargetType="ProgressBar">
+        <Setter Property="Foreground" Value="{ThemeResource ProgressBarForeground}" />
+        <Setter Property="Background" Value="{ThemeResource ProgressBarBackground}" />
+        <Setter Property="Minimum" Value="0" />
+        <Setter Property="Maximum" Value="100" />
+        <Setter Property="MinHeight" Value="4" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ProgressBar">
+              <Grid x:Name="LayoutRoot">
+                <Rectangle
+                  x:Name="ProgressBarTrack"
+                  Height="4"
+                  VerticalAlignment="Center"
+                  Fill="{TemplateBinding Background}"
+                  RadiusX="2"
+                  RadiusY="2" />
+                <Rectangle
+                  x:Name="DeterminateProgressBarIndicator"
+                  Height="4"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Center"
+                  Fill="{TemplateBinding Foreground}"
+                  RadiusX="2"
+                  RadiusY="2" />
+              </Grid>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

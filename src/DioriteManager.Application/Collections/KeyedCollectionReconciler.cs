@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 
 namespace DioriteManager.Application.Collections;
 
@@ -25,32 +26,41 @@ public static class KeyedCollectionReconciler
         ArgumentNullException.ThrowIfNull(createItem);
         ArgumentNullException.ThrowIfNull(updateItem);
 
+        var desiredKeys = new HashSet<TKey>(desired.Select(sourceKeySelector));
+        for (var index = target.Count - 1; index >= 0; index--)
+        {
+            if (!desiredKeys.Contains(itemKeySelector(target[index])))
+            {
+                // Remove stale items before inserting or moving desired items. This
+                // avoids sliding old rows around during a playlist/list switch.
+                target.RemoveAt(index);
+            }
+        }
+
         for (var desiredIndex = 0; desiredIndex < desired.Count; desiredIndex++)
         {
             var source = desired[desiredIndex];
             var key = sourceKeySelector(source);
-            var existingIndex = FindExistingIndex(target, desiredIndex, key, itemKeySelector);
-
-            if (existingIndex < 0)
+            if (desiredIndex < target.Count &&
+                EqualityComparer<TKey>.Default.Equals(itemKeySelector(target[desiredIndex]), key))
             {
-                target.Insert(desiredIndex, createItem(source));
+                updateItem(target[desiredIndex], source);
                 continue;
             }
 
-            if (existingIndex != desiredIndex)
+            var existingIndex = FindExistingIndex(target, desiredIndex + 1, key, itemKeySelector);
+            if (existingIndex >= 0)
             {
                 target.Move(existingIndex, desiredIndex);
+                updateItem(target[desiredIndex], source);
+                continue;
             }
 
+            target.Insert(desiredIndex, createItem(source));
             updateItem(target[desiredIndex], source);
         }
 
-        // Anything left after the desired prefix is stale, including items that were
-        // shifted to the tail while matching the desired order.
-        while (target.Count > desired.Count)
-        {
-            target.RemoveAt(target.Count - 1);
-        }
+        Debug.Assert(target.Count == desired.Count, "Reconciliation must preserve exactly the desired item count.");
     }
 
     private static int FindExistingIndex<TItem, TKey>(

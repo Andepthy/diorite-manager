@@ -123,6 +123,81 @@ public sealed class VideoMetadataServiceTests
             service.RefreshVideoMetadataAsync(playlist.Id, itemId, cancellation.Token));
     }
 
+    [Fact]
+    public async Task PopulateMissingMetadataAsync_UpdatesOnlyVideosWithoutDetailsAndReportsProgress()
+    {
+        var detailedItemId = Guid.NewGuid();
+        var playlist = CreatePlaylist(detailedItemId, "https://www.youtube.com/watch?v=detailed");
+        playlist.Items.Single().Video!.DetailsUpdatedAtUtc = UpdatedAt.AddDays(-1);
+        var missingItemId = AddItem(playlist, "https://www.youtube.com/watch?v=missing", position: 2);
+        var probe = new StubProbe(new YtDlpVideoMetadata(
+            "missing",
+            "Fetched title",
+            TimeSpan.FromSeconds(75),
+            "https://www.youtube.com/watch?v=missing",
+            "Fetched description",
+            new DateOnly(2025, 1, 2),
+            [new YtDlpVideoChapter("Intro", TimeSpan.Zero, TimeSpan.FromSeconds(5))]));
+        var service = new VideoMetadataService(
+            new FakeRepository(playlist),
+            probe,
+            new StubSettingsService(AppSettings.Default),
+            new FixedTimeProvider(UpdatedAt));
+        var progress = new List<PlaylistDetailDto>();
+
+        var result = await service.PopulateMissingMetadataAsync(playlist.Id, progress.Add);
+
+        Assert.Equal(new VideoMetadataPopulateResult(1, 1, 0), result);
+        Assert.Equal(1, probe.CallCount);
+        Assert.Equal("https://www.youtube.com/watch?v=missing", probe.LastVideoUrl);
+        var detail = Assert.Single(progress);
+        var updated = Assert.Single(detail.Items, item => item.ItemId == missingItemId);
+        Assert.Equal("Fetched description", updated.Description);
+        Assert.Equal(UpdatedAt, updated.DetailsUpdatedAtUtc);
+        var untouched = Assert.Single(detail.Items, item => item.ItemId == detailedItemId);
+        Assert.Equal(UpdatedAt.AddDays(-1), untouched.DetailsUpdatedAtUtc);
+        Assert.Equal("Old title", untouched.Title);
+    }
+
+    [Fact]
+    public async Task PopulateMissingMetadataAsync_StopsAfterTwoConsecutiveFailures()
+    {
+        var firstItemId = Guid.NewGuid();
+        var playlist = CreatePlaylist(firstItemId, "https://www.youtube.com/watch?v=one");
+        AddItem(playlist, "https://www.youtube.com/watch?v=two", position: 2);
+        AddItem(playlist, "https://www.youtube.com/watch?v=three", position: 3);
+        var probe = new StubProbe(null, error: new InvalidOperationException("network unavailable"));
+        var service = new VideoMetadataService(
+            new FakeRepository(playlist),
+            probe,
+            new StubSettingsService(AppSettings.Default),
+            new FixedTimeProvider(UpdatedAt));
+
+        var result = await service.PopulateMissingMetadataAsync(playlist.Id);
+
+        Assert.Equal(new VideoMetadataPopulateResult(3, 0, 2), result);
+        Assert.Equal(2, probe.CallCount);
+    }
+
+    [Fact]
+    public async Task RefreshVideoMetadataAsync_DescribesExceptionWithoutMessage()
+    {
+        var itemId = Guid.NewGuid();
+        var playlist = CreatePlaylist(itemId, "https://www.youtube.com/watch?v=abc");
+        var service = new VideoMetadataService(
+            new FakeRepository(playlist),
+            new StubProbe(null, error: new InvalidOperationException("   ")),
+            new StubSettingsService(AppSettings.Default),
+            new FixedTimeProvider(UpdatedAt));
+
+        var result = await service.RefreshVideoMetadataAsync(playlist.Id, itemId);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("InvalidOperationException", result.ErrorMessage);
+        Assert.Contains("HRESULT", result.ErrorMessage);
+        Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage?.Split('：').Last()));
+    }
+
     private static Playlist CreatePlaylist(Guid itemId, string? url)
     {
         var video = new Video
@@ -150,6 +225,29 @@ public sealed class VideoMetadataServiceTests
             Position = 1
         });
         return playlist;
+    }
+
+    private static Guid AddItem(Playlist playlist, string url, int position)
+    {
+        var video = new Video
+        {
+            Id = Guid.NewGuid(),
+            ExternalId = $"video-{position}",
+            Title = "Thumbnail title",
+            Duration = TimeSpan.FromSeconds(20),
+            Url = url
+        };
+        var itemId = Guid.NewGuid();
+        playlist.Items.Add(new PlaylistItem
+        {
+            Id = itemId,
+            PlaylistId = playlist.Id,
+            VideoId = video.Id,
+            Video = video,
+            Code = position.ToString("00"),
+            Position = position
+        });
+        return itemId;
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider

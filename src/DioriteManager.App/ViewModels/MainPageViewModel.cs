@@ -45,6 +45,9 @@ public sealed partial class MainPageViewModel : ObservableObject
     private bool _isInitialized;
     private CancellationTokenSource? _syncCancellation;
     private CancellationTokenSource? _statusDismissal;
+    private CancellationTokenSource? _metadataPrefetchCancellation;
+    private Task? _metadataPrefetchTask;
+    private Guid? _metadataPrefetchPlaylistId;
 
     public SettingsViewModel Settings { get; }
 
@@ -281,6 +284,11 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     partial void OnSelectedPlaylistItemChanged(PlaylistListItemViewModel? value)
     {
+        if (value?.Id != _metadataPrefetchPlaylistId)
+        {
+            CancelMetadataPrefetch();
+        }
+
         if (value is not null && ActiveSection != AppSection.Playlists)
         {
             ActiveSection = AppSection.Playlists;
@@ -466,7 +474,7 @@ public sealed partial class MainPageViewModel : ObservableObject
 
         if (ReferenceEquals(SelectedPlaylistItem, target))
         {
-            await LoadPlaylistDetailAsync(target.Id, cancellationToken);
+            await LoadPlaylistDetailAsync(target.Id, cancellationToken, prefetchMetadata: true);
         }
         else
         {
@@ -847,6 +855,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             if (SelectedPlaylistItem?.Id == id.Value)
             {
                 ApplyPlaylistDetail(detail);
+                EnsurePlaylistMetadataPrefetch(detail);
             }
         }
         catch (Exception ex)
@@ -855,12 +864,19 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
     }
 
-    private async Task LoadPlaylistDetailAsync(Guid id, CancellationToken cancellationToken = default)
+    private async Task LoadPlaylistDetailAsync(
+        Guid id,
+        CancellationToken cancellationToken = default,
+        bool prefetchMetadata = false)
     {
         var detail = await _playlistService.GetPlaylistDetailAsync(id, cancellationToken);
         if (SelectedPlaylistItem?.Id == id)
         {
             ApplyPlaylistDetail(detail);
+            if (prefetchMetadata)
+            {
+                EnsurePlaylistMetadataPrefetch(detail);
+            }
         }
     }
 
@@ -909,6 +925,153 @@ public sealed partial class MainPageViewModel : ObservableObject
             item.CustomPlaceholder);
     }
 
+    public async Task<bool> EnsureVideoMetadataAsync(PlaylistVideoRowViewModel item)
+    {
+        if (item.HasDetailsMetadata)
+        {
+            return true;
+        }
+
+        if (CurrentPlaylist is not { } playlist ||
+            SelectedPlaylistItem?.Id != playlist.Id ||
+            !CurrentVideos.Contains(item))
+        {
+            ShowError("当前播放列表已更改，请重新选择该视频后再复制。");
+            return false;
+        }
+
+        item.IsRefreshingMetadata = true;
+        try
+        {
+            var result = await _videoMetadataService.RefreshVideoMetadataAsync(playlist.Id, item.ItemId);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                ShowError(result.ErrorMessage ?? "获取视频数据失败：工具没有返回结果。");
+                return false;
+            }
+
+            if (SelectedPlaylistItem?.Id != playlist.Id || !CurrentVideos.Contains(item))
+            {
+                ShowError("当前播放列表已更改，请重新选择该视频后再复制。");
+                return false;
+            }
+
+            ApplyPlaylistDetail(result.Value);
+            return item.HasDetailsMetadata;
+        }
+        catch (Exception exception)
+        {
+            ShowError($"获取视频数据失败：{DescribeException(exception)}");
+            return false;
+        }
+        finally
+        {
+            item.IsRefreshingMetadata = false;
+        }
+    }
+
+    private void EnsurePlaylistMetadataPrefetch(PlaylistDetailDto? detail)
+    {
+        if (detail is null ||
+            SelectedPlaylistItem?.Id != detail.Id ||
+            !detail.Items.Any(item =>
+                item.DetailsUpdatedAtUtc is null &&
+                !string.IsNullOrWhiteSpace(item.Url)))
+        {
+            return;
+        }
+
+        if (_metadataPrefetchPlaylistId == detail.Id &&
+            _metadataPrefetchTask is { IsCompleted: false })
+        {
+            return;
+        }
+
+        CancelMetadataPrefetch();
+        var cancellation = new CancellationTokenSource();
+        _metadataPrefetchCancellation = cancellation;
+        _metadataPrefetchPlaylistId = detail.Id;
+        _metadataPrefetchTask = PrefetchMissingMetadataAsync(detail.Id, cancellation);
+    }
+
+    private async Task PrefetchMissingMetadataAsync(
+        Guid playlistId,
+        CancellationTokenSource cancellation)
+    {
+        try
+        {
+            var result = await _videoMetadataService.PopulateMissingMetadataAsync(
+                playlistId,
+                detail => ApplyPrefetchedMetadata(playlistId, detail),
+                cancellation.Token);
+            if (result.FailedCount > 0)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    $"Automatic metadata prefetch for playlist {playlistId} updated {result.UpdatedCount} of {result.MissingCount}; {result.FailedCount} failed.");
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The user selected another playlist or returned to the overview.
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(
+                $"Automatic metadata prefetch for playlist {playlistId} failed: {exception}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_metadataPrefetchCancellation, cancellation))
+            {
+                _metadataPrefetchCancellation = null;
+                _metadataPrefetchTask = null;
+                _metadataPrefetchPlaylistId = null;
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private void ApplyPrefetchedMetadata(Guid playlistId, PlaylistDetailDto detail)
+    {
+        void Apply()
+        {
+            if (SelectedPlaylistItem?.Id == playlistId && CurrentPlaylist?.Id == playlistId)
+            {
+                ApplyPlaylistDetail(detail);
+            }
+        }
+
+        var dispatcher = _dispatcherQueue;
+        if (dispatcher is null || dispatcher.HasThreadAccess)
+        {
+            Apply();
+        }
+        else
+        {
+            dispatcher.TryEnqueue(Apply);
+        }
+    }
+
+    private void CancelMetadataPrefetch()
+    {
+        var cancellation = _metadataPrefetchCancellation;
+        _metadataPrefetchCancellation = null;
+        _metadataPrefetchTask = null;
+        _metadataPrefetchPlaylistId = null;
+        cancellation?.Cancel();
+    }
+
+    private static string DescribeException(Exception exception)
+    {
+        if (!string.IsNullOrWhiteSpace(exception.Message))
+        {
+            return exception.Message;
+        }
+
+        return $"{exception.GetType().Name}（HRESULT 0x{exception.HResult:X8}）";
+    }
+
     public async Task RefreshVideoMetadataAsync(PlaylistVideoRowViewModel item)
     {
         if (CurrentPlaylist is not { } playlist || item.IsRefreshingMetadata)
@@ -931,7 +1094,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            ShowError($"重新获取视频数据失败：{exception.Message}");
+            ShowError($"重新获取视频数据失败：{DescribeException(exception)}");
         }
         finally
         {

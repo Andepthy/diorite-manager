@@ -11,12 +11,23 @@ public interface IVideoMetadataService
         Guid playlistId,
         Guid itemId,
         CancellationToken cancellationToken = default);
+
+    Task<VideoMetadataPopulateResult> PopulateMissingMetadataAsync(
+        Guid playlistId,
+        Action<PlaylistDetailDto>? onProgress = null,
+        CancellationToken cancellationToken = default);
 }
+
+public sealed record VideoMetadataPopulateResult(
+    int MissingCount,
+    int UpdatedCount,
+    int FailedCount);
 
 /// <summary>
 /// Refreshes the complete, per-video metadata through the configured yt-dlp executable.
-/// Playlist sync stays lightweight; chapter lists and full descriptions are loaded only
-/// when the user explicitly refreshes one video.
+/// Playlist sync stays lightweight, then missing descriptions, publication dates and
+/// chapters are populated in the background. The explicit per-video refresh remains
+/// available as a retry fallback.
 /// </summary>
 public sealed class VideoMetadataService(
     IPlaylistRepository playlistRepository,
@@ -25,6 +36,55 @@ public sealed class VideoMetadataService(
     TimeProvider? timeProvider = null) : IVideoMetadataService
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    public async Task<VideoMetadataPopulateResult> PopulateMissingMetadataAsync(
+        Guid playlistId,
+        Action<PlaylistDetailDto>? onProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var playlist = await playlistRepository
+            .GetByIdWithItemsAsync(playlistId, cancellationToken)
+            .ConfigureAwait(false);
+        if (playlist is null)
+        {
+            return new VideoMetadataPopulateResult(0, 0, 0);
+        }
+
+        var pendingItemIds = playlist.Items
+            .Where(item => item.Video is { DetailsUpdatedAtUtc: null } &&
+                           !string.IsNullOrWhiteSpace(item.Video.Url))
+            .OrderBy(item => item.Position)
+            .Select(item => item.Id)
+            .ToList();
+        var updatedCount = 0;
+        var failedCount = 0;
+        var consecutiveFailures = 0;
+
+        foreach (var itemId in pendingItemIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = await RefreshVideoMetadataAsync(playlistId, itemId, cancellationToken)
+                .ConfigureAwait(false);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                updatedCount++;
+                consecutiveFailures = 0;
+                onProgress?.Invoke(result.Value);
+                continue;
+            }
+
+            failedCount++;
+            consecutiveFailures++;
+            if (consecutiveFailures >= 2)
+            {
+                // Configuration or network failures would otherwise spawn one probe
+                // per remaining video and make the fallback button feel mandatory.
+                break;
+            }
+        }
+
+        return new VideoMetadataPopulateResult(pendingItemIds.Count, updatedCount, failedCount);
+    }
 
     public async Task<PlaylistOperationResult<PlaylistDetailDto>> RefreshVideoMetadataAsync(
         Guid playlistId,
@@ -57,7 +117,8 @@ public sealed class VideoMetadataService(
         }
         catch (Exception exception)
         {
-            return PlaylistOperationResult<PlaylistDetailDto>.Failure($"读取 yt-dlp 设置失败：{exception.Message}");
+            return PlaylistOperationResult<PlaylistDetailDto>.Failure(
+                $"读取 yt-dlp 设置失败：{DescribeException(exception)}");
         }
 
         YtDlpVideoMetadata metadata;
@@ -73,7 +134,8 @@ public sealed class VideoMetadataService(
         }
         catch (Exception exception)
         {
-            return PlaylistOperationResult<PlaylistDetailDto>.Failure($"重新获取视频数据失败：{exception.Message}");
+            return PlaylistOperationResult<PlaylistDetailDto>.Failure(
+                $"重新获取视频数据失败：{DescribeException(exception)}");
         }
 
         var update = new VideoDetailsUpdate(
@@ -105,5 +167,15 @@ public sealed class VideoMetadataService(
         return refreshed is null
             ? PlaylistOperationResult<PlaylistDetailDto>.Failure("播放列表已不存在。")
             : PlaylistOperationResult<PlaylistDetailDto>.Success(PlaylistService.MapToDetail(refreshed));
+    }
+
+    private static string DescribeException(Exception exception)
+    {
+        if (!string.IsNullOrWhiteSpace(exception.Message))
+        {
+            return exception.Message;
+        }
+
+        return $"{exception.GetType().Name}（HRESULT 0x{exception.HResult:X8}）";
     }
 }

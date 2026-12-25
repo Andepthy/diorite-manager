@@ -1004,6 +1004,7 @@
                         <ProgressBar
                           Maximum="100"
                           Value="{x:Bind ProgressValue, Mode=OneWay}"
+                          Style="{StaticResource DioriteDeterminateProgressBarStyle}"
                           Height="4" />
                         <TextBlock
                           Text="{x:Bind EtaText, Mode=OneWay}"

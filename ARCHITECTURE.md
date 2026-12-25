@@ -185,17 +185,17 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 |---|---|---|
 | 创建任务 | 打开创建任务对话框 | 已实现 |
 | 打开… | 视频 / 视频原始说明 / 英文字幕 / 中文字幕 | 已实现；四项始终可用，按实际文件打开，不依赖下载状态 |
-| 复制… | 视频 URL / 视频标题 / 视频原始说明 / 由模板生成的简介 / 章节时间戳 | 已实现；写入系统剪贴板并显示成功 / 缺失数据提示 |
+| 复制… | 视频 URL / 视频标题 / 视频原始说明 / 由模板生成的简介 / 章节时间戳 | 已实现；写入系统剪贴板并显示成功 / 缺失数据提示；短暂占用自动重试，详情缺失自动补取 |
 | 编辑元数据 | 自定义代码、`{custom}` 占位符 | 已实现 |
 | 更改状态为… | 已完成 / 未下载 | 已实现；存在活动任务时拒绝 |
-| 重新获取数据 | 重新抓取单个视频的完整元数据 | 已实现；刷新期间在行状态旁显示不确定进度，失败时显示原因 |
+| 重新获取数据 | 重新抓取单个视频的完整元数据 | 已实现；播放列表打开或同步后自动预取缺失项，此按钮作为强制刷新和失败后备；刷新期间在行状态旁显示不确定进度，失败时显示原因 |
 | 移除 | 移除播放列表条目 | 已实现；仅删数据库条目，需确认，活动任务期间拒绝；不删磁盘文件 |
 
 **编辑元数据**：自定义代码可留空恢复自动编号；非空时最多 2 个字符，不允许空白或控制字符，且不得与其他自定义代码重复。`{custom}` 占位符可留空，最长 256 个字符，用于简介模板替换。确认后立即刷新表格。
 
 **打开…**：视频与视频原始说明在 `Playlist.WorkingDirectory` 根目录按文件名末尾 ` [<Video.ExternalId>]` 匹配（不匹配标题，也不递归子目录）；视频忽略同 ID 的缩略图与 `.description`，`.description` 单独作为原始说明候选。字幕在 `Playlist.SubtitleDirectory` 根目录按固定名称查找：英文为 `{item.Code}.srt`、中文为 `{item.Code}-zh.srt`；由于代码会成为文件名，自定义代码额外拒绝文件名非法字符。代码是快照，重命名自定义代码不会自动重命名已有字幕。命中唯一文件时使用 `IFileLauncher` 经 Windows 默认关联程序打开；命中多个时用 `IFolderLauncher` 打开对应根文件夹；没有候选或目录未配置仅通过 `InfoBar` 简短提示。四项子菜单不根据 `PlaylistItem.Status` 禁用或隐藏，因为用户可能在应用外已有文件或手动标记状态。
 
-**复制…**：视频 URL 与标题直接取当前记录；原始说明和章节时间戳要求该视频已成功执行过“重新获取数据”，否则提示先去刷新。章节每行按 `[H:]mm:ss 标题` 输出（不足一小时为 `mm:ss`，超过一小时为 `h:mm:ss`）。由模板生成的简介使用当前播放列表的 `DescriptionTemplate`，只识别 `{title}`、`{url}`、`{date}`、`{custom}` 四个小写占位符：`{date}` 采用 `yyyy-MM-dd`，`{custom}` 缺省时替换为空串，未知花括号文本保持原样；替换一次完成，不会把替换值中的占位符再次展开。模板未配置、缺少模板所需的标题 / URL / 发布日期，或渲染结果为空时不修改剪贴板并显示具体原因。设计上的“视频原始说明”和“由模板生成的简介”始终作为两种不同内容。
+**复制…**：视频 URL 与标题直接取当前记录；原始说明和章节时间戳使用已持久化的详情，未预取完成时复制动作会自动先获取该视频详情再继续，不再要求用户先手动点“重新获取数据”。章节每行按 `[H:]mm:ss 标题` 输出（不足一小时为 `mm:ss`，超过一小时为 `h:mm:ss`）。由模板生成的简介使用当前播放列表的 `DescriptionTemplate`，只识别 `{title}`、`{url}`、`{date}`、`{custom}` 四个小写占位符：`{date}` 采用 `yyyy-MM-dd`，`{custom}` 缺省时替换为空串，未知花括号文本保持原样；替换一次完成，不会把替换值中的占位符再次展开。模板未配置、缺少模板所需的标题 / URL / 发布日期，或渲染结果为空时不修改剪贴板并显示具体原因。设计上的“视频原始说明”和“由模板生成的简介”始终作为两种不同内容。`MainPageViewModel` 在选中播放列表、完成同步或刷新摘要后调用 `IVideoMetadataService.PopulateMissingMetadataAsync`，仅针对 `DetailsUpdatedAtUtc` 为空且有 URL 的视频按 Position 顺序在后台预取；连续两次失败即停止本轮，避免配置 / 网络故障时为每个剩余视频启动进程。每成功一个视频就通过 Dispatcher 将累计详情应用到 UI；切换播放列表或返回主页会取消预取。复制原始说明 / 章节时若详情仍缺失，会等待 `EnsureVideoMetadataAsync` 自动获取；复制模板简介仅在缺少 `{date}` 所需发布日期时触发补取。剪贴板写入对短暂占用最多尝试 4 次（70 / 140 / 210 ms 间隔）；最终失败时若异常没有 Message 则显示异常类型与 HRESULT，不再出现冒号后空白。
 
 
 **创建任务（统一步骤工作流）**：
@@ -261,7 +261,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `Platform`：平台标识，初期主要为 YouTube。
 - `ExternalId`：平台视频 ID；对同一平台应唯一。
 - `Title`、`Duration`、`Url`、`ThumbnailUrl` 等基础元数据。
-- `Description`：yt-dlp 返回的原始视频说明；未执行过“重新获取数据”时为 `null`。
+- `Description`：yt-dlp 返回的原始视频说明；尚未预取或刷新完成时为 `null`，后台预取成功或复制时自动补取后写入。
 - `PublishedDate`：视频发布日期（`DateOnly?`），缺失时为空；`{date}` 以 `yyyy-MM-dd` 输出。
 - `DetailsUpdatedAtUtc`：最近一次成功获取完整元数据的 UTC 时间，用于区分“尚未刷新”和“已刷新但没有说明 / 章节”。
 - `MetadataUpdatedAtUtc`：最近一次元数据写入时间。
@@ -323,7 +323,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `{date}`：视频发布日期。
 - `{custom}`：用户在“编辑元数据”中为条目手动指定的字段，保存在 `PlaylistItem.CustomPlaceholder`。
 
-模板文本保存、占位符渲染和“由模板生成的简介”复制已接入：`{date}` 来自按需刷新的 `PublishedDate`，`{custom}` 来自条目的 `CustomPlaceholder`，替换规则与缺失数据处理见 4.5。修改播放列表对话框展示这些可用占位符。章节时间戳作为独立复制项，不新增模板占位符。设计上的“视频原始说明”和“由模板生成的简介”必须保持为两种不同内容。
+模板文本保存、占位符渲染和“由模板生成的简介”复制已接入：`{date}` 来自后台预取 / 手动刷新的 `PublishedDate`，`{custom}` 来自条目的 `CustomPlaceholder`，替换规则与缺失数据处理见 4.5。修改播放列表对话框展示这些可用占位符。章节时间戳作为独立复制项，不新增模板占位符。设计上的“视频原始说明”和“由模板生成的简介”必须保持为两种不同内容。
 
 ## 6. 任务调度设计
 
@@ -420,7 +420,7 @@ stateDiagram-v2
 
 原始 stdout / stderr 应写入任务日志。UI 只展示最新若干行或经过节流的摘要，避免高频输出拖慢界面。
 
-当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情（以及日志页的最近 100 条任务），不直接从后台线程改控件。列表刷新使用 `KeyedCollectionReconciler` 按 ID 增量协调：`RefreshPlaylistsAsync`、`ApplyPlaylistDetail`、`LoadJobsAsync` 与侧栏动态子项都不再 `Clear()` 后重建；未变化项的实例和 UI 容器保留，播放列表与视频行仅更新变化字段，任务和步骤仅在内容变化时发出属性通知。当前播放列表头部的标题、目录、模板、缩略图、同步时间和视频数不变时，进度更新只更新变化的视频行，不重新给 `CurrentPlaylist` 赋值或重建缩略图。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析；多流下载的进度单调不回退，避免第二个流的 0% 覆盖第一个流的 100%。`IYtDlpDownloader.DownloadAsync` 同时把原始 stdout / stderr 行回调给应用层，`DownloadJobService` 用有界生命周期内的无界输出 channel 与单一泵串行追加到任务 / 步骤日志；这是日志文件增量，不是新的 UI 事件总线。JobStep 状态随对应任务状态在一次数据库更新中持久化，并在下一次 `PlaylistChanged` 刷新时批量读出（`GetJobStepsAsync`）；通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线仍未实现。
+当前实现：`DownloadJobService` 在任务状态 / 进度变化时触发 `PlaylistChanged(playlistId)`；MainPageViewModel 通过 WinUI `DispatcherQueue` 回到 UI 线程重载当前播放列表详情（以及日志页的最近 100 条任务），不直接从后台线程改控件。列表刷新使用 `KeyedCollectionReconciler` 按 ID 增量协调：`RefreshPlaylistsAsync`、`ApplyPlaylistDetail`、`LoadJobsAsync` 与侧栏动态子项都不再 `Clear()` 后重建；未变化项的实例和 UI 容器保留，播放列表与视频行仅更新变化字段，任务和步骤仅在内容变化时发出属性通知。协调器先移除不在目标集合中的旧项，再插入或移动目标项，避免切换播放列表时旧行参与插入 / 重排动画；任务卡片的确定进度条使用 `DioriteDeterminateProgressBarStyle`，保持 WinUI 默认轨道 / 强调色与圆角外观，但省略官方模板在每次 Value 更新时触发的 `Updating -> Determinate` RepositionThemeAnimation，避免 250ms 进度刷新时填充条持续追赶、滞后且看起来像慢动画。当前播放列表头部的标题、目录、模板、缩略图、同步时间和视频数不变时，进度更新只更新变化的视频行，不重新给 `CurrentPlaylist` 赋值或重建缩略图。进度数据库写入按 250ms 间隔节流，进度文本由 `YtDlpDownloader` 从 yt-dlp 的 `[download] ...% ... ETA ...` 行解析；多流下载的进度单调不回退，避免第二个流的 0% 覆盖第一个流的 100%。`IYtDlpDownloader.DownloadAsync` 同时把原始 stdout / stderr 行回调给应用层，`DownloadJobService` 用有界生命周期内的无界输出 channel 与单一泵串行追加到任务 / 步骤日志；这是日志文件增量，不是新的 UI 事件总线。JobStep 状态随对应任务状态在一次数据库更新中持久化，并在下一次 `PlaylistChanged` 刷新时批量读出（`GetJobStepsAsync`）；通用的 `JobStarted` / `JobProgressChanged` / `JobStepCompleted` 事件总线仍未实现。
 
 ## 7. 外部进程管理
 
@@ -587,7 +587,7 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 
 1. 主窗口、导航壳和播放列表 CRUD —— 已完成（原生 TitleBar + 可展开 / 收起的 NavigationView、动态播放列表分组、菜单入口、自适应设置和临时通知；通过 Windows App SDK 重定向保证单实例，只激活已有主窗口）。
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
-3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、按需刷新原始说明 / 发布日期 / 章节、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按 videoId 或二位代码定位真实文件）。
+3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、自动预取原始说明 / 发布日期 / 章节并支持手动刷新后备、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按 videoId 或二位代码定位真实文件）。
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
 5. 任务中心、状态、进度和日志 —— 已完成日志界面重做：卡片式任务列表、完成 / 活动 / 失败状态图标、步骤详情浮层、上下文删除任务及真实日志文件、等宽不换行日志窗口、运行中自动刷新、系统关联“打开文件”和下载期间真实逐行落盘；取消、重试和 JobStep / 步骤日志保留。日志筛选 / 搜索仍未实现。
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
@@ -616,7 +616,7 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-013 | 创建任务的视频 / 音频流选项由实时 yt-dlp 格式探测结果生成，并持久化精确 format id | 不同视频可供选择的 codec / 质量并不同；探测+精确 `-f` 选择器避免把概念图示例硬编码成不存在的选项，也验证传递的 yt-dlp 参数 | Accepted |
 | ADR-014 | 下载重试通过新的 `DownloadJob` 行保留尝试历史 | `AttemptNumber` 递增 + `RetryOfJobId` 指向旧行即可保留原失败 / 取消记录；避免为当前单一任务类型提前建立独立 JobAttempt 表 | Accepted for MVP |
 | ADR-015 | 主壳使用 WinUI 原生 `TitleBar` + `NavigationView` | 标题栏内建面板开关含 `AnimatedGlobalNavigationButtonVisualSource`，NavigationView 提供一致的展开 / 收起过渡、分层分组、选中指示器、键盘与无障碍行为；复用 Gallery 同款标准控件，移除自绘双侧栏和手写 Storyboard | Accepted |
-| ADR-016 | 播放列表同步保持轻量；完整视频元数据按需经统一 `YtDlpAdapter` 刷新，模板渲染放在 Application 层 | 每个视频描述 / 章节的完整探测耗时且数据量大；只有复制原始说明、日期或章节时才需要。原始 `Description` 与模板输出保持分离，渲染器单次替换并在缺失必填数据时失败，避免写入半成品或二次展开用户数据 | Accepted |
+| ADR-016 | 播放列表同步保持轻量；完整视频元数据由 Application 后台逐个经统一 `YtDlpAdapter` 预取，手动刷新作为后备，模板渲染放在 Application 层 | 每个视频描述 / 章节的完整探测耗时且数据量大，同步请求保持快速；打开或同步后在后台补齐详情，使复制通常无需等待或手动刷新。原始 `Description` 与模板输出保持分离，渲染器单次替换并在缺失必填数据时失败，避免写入半成品或二次展开用户数据 | Accepted |
 | ADR-017 | 日志“移除”只删数据库中的终态任务和级联步骤，保留磁盘日志与播放列表下载状态 | 符合“只移除引用，不擅自删除用户磁盘文件”的规则；活动任务禁止移除以避免与 worker 竞争，日志仍可用系统关联程序打开 | Superseded by ADR-022 |
 | ADR-018 | `IFileLauncher` 交给 Windows 前解析打包虚拟路径的最终物理路径 | MSIX 的 LocalAppData 虚拟重定向只对包内进程有效；外部查看器收到虚拟别名会显示空内容，解析至物理路径后无需迁移数据并可打开真实非空日志 | Accepted for MVP |
 | ADR-019 | 转录复用 `DownloadJobs` + `JobSteps`，以 `Kind` / `StepType` 区分而不新建第二套任务表 | 复用已有队列状态机、重试链、删除、日志和历史展示；表/类名保留为历史名称，旧行迁移为 Download | Superseded by ADR-024 |
