@@ -19,17 +19,26 @@
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorInverseBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource SystemFillColorCriticalBrush}" />
       </Style>
-      <!-- Same determinate ProgressBar brushes/geometry as the WinUI template,
-           without its Updating -> Determinate RepositionThemeAnimation. Job
-           progress arrives every 250 ms; restarting that transition each time
-           makes the fill trail far behind the real percentage. -->
-      <Style x:Key="DioriteToggleSwitchStyle" TargetType="ToggleSwitch">
+      <!-- Keep the native ToggleSwitch template and visual states, but constrain
+           the control to the 40 DIP switch itself. The default template's inner
+           layout is left-aligned and reserves space for On / Off content; without
+           an explicit width the control stays wide and the switch floats away
+           from the right edge of its Grid column. -->
+      <Style
+        x:Key="DioriteToggleSwitchStyle"
+        TargetType="ToggleSwitch"
+        BasedOn="{StaticResource DefaultToggleSwitchStyle}">
         <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Width" Value="40" />
         <Setter Property="OnContent" Value="" />
         <Setter Property="OffContent" Value="" />
         <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="VerticalAlignment" Value="Center" />
       </Style>
+      <!-- Same determinate ProgressBar brushes/geometry as the WinUI template,
+           without its Updating -> Determinate RepositionThemeAnimation. Job
+           progress arrives every 250 ms; restarting that transition each time
+           makes the fill trail far behind the real percentage. -->
       <Style x:Key="DioriteDeterminateProgressBarStyle" TargetType="ProgressBar">
         <Setter Property="Foreground" Value="{ThemeResource ProgressBarForeground}" />
         <Setter Property="Background" Value="{ThemeResource ProgressBarBackground}" />
