@@ -152,12 +152,37 @@ public class PlaylistServiceTests
         Assert.True(invalid.FieldErrors.ContainsKey(PlaylistService.WorkingDirectoryField));
         Assert.True(invalid.FieldErrors.ContainsKey(PlaylistService.SourceUrlField));
 
-        var first = await service.CreatePlaylistAsync(new PlaylistInput("Series A"));
+        var first = await service.CreatePlaylistAsync(new PlaylistInput(
+            "Series A",
+            SourceUrl: "https://www.youtube.com/playlist?list=PLA"));
         Assert.True(first.IsSuccess);
 
-        var duplicate = await service.CreatePlaylistAsync(new PlaylistInput("series a"));
+        var duplicate = await service.CreatePlaylistAsync(new PlaylistInput(
+            "series a",
+            SourceUrl: "https://www.youtube.com/playlist?list=PLB"));
         Assert.False(duplicate.IsSuccess);
         Assert.True(duplicate.FieldErrors.ContainsKey(PlaylistService.NameField));
+    }
+
+    [Fact]
+    public async Task CreateAndUpdatePlaylist_RequireYouTubeUrl()
+    {
+        var service = new PlaylistService(new InMemoryPlaylistRepository());
+
+        var create = await service.CreatePlaylistAsync(new PlaylistInput("No URL"));
+
+        Assert.False(create.IsSuccess);
+        Assert.Contains("YouTube URL", create.FieldErrors[PlaylistService.SourceUrlField]);
+
+        var created = await service.CreatePlaylistAsync(new PlaylistInput(
+            "Has URL",
+            SourceUrl: "https://www.youtube.com/playlist?list=PLVALID"));
+        Assert.True(created.IsSuccess);
+        var update = await service.UpdatePlaylistAsync(
+            created.Value!.Id,
+            new PlaylistInput("Has URL", SourceUrl: "   "));
+        Assert.False(update.IsSuccess);
+        Assert.Contains("YouTube URL", update.FieldErrors[PlaylistService.SourceUrlField]);
     }
 
     [Fact]
@@ -166,12 +191,15 @@ public class PlaylistServiceTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 21, 9, 0, 0, TimeSpan.Zero));
         var service = new PlaylistService(new InMemoryPlaylistRepository(), clock);
 
-        var created = await service.CreatePlaylistAsync(new PlaylistInput("Series A"));
+        var created = await service.CreatePlaylistAsync(new PlaylistInput(
+            "Series A",
+            SourceUrl: "https://www.youtube.com/playlist?list=PLA"));
         Assert.True(created.IsSuccess);
 
         clock.Current = clock.Current.AddMinutes(30);
         var updated = await service.UpdatePlaylistAsync(created.Value!.Id, new PlaylistInput(
             Name: "Series A",
+            SourceUrl: "https://www.youtube.com/playlist?list=PLA",
             DescriptionTemplate: "新简介模板"));
 
         Assert.True(updated.IsSuccess);
@@ -183,7 +211,9 @@ public class PlaylistServiceTests
     public async Task UpdatePlaylistAsync_ReturnsFailureWhenPlaylistMissing()
     {
         var service = new PlaylistService(new InMemoryPlaylistRepository());
-        var result = await service.UpdatePlaylistAsync(Guid.NewGuid(), new PlaylistInput("Missing"));
+        var result = await service.UpdatePlaylistAsync(Guid.NewGuid(), new PlaylistInput(
+            "Missing",
+            SourceUrl: "https://www.youtube.com/playlist?list=PLA"));
 
         Assert.False(result.IsSuccess);
         Assert.NotNull(result.ErrorMessage);
@@ -196,7 +226,9 @@ public class PlaylistServiceTests
         var missing = await service.DeletePlaylistAsync(Guid.NewGuid());
         Assert.False(missing.IsSuccess);
 
-        var created = await service.CreatePlaylistAsync(new PlaylistInput("Temp Series"));
+        var created = await service.CreatePlaylistAsync(new PlaylistInput(
+            "Temp Series",
+            SourceUrl: "https://www.youtube.com/playlist?list=PLA"));
         var deleted = await service.DeletePlaylistAsync(created.Value!.Id);
         Assert.True(deleted.IsSuccess);
         Assert.Empty(await service.GetPlaylistsAsync());

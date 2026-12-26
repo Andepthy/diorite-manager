@@ -70,7 +70,7 @@ jobs:
       - name: Test
         run: dotnet test DioriteManager.sln --no-build -p:Platform=x64 --logger "console;verbosity=minimal"
 
-      - name: Build signed universal installer
+      - name: Build signed architecture packages and certificate installer
         shell: pwsh
         env:
           MSIX_CERTIFICATE_BASE64: ${{ secrets.MSIX_CERTIFICATE_BASE64 }}
@@ -89,10 +89,13 @@ jobs:
           }
 
           $output = Join-Path $env:RUNNER_TEMP 'release'
-          $bundle = Join-Path $output "DioriteManager-$version-windows.msixbundle"
-          $zip = Join-Path $output "DioriteManager-$version-windows.zip"
-          $certificate = Join-Path $output 'DioriteManager-Preview-Test.cer'
-          foreach ($asset in $bundle, $zip, $certificate) {
+          $assets = @(
+              (Join-Path $output "DioriteManager-Certificate-$version.zip")
+              (Join-Path $output "DioriteManager-$version-windows-x64.zip")
+              (Join-Path $output "DioriteManager-$version-windows-x86.zip")
+              (Join-Path $output "DioriteManager-$version-windows-arm64.zip")
+          )
+          foreach ($asset in $assets) {
               if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
                   throw "Release asset was not found: $asset"
               }
@@ -114,7 +117,7 @@ jobs:
               throw 'Unable to create or update the draft release.'
           }
 
-          gh release upload $version $bundle $zip $certificate --clobber
+          gh release upload $version @assets --clobber
           if ($LASTEXITCODE -ne 0) {
               throw 'Unable to upload release assets.'
           }

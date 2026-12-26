@@ -93,10 +93,10 @@
           Style="{StaticResource CaptionTextBlockStyle}" />
       </StackPanel>
 
-      <!-- Optional YouTube URL -->
+      <!-- Required YouTube URL -->
       <StackPanel Spacing="4">
         <TextBox
-          Header="YouTube URL（可选）"
+          Header="YouTube URL（必填）"
           PlaceholderText="https://www.youtube.com/playlist?list=..."
           Text="{x:Bind ViewModel.SourceUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
           AutomationProperties.Name="YouTube URL" />

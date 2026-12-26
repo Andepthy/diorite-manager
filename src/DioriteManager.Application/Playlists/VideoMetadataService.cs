@@ -21,7 +21,10 @@ public interface IVideoMetadataService
 public sealed record VideoMetadataPopulateResult(
     int MissingCount,
     int UpdatedCount,
-    int FailedCount);
+    int FailedCount)
+{
+    public string? ErrorMessage { get; init; }
+}
 
 /// <summary>
 /// Refreshes the complete, per-video metadata through the configured yt-dlp executable.
@@ -59,6 +62,7 @@ public sealed class VideoMetadataService(
         var updatedCount = 0;
         var failedCount = 0;
         var consecutiveFailures = 0;
+        string? firstError = null;
 
         foreach (var itemId in pendingItemIds)
         {
@@ -75,6 +79,7 @@ public sealed class VideoMetadataService(
 
             failedCount++;
             consecutiveFailures++;
+            firstError ??= result.ErrorMessage ?? "未能获取该视频的信息。";
             if (consecutiveFailures >= 2)
             {
                 // Configuration or network failures would otherwise spawn one probe
@@ -83,7 +88,10 @@ public sealed class VideoMetadataService(
             }
         }
 
-        return new VideoMetadataPopulateResult(pendingItemIds.Count, updatedCount, failedCount);
+        return new VideoMetadataPopulateResult(pendingItemIds.Count, updatedCount, failedCount)
+        {
+            ErrorMessage = firstError
+        };
     }
 
     public async Task<PlaylistOperationResult<PlaylistDetailDto>> RefreshVideoMetadataAsync(

@@ -1,3 +1,4 @@
+using DioriteManager.Application.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -9,6 +10,7 @@ namespace DioriteManager.Infrastructure.Persistence;
 public sealed class DatabaseInitializer(
     IDbContextFactory<DioriteDbContext> contextFactory,
     DatabaseOptions options,
+    IAppDataUpgradeService? dataUpgrader = null,
     ILogger<DatabaseInitializer>? logger = null)
 {
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -21,6 +23,14 @@ public sealed class DatabaseInitializer(
 
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        if (dataUpgrader is not null)
+        {
+            var upgrade = await dataUpgrader.EnsureCurrentAsync(cancellationToken).ConfigureAwait(false);
+            logger?.LogInformation(
+                "Application data version checked: {FromVersion} -> {ToVersion}.",
+                upgrade.FromVersion,
+                upgrade.ToVersion);
+        }
 
         // WAL improves read/write concurrency while keeping SQLite's single-writer guarantee.
         await dbContext.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL;", cancellationToken).ConfigureAwait(false);

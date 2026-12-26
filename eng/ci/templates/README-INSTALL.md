@@ -1,25 +1,25 @@
 # Diorite Manager __VERSION__ — Windows 安装说明
 
-预发布测试包，包含 x86、x64、ARM64，Windows 会自动选择匹配的版本。支持 Windows 10 2004（Build 19041）及以上和 Windows 11；无需另装 .NET 或 Windows App SDK。
+预发布测试包，适用于 `__ARCHITECTURE__` 架构。支持 Windows 10 2004（Build 19041）及以上和 Windows 11；无需另装 .NET 或 Windows App SDK。
 
 ## 安装
 
-1. 完整解压 ZIP 到普通文件夹。
-2. 右键 `Install.cmd`，选择“以管理员身份运行”。
-3. 从开始菜单打开 **Diorite Manager**。
+1. 首次安装时，先完整解压独立的 `DioriteManager-Certificate-__VERSION__.zip`，右键 `Install-Certificate.cmd`，选择“以管理员身份运行”。同一台电脑只需执行一次。
+2. 完整解压本架构 ZIP 到普通文件夹。
+3. 右键 `Install.cmd`，选择“以管理员身份运行”。
+4. 从开始菜单打开 **Diorite Manager**。
 
-脚本会校验证书和安装包哈希，把测试证书公钥加入本机“受信任的人”存储后安装 MSIX Bundle。已安装旧测试版可直接运行新版脚本升级。
+脚本会校验安装包哈希并确认测试证书已受信任，然后安装本架构的 MSIX。已安装旧测试版可直接运行新版脚本升级，无需再次安装证书。
 
 ## 手动安装
 
 在管理员 PowerShell 中进入本文件夹执行：
 
 ```powershell
-Import-Certificate -FilePath .\DioriteManager-Preview-Test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
 Add-AppxPackage -Path .\__PACKAGE_NAME__
 ```
 
-自签名证书只用于测试，公钥有效期至 2027-12-24；不要把 `.pfx` 私钥发给其他人。安装无需开启开发者模式。
+自签名证书只用于测试，公钥有效期至 2027-12-24；不要把 `.pfx` 私钥发给其他人。安装无需开启开发者模式。证书独立安装包只包含公钥和安装脚本。
 
 ## 卸载
 

@@ -1,0 +1,91 @@
+using DioriteManager.Application.Data;
+using DioriteManager.Core.Jobs;
+using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Videos;
+
+namespace DioriteManager.Application.Backups;
+
+public sealed record BackupSelection(IReadOnlyList<Guid> PlaylistIds, bool IncludeLogs);
+
+public sealed record BackupOperationResult(
+    bool IsSuccess,
+    string? ErrorMessage,
+    int PlaylistCount = 0,
+    int LogFileCount = 0);
+
+public interface IAppBackupService
+{
+    Task<BackupOperationResult> ExportAsync(
+        string filePath,
+        BackupSelection selection,
+        CancellationToken cancellationToken = default);
+
+    Task<BackupOperationResult> ImportAsync(
+        string filePath,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class BackupManifest
+{
+    public int FormatVersion { get; set; } = AppDataVersion.BackupFormatVersion;
+
+    public int DataVersion { get; set; } = AppDataVersion.Current;
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public bool IncludesLogs { get; set; }
+
+    public List<BackupPlaylist> Playlists { get; set; } = [];
+}
+
+public sealed class BackupPlaylist
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? SourceUrl { get; set; }
+    public string? WorkingDirectory { get; set; }
+    public string? SubtitleDirectory { get; set; }
+    public string? DescriptionTemplate { get; set; }
+    public string? TranslationPromptTemplate { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public DateTimeOffset? LastSyncedAtUtc { get; set; }
+    public List<BackupPlaylistItem> Items { get; set; } = [];
+    public List<BackupJob> Jobs { get; set; } = [];
+}
+
+public sealed class BackupPlaylistItem
+{
+    public Guid Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public bool IsCodeCustom { get; set; }
+    public string? CustomPlaceholder { get; set; }
+    public int Position { get; set; }
+    public PlaylistItemStatus Status { get; set; }
+    public double? DownloadProgressPercent { get; set; }
+    public string? EtaText { get; set; }
+    public DateTimeOffset AddedAtUtc { get; set; }
+    public BackupVideo Video { get; set; } = new();
+}
+
+public sealed class BackupVideo
+{
+    public Guid Id { get; set; }
+    public string Platform { get; set; } = Video.DefaultPlatform;
+    public string ExternalId { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public TimeSpan? Duration { get; set; }
+    public string? Url { get; set; }
+    public string? ThumbnailUrl { get; set; }
+    public string? Description { get; set; }
+    public DateOnly? PublishedDate { get; set; }
+    public DateTimeOffset? DetailsUpdatedAtUtc { get; set; }
+    public DateTimeOffset? MetadataUpdatedAtUtc { get; set; }
+    public List<VideoChapter> Chapters { get; set; } = [];
+}
+
+public sealed class BackupJob
+{
+    public DownloadJob Job { get; set; } = new();
+    public List<JobStep> Steps { get; set; } = [];
+}

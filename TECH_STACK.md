@@ -107,10 +107,12 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 视频基础资料 | SQLite | YouTube video ID 为稳定外部标识；按需刷新会保存原始说明、发布日期、完整元数据更新时间和章节（`VideoChapters`） |
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
-| 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
+| 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；codec / 质量列仅保存探测界面偏好，实际下载不回退旧选择器 |
 | 任务步骤与尝试记录 | SQLite | 所有任务不再有 `JobKind`；每个任务在其 `JobSteps` 中按 `Sequence` 原子写入全部所选步骤（Download / Transcribe；Translate 枚举预留但不可执行），由同一任务行保存聚合状态、VAD / batched、模型、语言和转录输出路径。重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的新任务行并重建原步骤类型；步骤只用于执行编排与状态摘要，不再有步骤日志路径。迁移 `CleanupLegacyJobModel` 把旧单步骤任务补成一步任务，并删除 `DownloadJobs.Kind`、`JobSteps.LogPath`；独立 JobAttempt / 通用事件总线仍为规划项 |
 | 模板文本 | SQLite（仅播放列表字段） | 简介文本模板与 LLM 翻译提示词直接保存在 `Playlist.DescriptionTemplate` / `TranslationPromptTemplate`；不设独立模板库、套用关系或 `Templates` 表。迁移会删除遗留表，保留播放列表文本与占位符渲染 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
+| 数据版本 | SQLite | `AppDataStates.DataVersion` 记录本地数据格式版本；`AppDataUpgradeService` 在 EF 迁移后逐版本升级，高于当前应用版本时拒绝加载 |
+| 备份文件 | ZIP 单文件 | `.dioritebackup` 内包含 `backup.json` 与可选的全部 `logs/` 文件；清单记录格式 / 数据版本，导入前完整预检冲突 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
 | 完整任务日志 | 文件系统 | 每个任务只有一份完整日志文件；数据库只存路径和摘要。日志页删除终态任务时删除任务日志并清理旧版本同名目录；查看器通过共享读取获取末尾片段，运行中按约 0.7 秒刷新 |
@@ -182,7 +184,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 3. **应用支持的最低 Windows 版本（已初步确定）**：当前设定为 `10.0.19041.0`（Windows 10 2004 及以上），并兼容 Windows 11。具体视觉效果（如 Mica）在不支持的系统版本上应优雅降级。
 4. **字幕工作流的自动化程度**：下载→转录已改为在“创建任务”里一次性选择并按固定流水线自动串联；转录也可单独或仅针对已有本地媒体执行。更自由的步骤组合 / DAG、最终翻译步骤执行与字幕语言配置仍是后续事项，翻译页当前为 WIP。
 5. **LLM 服务和模型**：由用户配置 Provider、API 地址、模型和提示词；不要硬编码单一供应商。
-6. **备份与恢复体验**：数据库备份频率、工作文件清理策略和恢复界面。
+6. **备份与恢复体验**：当前只支持手动导出 / 导入单文件；自动备份频率和工作文件清理策略仍待定。
 
 已确认项：faster-whisper-xxl 使用本机 1.1.1 的实际 CLI；模型（默认 `large-v3-turbo`，下拉 16 项）与语言（默认 `en`，留空自动检测）由用户选择，CUDA / float16 / `--batched` / VAD 等其他参数及 `0xC0000409` 容错按用户旧工作流与 `--help` 输出固定，详见 `ARCHITECTURE.md` 9.1。进度文本尚不解析为百分比，因此 UI 使用不确定动画，不猜测数值。
 

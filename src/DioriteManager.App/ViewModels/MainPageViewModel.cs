@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Abstractions;
+using DioriteManager.Application.Backups;
 using DioriteManager.Application.Collections;
 using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
@@ -39,6 +40,8 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly IVideoAssetOpenService _videoAssetOpenService;
     private readonly IJobLogReader _jobLogReader;
     private readonly IFileLauncher _fileLauncher;
+    private readonly IFilePickerService _filePickerService;
+    private readonly IAppBackupService _appBackupService;
     private readonly DatabaseInitializer _databaseInitializer;
     private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
@@ -89,6 +92,11 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool IsPlaylistGridView { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IsBackupBusy { get; set; }
+
+    public bool CanRunBackup => !IsBackupBusy;
 
     public bool IsContentVisible => !IsLoading;
 
@@ -206,7 +214,9 @@ public sealed partial class MainPageViewModel : ObservableObject
         IJobLogReader jobLogReader,
         IFileLauncher fileLauncher,
         IFolderPickerService folderPickerService,
+        IFilePickerService filePickerService,
         IFolderLauncher folderLauncher,
+        IAppBackupService appBackupService,
         DatabaseInitializer databaseInitializer,
         SettingsViewModel settings)
     {
@@ -219,12 +229,16 @@ public sealed partial class MainPageViewModel : ObservableObject
         _jobLogReader = jobLogReader;
         _fileLauncher = fileLauncher;
         _folderPickerService = folderPickerService;
+        _filePickerService = filePickerService;
         _folderLauncher = folderLauncher;
+        _appBackupService = appBackupService;
         _databaseInitializer = databaseInitializer;
         Settings = settings;
         Settings.ErrorNotificationRequested += ShowError;
         _downloadJobService.PlaylistChanged += OnDownloadJobsPlaylistChanged;
     }
+
+    partial void OnIsBackupBusyChanged(bool value) => OnPropertyChanged(nameof(CanRunBackup));
 
     partial void OnActiveSectionChanged(AppSection value)
     {
@@ -334,6 +348,90 @@ public sealed partial class MainPageViewModel : ObservableObject
         finally
         {
             IsLoading = false;
+        }
+    }
+
+    public BackupExportViewModel CreateBackupExportViewModel() => new(Playlists);
+
+    public async Task ExportBackupAsync(BackupSelection selection)
+    {
+        if (IsBackupBusy)
+        {
+            return;
+        }
+
+        IsBackupBusy = true;
+        try
+        {
+            var path = await _filePickerService.PickBackupFileForSaveAsync(
+                $"DioriteManager-backup-{DateTime.Now:yyyyMMdd-HHmmss}");
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
+
+            var result = await _appBackupService.ExportAsync(path, selection);
+            if (!result.IsSuccess)
+            {
+                ShowError(result.ErrorMessage ?? "导出备份失败。");
+                return;
+            }
+
+            ShowInfo($"已导出 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件。");
+        }
+        catch (Exception exception)
+        {
+            ShowError($"导出备份失败：{exception.Message}");
+        }
+        finally
+        {
+            IsBackupBusy = false;
+        }
+    }
+
+    public async Task ImportBackupAsync()
+    {
+        if (IsBackupBusy)
+        {
+            return;
+        }
+
+        IsBackupBusy = true;
+        try
+        {
+            var path = await _filePickerService.PickBackupFileForOpenAsync();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
+
+            var result = await _appBackupService.ImportAsync(path);
+            if (!result.IsSuccess)
+            {
+                ShowError(result.ErrorMessage ?? "导入备份失败。");
+                return;
+            }
+
+            try
+            {
+                await RefreshPlaylistsAsync(selectedId: null);
+                await LoadJobsAsync();
+            }
+            catch (Exception exception)
+            {
+                ShowError($"备份已导入，但刷新列表失败：{exception.Message}");
+                return;
+            }
+
+            ShowInfo($"已导入 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件。");
+        }
+        catch (Exception exception)
+        {
+            ShowError($"导入备份失败：{exception.Message}");
+        }
+        finally
+        {
+            IsBackupBusy = false;
         }
     }
 
@@ -1007,8 +1105,7 @@ public sealed partial class MainPageViewModel : ObservableObject
                 cancellation.Token);
             if (result.FailedCount > 0)
             {
-                System.Diagnostics.Debug.WriteLine(
-                    $"Automatic metadata prefetch for playlist {playlistId} updated {result.UpdatedCount} of {result.MissingCount}; {result.FailedCount} failed.");
+                ShowError($"自动补全视频信息失败：{result.ErrorMessage ?? $"有 {result.FailedCount} 个视频未能获取。"}");
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -1017,8 +1114,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            System.Diagnostics.Debug.WriteLine(
-                $"Automatic metadata prefetch for playlist {playlistId} failed: {exception}");
+            ShowError($"自动补全视频信息失败：{exception.Message}");
         }
         finally
         {

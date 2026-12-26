@@ -836,6 +836,30 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnExportBackupClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.IsBackupBusy)
+        {
+            return;
+        }
+
+        var exportViewModel = ViewModel.CreateBackupExportViewModel();
+        var dialog = new BackupExportDialog(exportViewModel)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ViewModel.ExportBackupAsync(exportViewModel.CreateSelection());
+        }
+    }
+
+    private async void OnImportBackupClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.ImportBackupAsync();
+    }
+
     private async Task ShowEditDialogAsync(Guid playlistId)
     {
         var detail = await ViewModel.GetPlaylistDetailForEditAsync(playlistId);

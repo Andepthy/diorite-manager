@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="DioriteManager.App.Views.BackupExportDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:DioriteManager.App.ViewModels"
+    Title="导出备份"
+    PrimaryButtonText="导出"
+    CloseButtonText="取消"
+    DefaultButton="Primary"
+    IsPrimaryButtonEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}">
+  <StackPanel Spacing="12" MinWidth="380">
+    <TextBlock
+      Text="选择要包含的播放列表"
+      Style="{StaticResource BodyStrongTextBlockStyle}" />
+    <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto">
+      <ItemsControl ItemsSource="{x:Bind ViewModel.Playlists}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:BackupPlaylistOptionViewModel">
+            <CheckBox
+              IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
+              AutomationProperties.Name="{x:Bind Name}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{x:Bind Name}" />
+                <TextBlock
+                  Text="{x:Bind Detail}"
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </StackPanel>
+            </CheckBox>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <CheckBox
+      Content="包括日志（全部）"
+      IsChecked="{x:Bind ViewModel.IncludeLogs, Mode=TwoWay}" />
+    <TextBlock
+      Text="备份会保存为一个 .dioritebackup 文件。导入时若与现有内容冲突，将放弃整个导入且不修改任何内容。"
+      TextWrapping="Wrap"
+      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+      Style="{StaticResource CaptionTextBlockStyle}" />
+  </StackPanel>
+</ContentDialog>

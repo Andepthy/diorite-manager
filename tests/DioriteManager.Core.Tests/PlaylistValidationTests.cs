@@ -28,23 +28,29 @@ public class PlaylistValidationTests
     }
 
     [Theory]
+    [InlineData("https://www.youtube.com/playlist?list=PL123")]
+    [InlineData("http://example.com/list")]
+    public void ValidateUrl_AcceptsHttpUrls(string? url)
+    {
+        Assert.Null(PlaylistValidation.ValidateUrl(url));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("https://www.youtube.com/playlist?list=PL123")]
-    [InlineData("http://example.com/list")]
-    public void ValidateOptionalUrl_AcceptsEmptyAndHttpUrls(string? url)
+    public void ValidateUrl_RejectsEmpty(string? url)
     {
-        Assert.Null(PlaylistValidation.ValidateOptionalUrl(url));
+        Assert.NotNull(PlaylistValidation.ValidateUrl(url));
     }
 
     [Theory]
     [InlineData("not-a-url")]
     [InlineData("ftp://example.com/file")]
     [InlineData("file:///C:/Videos")]
-    public void ValidateOptionalUrl_RejectsInvalidUrls(string url)
+    public void ValidateUrl_RejectsInvalidUrls(string url)
     {
-        Assert.NotNull(PlaylistValidation.ValidateOptionalUrl(url));
+        Assert.NotNull(PlaylistValidation.ValidateUrl(url));
     }
 
     [Fact]

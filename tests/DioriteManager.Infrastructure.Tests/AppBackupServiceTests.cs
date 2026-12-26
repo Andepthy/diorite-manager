@@ -1,0 +1,325 @@
+using System.IO.Compression;
+using DioriteManager.Application.Backups;
+using DioriteManager.Application.Data;
+using DioriteManager.Core.Jobs;
+using DioriteManager.Core.Playlists;
+using DioriteManager.Core.Videos;
+using DioriteManager.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DioriteManager.Infrastructure.Tests;
+
+public sealed class AppBackupServiceTests
+{
+    private static readonly DateTimeOffset Now =
+        new(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task ExportImport_RestoresSelectedPlaylistsMetadataJobsAndAllLogs()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog("app-error.log", "app error");
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "job log");
+        source.WriteLog(Path.Combine("nested", "old.log"), "nested log");
+        var backupPath = Path.Combine(source.Root, "exports", "all.dioritebackup");
+
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId, seeded.SecondPlaylistId], IncludeLogs: true));
+
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+        Assert.Equal(2, export.PlaylistCount);
+        Assert.Equal(3, export.LogFileCount);
+        Assert.True(File.Exists(backupPath));
+        using (var archive = ZipFile.OpenRead(backupPath))
+        {
+            Assert.Contains(archive.Entries, entry => entry.FullName == "backup.json");
+            Assert.Contains(archive.Entries, entry => entry.FullName == "logs/app-error.log");
+            Assert.Contains(archive.Entries, entry => entry.FullName == $"logs/jobs/{seeded.JobId:N}.log");
+            Assert.Contains(archive.Entries, entry => entry.FullName == "logs/nested/old.log");
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        Assert.Equal(2, import.PlaylistCount);
+        Assert.Equal(3, import.LogFileCount);
+        await using var db = await target.Factory.CreateDbContextAsync();
+        var first = await db.Playlists
+            .AsNoTracking()
+            .Include(playlist => playlist.Items)
+                .ThenInclude(item => item.Video)
+                    .ThenInclude(video => video!.Chapters)
+            .SingleAsync(playlist => playlist.Id == seeded.FirstPlaylistId);
+        Assert.Equal("Alpha", first.Name);
+        Assert.Equal("https://www.youtube.com/playlist?list=PLALPHA", first.SourceUrl);
+        var item = Assert.Single(first.Items);
+        Assert.Equal("01", item.Code);
+        Assert.Equal(PlaylistItemStatus.Completed, item.Status);
+        Assert.Equal("Full description", item.Video!.Description);
+        Assert.Equal(new DateOnly(2025, 1, 2), item.Video.PublishedDate);
+        var chapter = Assert.Single(item.Video.Chapters);
+        Assert.Equal("Opening", chapter.Title);
+        var job = await db.DownloadJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == seeded.JobId);
+        Assert.Equal(first.Id, job.PlaylistId);
+        Assert.Equal(DownloadJobStatus.Completed, job.Status);
+        var step = Assert.Single(await db.JobSteps.Where(candidate => candidate.JobId == job.Id).ToListAsync());
+        Assert.Equal(JobStepType.Download, step.StepType);
+        Assert.Equal(JobStepStatus.Succeeded, step.Status);
+        Assert.Equal("app error", File.ReadAllText(target.LogPath("app-error.log")));
+        Assert.Equal("job log", File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+        Assert.Equal("nested log", File.ReadAllText(target.LogPath(Path.Combine("nested", "old.log"))));
+    }
+
+    [Fact]
+    public async Task Import_WhenAnyPlaylistConflicts_AbandonsWholeImport()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog("app-error.log", "source log");
+        var backupPath = Path.Combine(source.Root, "exports", "conflict.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId, seeded.SecondPlaylistId], IncludeLogs: true));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        target.WriteLog("app-error.log", "existing log");
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            db.Playlists.Add(new Playlist
+            {
+                Id = Guid.NewGuid(),
+                Name = "Beta",
+                SourceUrl = "https://www.youtube.com/playlist?list=PLBETA",
+                CreatedAtUtc = Now,
+                UpdatedAtUtc = Now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.False(import.IsSuccess);
+        Assert.Contains("同名播放列表“Beta”", import.ErrorMessage);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            Assert.Equal(["Beta"], await db.Playlists.Select(playlist => playlist.Name).ToListAsync());
+            Assert.Empty(await db.DownloadJobs.ToListAsync());
+            Assert.Empty(await db.JobSteps.ToListAsync());
+            Assert.Empty(await db.Videos.ToListAsync());
+        }
+
+        Assert.Equal("existing log", File.ReadAllText(target.LogPath("app-error.log")));
+        Assert.False(File.Exists(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+    }
+
+    [Fact]
+    public async Task Import_WhenLogConflicts_LeavesDatabaseAndExistingLogsUntouched()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog("app-error.log", "source log");
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "job log");
+        var backupPath = Path.Combine(source.Root, "exports", "log-conflict.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: true));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+        target.WriteLog("app-error.log", "existing log");
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.False(import.IsSuccess);
+        Assert.Contains("日志文件“app-error.log”已存在", import.ErrorMessage);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            Assert.Empty(await db.Playlists.ToListAsync());
+            Assert.Empty(await db.DownloadJobs.ToListAsync());
+        }
+
+        Assert.Equal("existing log", File.ReadAllText(target.LogPath("app-error.log")));
+        Assert.False(File.Exists(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+    }
+
+    [Fact]
+    public async Task Export_WithoutSelectionOrLogs_IsRejectedWithoutCreatingFile()
+    {
+        await using var environment = await BackupEnvironment.CreateAsync();
+        var backupPath = Path.Combine(environment.Root, "empty.dioritebackup");
+
+        var result = await environment.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([], IncludeLogs: false));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("至少选择一个播放列表", result.ErrorMessage);
+        Assert.False(File.Exists(backupPath));
+    }
+
+    [Fact]
+    public async Task Import_FutureDataVersion_IsRejectedBeforeTouchingExistingData()
+    {
+        await using var environment = await BackupEnvironment.CreateAsync();
+        var backupPath = Path.Combine(environment.Root, "future.dioritebackup");
+        Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry("backup.json");
+            await using var writer = new StreamWriter(entry.Open());
+            await writer.WriteAsync(
+                $$"""{"formatVersion":{{AppDataVersion.BackupFormatVersion}},"dataVersion":{{AppDataVersion.Current + 1}},"includesLogs":false,"playlists":[]}""");
+        }
+
+        var result = await environment.Backups.ImportAsync(backupPath);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("更高的数据版本", result.ErrorMessage);
+        await using var db = await environment.Factory.CreateDbContextAsync();
+        Assert.Empty(await db.Playlists.ToListAsync());
+    }
+
+    private sealed class BackupEnvironment : IAsyncDisposable
+    {
+        private BackupEnvironment(string root, ServiceProvider provider)
+        {
+            Root = root;
+            Provider = provider;
+        }
+
+        public string Root { get; }
+        public ServiceProvider Provider { get; }
+        public IAppBackupService Backups => Provider.GetRequiredService<IAppBackupService>();
+        public IDbContextFactory<DioriteDbContext> Factory =>
+            Provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+
+        public static async Task<BackupEnvironment> CreateAsync()
+        {
+            var root = Path.Combine(Path.GetTempPath(), $"diorite-backup-tests-{Guid.NewGuid():N}");
+            var services = new ServiceCollection();
+            services.AddDioriteInfrastructure(options =>
+                options.DatabasePath = Path.Combine(root, "database", "diorite-manager.db"));
+            var provider = services.BuildServiceProvider();
+            await provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+            return new BackupEnvironment(root, provider);
+        }
+
+        public async Task<SeededBackup> SeedAsync()
+        {
+            var firstPlaylistId = Guid.NewGuid();
+            var secondPlaylistId = Guid.NewGuid();
+            var videoId = Guid.NewGuid();
+            var itemId = Guid.NewGuid();
+            var jobId = Guid.NewGuid();
+            await using var db = await Factory.CreateDbContextAsync();
+            db.Playlists.AddRange(
+                new Playlist
+                {
+                    Id = firstPlaylistId,
+                    Name = "Alpha",
+                    SourceUrl = "https://www.youtube.com/playlist?list=PLALPHA",
+                    DescriptionTemplate = "{title}",
+                    CreatedAtUtc = Now.AddDays(-2),
+                    UpdatedAtUtc = Now.AddDays(-1),
+                    LastSyncedAtUtc = Now.AddHours(-2)
+                },
+                new Playlist
+                {
+                    Id = secondPlaylistId,
+                    Name = "Beta",
+                    SourceUrl = "https://www.youtube.com/playlist?list=PLBETA",
+                    CreatedAtUtc = Now.AddDays(-1),
+                    UpdatedAtUtc = Now
+                });
+            db.Videos.Add(new Video
+            {
+                Id = videoId,
+                ExternalId = "backup-video",
+                Title = "Backup video",
+                Url = "https://www.youtube.com/watch?v=backup-video",
+                Description = "Full description",
+                PublishedDate = new DateOnly(2025, 1, 2),
+                DetailsUpdatedAtUtc = Now.AddMinutes(-5),
+                MetadataUpdatedAtUtc = Now.AddMinutes(-10)
+            });
+            db.VideoChapters.Add(new VideoChapter
+            {
+                Id = Guid.NewGuid(),
+                VideoId = videoId,
+                Position = 0,
+                Title = "Opening",
+                StartTime = TimeSpan.Zero,
+                EndTime = TimeSpan.FromSeconds(10)
+            });
+            db.PlaylistItems.Add(new PlaylistItem
+            {
+                Id = itemId,
+                PlaylistId = firstPlaylistId,
+                VideoId = videoId,
+                Code = "01",
+                Position = 1,
+                Status = PlaylistItemStatus.Completed,
+                AddedAtUtc = Now.AddHours(-2)
+            });
+            db.DownloadJobs.Add(new DownloadJob
+            {
+                Id = jobId,
+                PlaylistId = firstPlaylistId,
+                PlaylistItemId = itemId,
+                VideoId = videoId,
+                Status = DownloadJobStatus.Completed,
+                AttemptNumber = 2,
+                ExitCode = 0,
+                CreatedAtUtc = Now.AddHours(-1),
+                StartedAtUtc = Now.AddMinutes(-50),
+                FinishedAtUtc = Now.AddMinutes(-40),
+                LogPath = "old-path"
+            });
+            db.JobSteps.Add(new JobStep
+            {
+                Id = Guid.NewGuid(),
+                JobId = jobId,
+                StepType = JobStepType.Download,
+                Sequence = 0,
+                Status = JobStepStatus.Succeeded,
+                ToolName = "yt-dlp",
+                ExitCode = 0,
+                StartedAtUtc = Now.AddMinutes(-50),
+                FinishedAtUtc = Now.AddMinutes(-40)
+            });
+            await db.SaveChangesAsync();
+            return new SeededBackup(firstPlaylistId, secondPlaylistId, videoId, itemId, jobId);
+        }
+
+        public void WriteLog(string relativePath, string content)
+        {
+            var path = LogPath(relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+        }
+
+        public string LogPath(string relativePath) => Path.Combine(Root, "logs", relativePath);
+
+        public async ValueTask DisposeAsync()
+        {
+            await Provider.DisposeAsync();
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(Root))
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+        }
+    }
+
+    private sealed record SeededBackup(
+        Guid FirstPlaylistId,
+        Guid SecondPlaylistId,
+        Guid VideoId,
+        Guid ItemId,
+        Guid JobId);
+}

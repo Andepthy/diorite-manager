@@ -74,16 +74,30 @@ function Set-TemplateText {
     }
 }
 
+function New-InstallerZip {
+    param(
+        [Parameter(Mandatory)][string]$StagingDirectory,
+        [Parameter(Mandatory)][string]$ZipPath
+    )
+
+    if (Test-Path -LiteralPath $ZipPath) {
+        Remove-Item -LiteralPath $ZipPath -Force
+    }
+
+    Compress-Archive -Path (Join-Path $StagingDirectory '*') -DestinationPath $ZipPath -CompressionLevel Optimal
+    if (-not (Test-Path -LiteralPath $ZipPath -PathType Leaf)) {
+        throw "Installer archive was not created: $ZipPath"
+    }
+}
+
 try {
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     $output = (Resolve-Path $OutputDirectory).Path
-    $staging = Join-Path $output 'bundle'
-    $bundleName = "DioriteManager-$Version-windows.msixbundle"
-    $bundlePath = Join-Path $output $bundleName
-    $zipName = "DioriteManager-$Version-windows.zip"
-    $zipPath = Join-Path $output $zipName
-    $certificateName = 'DioriteManager-Preview-Test.cer'
-    $certificatePath = Join-Path $output $certificateName
+    $work = Join-Path $output 'build'
+    if (Test-Path -LiteralPath $work) {
+        Remove-Item -LiteralPath $work -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
 
     [IO.File]::WriteAllBytes(
         $temporaryCertificate,
@@ -98,6 +112,10 @@ try {
         }
 
         $thumbprint = $certificate.Thumbprint
+        $certificateStaging = Join-Path $work 'certificate'
+        New-Item -ItemType Directory -Path $certificateStaging -Force | Out-Null
+        $certificateFileName = 'DioriteManager-Preview-Test.cer'
+        $certificatePath = Join-Path $certificateStaging $certificateFileName
         [IO.File]::WriteAllBytes(
             $certificatePath,
             $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
@@ -106,84 +124,93 @@ try {
         $certificate.Dispose()
     }
 
-    Write-Host "Packaging Diorite Manager $Version (x64, x86, arm64)..."
-    & $resolvedWinApp package $projectPath `
-        -c Release `
-        --arch x64 `
-        --arch x86 `
-        --arch arm64 `
-        --self-contained `
-        -p:SelfContained=true `
-        -p:PublishTrimmed=false `
-        --cert $temporaryCertificate `
-        --cert-password $certificatePassword `
-        --output $bundlePath
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $bundlePath -PathType Leaf)) {
-        throw "WinApp packaging failed with exit code $LASTEXITCODE."
+    $templates = Join-Path $PSScriptRoot 'templates'
+    $certificateTokens = @{
+        '__VERSION__' = $Version
+        '__THUMBPRINT__' = $thumbprint
     }
+    Set-TemplateText -TemplatePath (Join-Path $templates 'Install-Certificate.ps1') -DestinationPath (Join-Path $certificateStaging 'Install-Certificate.ps1') -Tokens $certificateTokens -Ascii
+    Set-TemplateText -TemplatePath (Join-Path $templates 'Install-Certificate.cmd') -DestinationPath (Join-Path $certificateStaging 'Install-Certificate.cmd') -Tokens $certificateTokens -Ascii
+    Set-TemplateText -TemplatePath (Join-Path $templates 'README-CERTIFICATE.md') -DestinationPath (Join-Path $certificateStaging 'README-CERTIFICATE.md') -Tokens $certificateTokens
 
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $archive = [IO.Compression.ZipFile]::OpenRead($bundlePath)
-    try {
-        $entryNames = @($archive.Entries | ForEach-Object { $_.FullName })
-    }
-    finally {
-        $archive.Dispose()
-    }
+    $certificateZipName = "DioriteManager-Certificate-$Version.zip"
+    $certificateZipPath = Join-Path $output $certificateZipName
+    New-InstallerZip -StagingDirectory $certificateStaging -ZipPath $certificateZipPath
+    $certificateZipHash = (Get-FileHash -LiteralPath $certificateZipPath -Algorithm SHA256).Hash
 
-    foreach ($architecture in 'x64', 'x86', 'arm64') {
-        $expectedEntry = "DioriteManager.App_${manifestVersion}_$architecture.msix"
-        if ($entryNames -notcontains $expectedEntry) {
-            throw "The signed bundle does not contain the expected $architecture package: $expectedEntry"
+    $summary = [Collections.Generic.List[string]]::new()
+    $summary.Add("Certificate installer: $certificateZipName")
+    $summary.Add("Certificate installer SHA256: $certificateZipHash")
+    $summary.Add("Certificate thumbprint: $thumbprint")
+
+    $architectures = @('x64', 'x86', 'arm64')
+    foreach ($architecture in $architectures) {
+        Write-Host "Packaging Diorite Manager $Version ($architecture)..."
+        $packageDirectory = Join-Path $work "package-$architecture"
+        New-Item -ItemType Directory -Path $packageDirectory -Force | Out-Null
+        $packageName = "DioriteManager-$Version-$architecture.msix"
+        $packagePath = Join-Path $packageDirectory $packageName
+        & $resolvedWinApp package $projectPath `
+            -c Release `
+            --arch $architecture `
+            --self-contained `
+            -p:SelfContained=true `
+            -p:PublishTrimmed=false `
+            --cert $temporaryCertificate `
+            --cert-password $certificatePassword `
+            --output $packagePath
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $packagePath -PathType Leaf)) {
+            throw "WinApp packaging failed for $architecture with exit code $LASTEXITCODE."
+        }
+
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $packageArchive = [IO.Compression.ZipFile]::OpenRead($packagePath)
+        try {
+            $packageEntries = @($packageArchive.Entries | ForEach-Object { $_.FullName })
+        }
+        finally {
+            $packageArchive.Dispose()
+        }
+        if ($packageEntries -notcontains 'AppxManifest.xml') {
+            throw "The signed $architecture package does not contain AppxManifest.xml."
+        }
+
+        $packageHash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
+        $staging = Join-Path $work "install-$architecture"
+        New-Item -ItemType Directory -Path $staging -Force | Out-Null
+        Copy-Item -LiteralPath $packagePath -Destination (Join-Path $staging $packageName)
+        $tokens = @{
+            '__VERSION__' = $Version
+            '__ARCHITECTURE__' = $architecture
+            '__PACKAGE_NAME__' = $packageName
+            '__SHA256__' = $packageHash
+            '__THUMBPRINT__' = $thumbprint
+        }
+        Set-TemplateText -TemplatePath (Join-Path $templates 'Install.ps1') -DestinationPath (Join-Path $staging 'Install.ps1') -Tokens $tokens -Ascii
+        Set-TemplateText -TemplatePath (Join-Path $templates 'Install.cmd') -DestinationPath (Join-Path $staging 'Install.cmd') -Tokens $tokens -Ascii
+        Set-TemplateText -TemplatePath (Join-Path $templates 'README-INSTALL.md') -DestinationPath (Join-Path $staging 'README-INSTALL.md') -Tokens $tokens
+
+        $zipName = "DioriteManager-$Version-windows-$architecture.zip"
+        $zipPath = Join-Path $output $zipName
+        New-InstallerZip -StagingDirectory $staging -ZipPath $zipPath
+        $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+        $summary.Add("Package ($architecture): $packageName")
+        $summary.Add("Package ($architecture) SHA256: $packageHash")
+        $summary.Add("Installer ($architecture): $zipName")
+        $summary.Add("Installer ($architecture) SHA256: $zipHash")
+        if ($env:GITHUB_OUTPUT) {
+            "installer_$architecture=$zipName" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+            "installer_${architecture}_sha256=$zipHash" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
         }
     }
 
-    $bundleHash = (Get-FileHash -LiteralPath $bundlePath -Algorithm SHA256).Hash
-    if (Test-Path -LiteralPath $staging) {
-        Remove-Item -LiteralPath $staging -Recurse -Force
-    }
-    New-Item -ItemType Directory -Path $staging -Force | Out-Null
-
-    Copy-Item -LiteralPath $bundlePath -Destination (Join-Path $staging $bundleName)
-    Copy-Item -LiteralPath $certificatePath -Destination (Join-Path $staging $certificateName)
-    $tokens = @{
-        '__VERSION__' = $Version
-        '__PACKAGE_NAME__' = $bundleName
-        '__SHA256__' = $bundleHash
-        '__THUMBPRINT__' = $thumbprint
-    }
-    $templates = Join-Path $PSScriptRoot 'templates'
-    Set-TemplateText -TemplatePath (Join-Path $templates 'Install.ps1') -DestinationPath (Join-Path $staging 'Install.ps1') -Tokens $tokens -Ascii
-    Set-TemplateText -TemplatePath (Join-Path $templates 'Install.cmd') -DestinationPath (Join-Path $staging 'Install.cmd') -Tokens $tokens -Ascii
-    Set-TemplateText -TemplatePath (Join-Path $templates 'README-INSTALL.md') -DestinationPath (Join-Path $staging 'README-INSTALL.md') -Tokens $tokens
-
-    if (Test-Path -LiteralPath $zipPath) {
-        Remove-Item -LiteralPath $zipPath -Force
-    }
-    Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zipPath -CompressionLevel Optimal
-    if (-not (Test-Path -LiteralPath $zipPath -PathType Leaf)) {
-        throw "Installer archive was not created: $zipPath"
-    }
-
-    $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
-    $summary = @(
-        "Bundle: $bundleName"
-        "Bundle SHA256: $bundleHash"
-        "Zip: $zipName"
-        "Zip SHA256: $zipHash"
-        "Certificate: $certificateName"
-        "Certificate thumbprint: $thumbprint"
-    )
-    $summary | ForEach-Object { Write-Host $_ }
     if ($env:GITHUB_OUTPUT) {
-        @(
-            "bundle_name=$bundleName"
-            "bundle_sha256=$bundleHash"
-            "zip_name=$zipName"
-            "zip_sha256=$zipHash"
-            "certificate_name=$certificateName"
-        ) | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+        "certificate_installer=$certificateZipName" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+        "certificate_installer_sha256=$certificateZipHash" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+        "certificate_thumbprint=$thumbprint" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
     }
+
+    $summary | ForEach-Object { Write-Host $_ }
 }
 finally {
     if (Test-Path -LiteralPath $temporaryCertificate) {

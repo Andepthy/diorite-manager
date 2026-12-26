@@ -24,6 +24,8 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
 
     public DbSet<JobStep> JobSteps => Set<JobStep>();
 
+    public DbSet<AppDataState> AppDataStates => Set<AppDataState>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -207,6 +209,15 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.HasIndex(step => new { step.JobId, step.Sequence })
                 .IsUnique()
                 .HasDatabaseName("IX_JobSteps_JobId_Sequence");
+        });
+
+        modelBuilder.Entity<AppDataState>(entity =>
+        {
+            entity.ToTable("AppDataStates");
+            entity.HasKey(state => state.Id);
+            entity.Property(state => state.Id).ValueGeneratedNever();
+            entity.Property(state => state.DataVersion).IsRequired();
+            entity.Property(state => state.UpdatedAtUtc).IsRequired();
         });
 
     }

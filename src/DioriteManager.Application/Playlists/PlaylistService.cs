@@ -249,7 +249,7 @@ public sealed class PlaylistService : IPlaylistService
             errors[SubtitleDirectoryField] = subDirError;
         }
 
-        if (PlaylistValidation.ValidateOptionalUrl(input.SourceUrl) is { } urlError)
+        if (PlaylistValidation.ValidateUrl(input.SourceUrl) is { } urlError)
         {
             errors[SourceUrlField] = urlError;
         }

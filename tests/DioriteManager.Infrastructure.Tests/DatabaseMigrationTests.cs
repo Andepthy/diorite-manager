@@ -1,3 +1,4 @@
+using DioriteManager.Application.Data;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
 using DioriteManager.Core.Videos;
@@ -200,5 +201,43 @@ public sealed class DatabaseMigrationTests : IDisposable
             Assert.True(await reader.ReadAsync());
             Assert.Equal(0L, Convert.ToInt64(reader.GetValue(0)));
         }
+    }
+
+    [Fact]
+    public async Task AppDataVersionLedger_InitializesLegacyDataAndRejectsNewerVersions()
+    {
+        await _provider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+        var factory = _provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
+        var upgrader = _provider.GetRequiredService<IAppDataUpgradeService>();
+        await using (var context = await factory.CreateDbContextAsync())
+        {
+            var state = await context.AppDataStates.SingleAsync();
+            Assert.Equal(AppDataVersion.Current, state.DataVersion);
+        }
+
+        await using (var context = await factory.CreateDbContextAsync())
+        {
+            var state = await context.AppDataStates.SingleAsync();
+            state.DataVersion = 0;
+            await context.SaveChangesAsync();
+        }
+
+        var upgraded = await upgrader.EnsureCurrentAsync();
+
+        Assert.Equal(0, upgraded.FromVersion);
+        Assert.Equal(AppDataVersion.Current, upgraded.ToVersion);
+        await using (var context = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(AppDataVersion.Current, (await context.AppDataStates.SingleAsync()).DataVersion);
+        }
+
+        await using (var context = await factory.CreateDbContextAsync())
+        {
+            var state = await context.AppDataStates.SingleAsync();
+            state.DataVersion = AppDataVersion.Current + 1;
+            await context.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => upgrader.EnsureCurrentAsync());
     }
 }

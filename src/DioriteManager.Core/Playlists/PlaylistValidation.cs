@@ -25,11 +25,11 @@ public static class PlaylistValidation
         return null;
     }
 
-    public static string? ValidateOptionalUrl(string? url)
+    public static string? ValidateUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
-            return null;
+            return "请填写 YouTube URL。";
         }
 
         var trimmed = url.Trim();

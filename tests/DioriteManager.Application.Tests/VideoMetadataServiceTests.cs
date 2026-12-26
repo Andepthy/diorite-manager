@@ -175,7 +175,10 @@ public sealed class VideoMetadataServiceTests
 
         var result = await service.PopulateMissingMetadataAsync(playlist.Id);
 
-        Assert.Equal(new VideoMetadataPopulateResult(3, 0, 2), result);
+        Assert.Equal(3, result.MissingCount);
+        Assert.Equal(0, result.UpdatedCount);
+        Assert.Equal(2, result.FailedCount);
+        Assert.Contains("network unavailable", result.ErrorMessage);
         Assert.Equal(2, probe.CallCount);
     }
 

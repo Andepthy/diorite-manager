@@ -51,7 +51,7 @@ public sealed class PlaylistSyncService(
             return PlaylistSyncResult.Failure("该播放列表尚未配置 YouTube URL，请先编辑播放列表。");
         }
 
-        if (PlaylistValidation.ValidateOptionalUrl(playlist.SourceUrl) is { } urlError)
+        if (PlaylistValidation.ValidateUrl(playlist.SourceUrl) is { } urlError)
         {
             return PlaylistSyncResult.Failure(urlError);
         }

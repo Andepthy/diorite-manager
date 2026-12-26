@@ -246,7 +246,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 - `Id`：内部主键。
 - `Name`：用户显示名称。
-- `SourceUrl`：可选的 YouTube 播放列表 URL。
+- `SourceUrl`：YouTube 播放列表 URL。创建 / 保存播放列表时必填；旧数据中的空值允许读取，但再次保存前必须补齐。
 - `CreatedAtUtc` / `UpdatedAtUtc`。
 - `LastSyncedAtUtc`：最近一次同步时间。
 - `ThumbnailPath`：可选的本地缩略图路径。
@@ -322,6 +322,12 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `{custom}`：用户在“编辑元数据”中为条目手动指定的字段，保存在 `PlaylistItem.CustomPlaceholder`。
 
 模板文本保存、占位符渲染和“由模板生成的简介”复制已接入：`{date}` 来自后台预取 / 手动刷新的 `PublishedDate`，`{custom}` 来自条目的 `CustomPlaceholder`，替换规则与缺失数据处理见 4.5。修改播放列表对话框展示这些可用占位符。章节时间戳作为独立复制项，不新增模板占位符。设计上的“视频原始说明”和“由模板生成的简介”必须保持为两种不同内容。
+
+### 5.6 备份、恢复与数据版本
+
+设置页的“备份与恢复”导出单个 `.dioritebackup` 文件（ZIP 容器）。`backup.json` 记录 `formatVersion`、`dataVersion`、创建时间、是否包含日志，以及所选播放列表的字段、条目、视频完整元数据 / 章节和终态任务 / 步骤；`logs/` 下包含应用日志目录中的全部文件。导入前先验证清单、条目路径和 ID 关系，再检查现有播放列表名称 / ID、视频 ID 与平台标识、章节、条目、任务、步骤和日志路径；任何冲突都返回具体原因并放弃整个导入。数据库写入在事务中完成，日志先暂存到临时目录，事务提交前再移动到受控日志目录；失败会回滚并清理本次已移动的日志。来自更高数据版本的备份被拒绝。
+
+本地数据格式版本保存在 `AppDataStates.DataVersion`。`AppDataUpgradeService` 在 EF 架构迁移后、业务数据读取前运行：未版本化的旧数据按版本 0 处理，逐版本执行升级后再写入当前版本；本地版本高于当前应用支持版本时拒绝继续。破坏性格式变更必须新增显式升级步骤，而不是在仓储 / ViewModel 中保留旧格式分支。
 
 ## 6. 任务调度设计
 
@@ -458,7 +464,8 @@ stateDiagram-v2
 
 - yt-dlp 可执行文件路径（非空时必须为绝对路径且文件存在；留空时从 PATH 查找 `yt-dlp.exe` / `yt-dlp`）；
 - faster-whisper-xxl 可执行文件路径（校验并保存；转录创建任务前再次解析，找不到时显示可操作错误，也可从 PATH 查找）；
-- 颜色模式（系统默认 / 浅色 / 深色）与关于卡片（应用图标、版本 0.0.1、`© 2026 Andepthy. 保留所有权利。`、调用系统默认浏览器的“打开 GitHub”按钮，URL 为 `https://github.com/Andepthy/diorite-manager`）。
+- 颜色模式（系统默认 / 浅色 / 深色）与关于卡片（应用图标、当前版本号、`© 2026 Andepthy. 保留所有权利。`、调用系统默认浏览器的“打开 GitHub”按钮，URL 为 `https://github.com/Andepthy/diorite-manager`）；
+- “备份与恢复”：导出时打开对话框选择播放列表和是否包括全部日志，导入时选择单个 `.dioritebackup` 文件；冲突以错误通知说明原因，成功导入后刷新播放列表和日志页。
 
 设置通过“浏览”选择可执行文件，修改后自动校验并静默保存，仅失败时显示错误通知；不再弹出的“设置已保存”提示。默认工作目录 / 字幕目录是播放列表字段，不在全局设置中。未来直接集成 Python 或用户脚本时再增加对应解释器 / 路径设置，并提供“检测”“显示版本”“测试运行”等操作。
 
@@ -473,9 +480,11 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 - 对播放列表同步使用事务，避免同步中途失败后留下不完整的列表状态。
 - 文件写入优先采用临时文件 + 完成后原子替换（在目标文件系统支持时）。
 - 删除文件前先确认引用关系和用户设置；数据库记录删除与物理文件删除应有明确策略。
-- 提供数据库备份功能；备份应使用 SQLite 兼容的安全备份方式，不能在数据库活动写入时简单复制主 DB 文件并假定备份完整。
+- 备份使用应用层导出所选播放列表、视频元数据、章节、终态任务 / 步骤和可选的全部日志，不直接复制正在写入的 SQLite 主文件；导入必须通过完整预检并保持数据库与日志的一致提交 / 失败清理。
 
-当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。迁移 `AddJobRetryAndFormatSelection` 为 `DownloadJobs` 增加 `Options_VideoFormatId`、`Options_AudioFormatId`、`ExitCode`、`RetryOfJobId`、`RecoveryChecked`。迁移 `AddVideoDetailsAndChapters` 为 `Videos` 增加 `Description`、`PublishedDate`、`DetailsUpdatedAtUtc`，并创建 `VideoChapters` 表（按 `VideoId`、`Position` 关联章节，删除视频时级联删除）。迁移 `AddJobSteps` 新增 `JobSteps`，迁移 `AddTemplateLibrary` 曾新增 `Templates`。迁移 `AddTranscriptionJobs` 为 `DownloadJobs` 增加 `Kind`（旧行默认 0 = Download）、`TranscriptionVadFilter`、`TranscriptionUseBatched`、`TranscriptionOutputPath`，为转录任务提供持久化选项与结果路径。最新迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 删除已废弃的 `Templates` 表，并为 `DownloadJobs` 增加带默认值的 `TranscriptionModel` / `TranscriptionLanguage`；已有播放列表的模板正文与历史任务保持不变。`PlaylistRepository.UpdateVideoDetailsAsync` 在一次 `SaveChanges` 中更新视频字段并移除旧章节、插入新章节；`GetByIdWithItemsAsync` 读取章节供列表详情映射。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、取消、重试、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败、取消或中断时会清理条目上的进度快照。
+当前已落地：迁移 `AddDownloadJobsAndVideoMetadata` 新增 `DownloadJobs` 表，以及 `PlaylistItems.IsCodeCustom`、`CustomPlaceholder`、`DownloadProgressPercent`、`EtaText` 四列。迁移 `AddJobRetryAndFormatSelection` 为 `DownloadJobs` 增加 `Options_VideoFormatId`、`Options_AudioFormatId`、`ExitCode`、`RetryOfJobId`、`RecoveryChecked`。迁移 `AddVideoDetailsAndChapters` 为 `Videos` 增加 `Description`、`PublishedDate`、`DetailsUpdatedAtUtc`，并创建 `VideoChapters` 表（按 `VideoId`、`Position` 关联章节，删除视频时级联删除）。迁移 `AddJobSteps` 新增 `JobSteps`，迁移 `AddTemplateLibrary` 曾新增 `Templates`。迁移 `AddTranscriptionJobs` 为 `DownloadJobs` 增加 `Kind`（旧行默认 0 = Download）、`TranscriptionVadFilter`、`TranscriptionUseBatched`、`TranscriptionOutputPath`，为转录任务提供持久化选项与结果路径。迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 删除已废弃的 `Templates` 表，并为 `DownloadJobs` 增加带默认值的 `TranscriptionModel` / `TranscriptionLanguage`；已有播放列表的模板正文与历史任务保持不变。`PlaylistRepository.UpdateVideoDetailsAsync` 在一次 `SaveChanges` 中更新视频字段并移除旧章节、插入新章节；`GetByIdWithItemsAsync` 读取章节供列表详情映射。`JobRepository.UpdateProgressAsync` 按约 250ms 的节流频率更新任务和条目的进度 / ETA；任务终态、取消、重试、手动状态变更和移除都使用短 DbContext，不跨操作持有上下文。任务结束、失败、取消或中断时会清理条目上的进度快照。后续迁移 `CleanupLegacyJobModel` 移除 `DownloadJobs.Kind` / `JobSteps.LogPath` 并补齐旧单步骤任务；迁移 `AddAppDataVersion` 创建 `AppDataStates` 版本账本。
+
+
 
 ## 9. LLM 与字幕流水线
 

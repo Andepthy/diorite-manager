@@ -1,5 +1,7 @@
+using DioriteManager.Application.Backups;
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Application.Downloads;
+using DioriteManager.Application.Data;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
@@ -7,6 +9,7 @@ using DioriteManager.Application.Synchronization;
 using DioriteManager.Application.Thumbnails;
 using DioriteManager.Application.Transcription;
 using DioriteManager.Infrastructure.Processes;
+using DioriteManager.Infrastructure.Backups;
 using DioriteManager.Infrastructure.Downloads;
 using DioriteManager.Infrastructure.Logging;
 using DioriteManager.Infrastructure.Persistence;
@@ -53,8 +56,10 @@ public static class InfrastructureServiceCollectionExtensions
         });
 
         services.AddSingleton<DatabaseInitializer>();
+        services.AddSingleton<IAppDataUpgradeService, AppDataUpgradeService>();
         services.AddSingleton<IPlaylistRepository, PlaylistRepository>();
         services.AddSingleton<IJobRepository, JobRepository>();
+        services.AddSingleton<IAppBackupService, FileAppBackupService>();
         services.AddSingleton<IAppSettingsService>(_ =>
             new JsonAppSettingsService(Path.Combine(appDataDirectory, "appsettings.json")));
         services.AddSingleton<IProcessRunner, ProcessRunner>();

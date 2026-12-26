@@ -352,6 +352,22 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.ToTable("VideoChapters", (string)null);
                 });
 
+            modelBuilder.Entity("DioriteManager.Infrastructure.Persistence.AppDataState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DataVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AppDataStates", (string)null);
+                });
+
             modelBuilder.Entity("DioriteManager.Core.Jobs.DownloadJob", b =>
                 {
                     b.HasOne("DioriteManager.Core.Playlists.PlaylistItem", null)
