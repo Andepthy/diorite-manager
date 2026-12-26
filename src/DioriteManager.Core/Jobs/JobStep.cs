@@ -24,8 +24,8 @@ public enum JobStepStatus
 }
 
 /// <summary>
-/// One concrete operation inside a task attempt. A unified workflow stores every user-selected
-/// stage up front in execution order; legacy single-stage tasks have one step.
+/// One concrete operation inside a task attempt. Every task stores all selected stages
+/// up front in execution order.
 /// </summary>
 public sealed class JobStep
 {
@@ -45,13 +45,11 @@ public sealed class JobStep
 
     public string? ErrorSummary { get; set; }
 
-    public string? LogPath { get; set; }
-
     public DateTimeOffset? StartedAtUtc { get; set; }
 
     public DateTimeOffset? FinishedAtUtc { get; set; }
 
-    public void Begin(DateTimeOffset startedAtUtc, string logPath)
+    public void Begin(DateTimeOffset startedAtUtc)
     {
         if (Status != JobStepStatus.Queued)
         {
@@ -60,7 +58,6 @@ public sealed class JobStep
 
         Status = JobStepStatus.Running;
         StartedAtUtc = startedAtUtc;
-        LogPath = logPath;
         ExitCode = null;
         ErrorSummary = null;
         FinishedAtUtc = null;
@@ -129,6 +126,5 @@ public sealed record JobStepSummary(
     string ToolName,
     int? ExitCode,
     string? ErrorSummary,
-    string? LogPath,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? FinishedAtUtc);

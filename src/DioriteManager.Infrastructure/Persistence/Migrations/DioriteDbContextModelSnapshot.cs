@@ -43,11 +43,6 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<long?>("FinishedAtUtc")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("Kind")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(0);
-
                     b.Property<string>("LogPath")
                         .HasMaxLength(1024)
                         .HasColumnType("TEXT");
@@ -138,10 +133,6 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid>("JobId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("LogPath")
-                        .HasMaxLength(1024)
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Sequence")

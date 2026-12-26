@@ -894,9 +894,7 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18,14"
-                    Tag="{x:Bind}"
-                    Loaded="OnJobCardLoaded">
+                    Padding="18,14">
                     <StackPanel Spacing="8">
                       <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
@@ -971,16 +969,13 @@
                           AutomationProperties.Name="查看任务日志" />
                         <Button
                           Grid.Column="3"
-                          Width="34"
-                          Height="34"
-                          Padding="0"
+                          Content="删除"
                           Tag="{x:Bind}"
-                          Click="OnJobMoreActionsClick"
+                          Click="OnDeleteJobClick"
+                          IsEnabled="{x:Bind CanDelete, Mode=OneWay}"
                           VerticalAlignment="Center"
-                          AutomationProperties.Name="更多任务操作"
-                          ToolTipService.ToolTip="更多操作">
-                          <FontIcon Glyph="&#xE712;" FontSize="14" />
-                        </Button>
+                          AutomationProperties.Name="删除任务和日志"
+                          ToolTipService.ToolTip="删除任务和日志" />
                       </Grid>
 
                       <TextBlock
@@ -1014,59 +1009,6 @@
                       </StackPanel>
 
                       <Grid>
-                        <Button
-                          HorizontalAlignment="Left"
-                          Content="{x:Bind StepsHeader, Mode=OneWay}"
-                          Visibility="{x:Bind HasSteps, Mode=OneWay}"
-                          Padding="10,4"
-                          MinHeight="32"
-                          AutomationProperties.Name="查看任务步骤">
-                          <Button.Flyout>
-                            <Flyout Placement="BottomEdgeAlignedLeft">
-                              <StackPanel Spacing="8" MinWidth="400" MaxWidth="620">
-                                <TextBlock
-                                  Text="步骤详情"
-                                  Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <ItemsControl ItemsSource="{x:Bind Steps, Mode=OneWay}">
-                                  <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:JobStepListItemViewModel">
-                                      <Grid ColumnSpacing="12" Padding="0,4">
-                                        <Grid.ColumnDefinitions>
-                                          <ColumnDefinition Width="*" />
-                                          <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="2">
-                                          <TextBlock
-                                            Text="{x:Bind DisplayText}"
-                                            Style="{StaticResource BodyTextBlockStyle}" />
-                                          <TextBlock
-                                            Text="{x:Bind ExitCodeText}"
-                                            Visibility="{x:Bind HasExitCode}"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            Style="{StaticResource CaptionTextBlockStyle}" />
-                                          <TextBlock
-                                            Text="{x:Bind ErrorSummary}"
-                                            Visibility="{x:Bind HasErrorSummary}"
-                                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <Button
-                                          Grid.Column="1"
-                                          Content="查看步骤日志"
-                                          Tag="{x:Bind}"
-                                          Click="OnViewStepLogClick"
-                                          Visibility="{x:Bind HasLog}"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="查看步骤日志" />
-                                      </Grid>
-                                    </DataTemplate>
-                                  </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                              </StackPanel>
-                            </Flyout>
-                          </Button.Flyout>
-                        </Button>
                         <StackPanel
                           Orientation="Horizontal"
                           HorizontalAlignment="Right"

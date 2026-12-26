@@ -7,13 +7,11 @@ public interface IJobLogWriter
 {
     string GetLogPath(Guid jobId);
 
-    string GetStepLogPath(Guid jobId, Guid stepId);
-
     Task AppendAsync(string logPath, string content, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes all app-owned logs for one job: its task log file and its dedicated
-    /// step-log directory. Paths are derived from the job id under the configured log
+    /// Deletes all app-owned logs for one job: its task log file and the obsolete
+    /// per-job log directory left by older versions. Paths are derived from the job id under the configured log
     /// root, never from a database path. Missing logs count as success (idempotent).
     /// </summary>
     Task<JobLogDeletionResult> DeleteJobLogsAsync(

@@ -1,17 +1,5 @@
 namespace DioriteManager.Core.Jobs;
 
-public enum JobKind
-{
-    /// <summary>Legacy single-stage download attempt.</summary>
-    Download = 0,
-
-    /// <summary>Legacy standalone transcription attempt.</summary>
-    Transcription = 1,
-
-    /// <summary>Unified task whose selected stages are stored as ordered JobSteps.</summary>
-    Workflow = 2
-}
-
 /// <summary>
 /// Options captured for one faster-whisper transcription step. Model and language are
 /// user-selectable; device, compute type and decoding settings use the verified defaults.

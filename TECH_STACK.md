@@ -40,7 +40,7 @@
 | 后台通信 | `System.Threading.Channels` | 任务队列与后台工作者之间的异步通信 |
 | 并发控制 | `Task`、`async/await`、`SemaphoreSlim` | 控制任务生命周期及不同任务类型的并发数 |
 | 外部程序 | `System.Diagnostics.Process` | 启动、监控和终止本机工具 |
-| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务有运行日志（`logs/jobs/{jobId}.log`），每个 JobStep 有步骤日志（`logs/jobs/{jobId}/{stepId}.log`）；下载输出按行追加，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新；系统关联打开前解析打包虚拟路径的真实物理路径；日志页无手动刷新按钮，由任务事件自动更新；删除终态任务会同时删除任务日志、步骤日志及该任务的专属日志目录，失败时保留数据库记录可重试；日志筛选 / 搜索尚未实现 |
+| 日志 | `Microsoft.Extensions.Logging` + 文件日志 | 每个任务只有一份运行日志（`logs/jobs/{jobId}.log`），包含全部步骤，不再有步骤日志；下载输出按行追加并折叠终端式回车刷新，日志窗口以等宽不换行、可水平滚动（Shift + 滚轮使用 `ChangeView` 原生动画，每次约 3 行）的方式查看末尾片段，并在任务运行中自动刷新；系统关联打开前解析打包虚拟路径的真实物理路径；日志页无手动刷新按钮，由任务事件自动更新；删除终态任务会同时删除任务日志并清理旧版本同名目录，失败时保留数据库记录可重试；日志筛选 / 搜索尚未实现 |
 | 语音转录 | 本机 `faster-whisper-xxl` 1.1.1 + `ProcessRunner` | 模型下拉含 16 个支持项（默认 `large-v3-turbo`），语言可自由输入（默认 `en`，留空自动检测），CUDA、`float16`、`transcribe`、`--sentence`、`silero_v5_fw` VAD、beam 5 / best_of 5 / temperature 0、`--print_progress`、`--output_format srt`；默认 `--batched` 可关闭，VAD 可开关；作为统一任务的可选步骤，可在创建时与下载一起勾选，由同一任务在下载完成后自动接续；输出先到暂存目录并校验为 SRT，再放到字幕目录 `{Code}.srt`，已存在则跳过；仅对已知 `0xC0000409` + 非空 SRT 容错为有警告成功 |
 | 统一任务编排 | WinUI 原生 `SelectorBar` + 有序 `JobSteps` 工作流 | “创建任务”用一个对话框的下载 / 转录 / 翻译步骤页一次性设置；“将执行：下载 → 转录”摘要与“创建”按钮共享。创建时原子写入全部所选步骤，下载成功自动转交转录 worker，全部所选步骤成功才完成任务，失败 / 取消 / 中断后的后续步骤明确标记未执行。翻译页目前仅 WIP 占位并被创建校验拒绝 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知；业务成功 / 信息提示约 4 秒、错误约 6 秒自动关闭，也可手动关闭；设置自动保存成功静默、“设置已保存”不弹出，仅设置错误提示；不引入系统 Toast 依赖 |
@@ -108,12 +108,12 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
 | 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；旧 codec / 质量列保留用于旧任务回退 |
-| 任务步骤与尝试记录 | SQLite | 新任务使用 `DownloadJobs.Kind=Workflow`，在其 `JobSteps` 中按 `Sequence` 原子写入全部所选步骤（Download / Transcribe；Translate 枚举预留但不可执行），由同一任务行保存聚合状态、VAD / batched、模型、语言和转录输出路径。历史 `Kind=Download` / `Kind=Transcription` 单步骤行继续兼容。重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的同 `Kind` 行并重建原步骤类型；状态变更、恢复、`SucceededWithWarning`、`Skipped` 和专属日志路径均已落库；旧任务不回填，独立 JobAttempt / 通用事件总线仍为规划项。迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 增加模型 / 语言列并删除模板库表 |
+| 任务步骤与尝试记录 | SQLite | 所有任务不再有 `JobKind`；每个任务在其 `JobSteps` 中按 `Sequence` 原子写入全部所选步骤（Download / Transcribe；Translate 枚举预留但不可执行），由同一任务行保存聚合状态、VAD / batched、模型、语言和转录输出路径。重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的新任务行并重建原步骤类型；步骤只用于执行编排与状态摘要，不再有步骤日志路径。迁移 `CleanupLegacyJobModel` 把旧单步骤任务补成一步任务，并删除 `DownloadJobs.Kind`、`JobSteps.LogPath`；独立 JobAttempt / 通用事件总线仍为规划项 |
 | 模板文本 | SQLite（仅播放列表字段） | 简介文本模板与 LLM 翻译提示词直接保存在 `Playlist.DescriptionTemplate` / `TranslationPromptTemplate`；不设独立模板库、套用关系或 `Templates` 表。迁移会删除遗留表，保留播放列表文本与占位符渲染 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
-| 完整任务日志 | 文件系统 | 每个任务单独日志文件；数据库只存路径和摘要。日志页删除终态任务时一并删除任务日志、步骤日志与专属日志目录；查看器通过共享读取获取末尾片段，运行中按约 0.7 秒刷新 |
+| 完整任务日志 | 文件系统 | 每个任务只有一份完整日志文件；数据库只存路径和摘要。日志页删除终态任务时删除任务日志并清理旧版本同名目录；查看器通过共享读取获取末尾片段，运行中按约 0.7 秒刷新 |
 
 建议数据目录（最终名称可调整）：
 
@@ -132,7 +132,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 用户指定的工作目录应独立于应用数据目录，例如 `D:\Videos\`，并由用户在设置中配置。
 
-当前工作集：步骤队列按工具类别拆分，下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；转录队列是容量 16 的有界 `Channel<Guid>`，1 个 worker，互不占用。统一任务 `Download → Transcribe` 的下载步骤成功并提交后，同一 job id 自动放入转录队列，任务保持 `Running`；全部所选步骤成功才 `Completed`，失败 / 取消 / 中断的未开始后续步骤 `Skipped`。进度数据库写入节流约 250ms，多流下载的进度保持单调不回退；转录不伪造百分比。完整 stdout / stderr 记录在每任务 / 步骤日志文件中，数据库只保存路径和摘要；任务日志按阶段追加 `Stage completed: Download` / `Next step: Transcribe`，步骤日志各自独立。每个实际工具阶段持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`，停在阶段之间的任务可立即收尾；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的同 `Kind` 尝试行并重建原步骤类型后再入首个阶段队列。启动时对中断下载任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功；中断发生在转录阶段只提示字幕未确认并允许重试。
+当前工作集：步骤队列按工具类别拆分，下载队列是容量 64 的有界 `Channel<Guid>`，应用进程内 2 个 worker；转录队列是容量 16 的有界 `Channel<Guid>`，1 个 worker，互不占用。统一任务 `Download → Transcribe` 的下载步骤成功并提交后，同一 job id 自动放入转录队列，任务保持 `Running`；全部所选步骤成功才 `Completed`，失败 / 取消 / 中断的未开始后续步骤 `Skipped`。进度数据库写入节流约 250ms，多流下载的进度保持单调不回退；转录不伪造百分比。完整 stdout / stderr 只记录在每任务一个日志文件中，数据库只保存路径和摘要；任务日志按阶段追加 `Stage completed: Download` / `Next step: Transcribe`。每个实际工具阶段持有独立的联动 `CancellationTokenSource`：取消走 `Running → CancelRequested → Cancelled` 并终止进程树，排队中取消直接变 `Cancelled`，停在阶段之间的任务可立即收尾；重试仅接受 `Failed` / `Cancelled` / `Interrupted`，插入新的任务尝试行并重建原步骤类型后再入首个阶段队列。启动时对中断下载任务做轻量候选输出 / `.part` 检查并记录备注，不自动判定成功；中断发生在转录阶段只提示字幕未确认并允许重试。
 
 ## 5. 外部工具集成约定
 

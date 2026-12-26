@@ -163,56 +163,12 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
     public static string BuildFormatSelector(DownloadJobOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var explicitSelector = TryBuildExplicitFormatSelector(options);
-        if (explicitSelector is not null)
-        {
-            return explicitSelector;
-        }
-
-        var videoCodec = options.VideoCodec switch
-        {
-            DownloadVideoCodec.Vp9 => "vp9",
-            DownloadVideoCodec.Avc1 => "avc1",
-            _ => "av01"
-        };
-        var audioCodec = options.AudioCodec == DownloadAudioCodec.Mp4a ? "mp4a" : "opus";
-        var height = options.VideoQuality switch
-        {
-            DownloadVideoQuality.QuadHd1440p60 => 1440,
-            DownloadVideoQuality.UltraHd2160p60 => 2160,
-            _ => 1080
-        };
-        var audioBitrateLimit = options.AudioQuality == DownloadAudioQuality.Low ? 64 : 128;
-
-        var videoBest = $"bestvideo[vcodec^={videoCodec}][height<={height}][fps>=50]";
-        var videoFallback = $"bestvideo[vcodec^={videoCodec}][height<={height}]";
-        var audioBest = $"bestaudio[acodec^={audioCodec}][abr<={audioBitrateLimit}]";
-        var audioFallback = $"bestaudio[acodec^={audioCodec}]";
-
-        if (options.IncludeVideoStream && options.IncludeAudioStream)
-        {
-            return $"{videoBest}+{audioBest}/{videoBest}+{audioFallback}/" +
-                   $"{videoFallback}+{audioBest}/{videoFallback}+{audioFallback}/" +
-                   $"best[height<={height}]/best";
-        }
-
-        if (options.IncludeVideoStream)
-        {
-            return $"{videoBest}/{videoFallback}/best[height<={height}]";
-        }
-
-        if (options.IncludeAudioStream)
-        {
-            return $"{audioBest}/{audioFallback}/bestaudio";
-        }
-
-        throw new InvalidOperationException("下载视频时至少需要选择视频流或音频流。");
+        return TryBuildExplicitFormatSelector(options)
+            ?? throw new InvalidOperationException("下载视频前必须从实时探测结果中选择可用的视频流 / 音频流格式。");
     }
 
     /// <summary>
-    /// New tasks persist exact format ids selected from the live yt-dlp format probe.
-    /// Missing ids are only allowed for legacy queued tasks created before that feature;
-    /// those fall back to the old codec/quality selector.
+    /// Builds the exact yt-dlp format selector from ids chosen in the live format probe.
     /// </summary>
     public static string? TryBuildExplicitFormatSelector(DownloadJobOptions options)
     {

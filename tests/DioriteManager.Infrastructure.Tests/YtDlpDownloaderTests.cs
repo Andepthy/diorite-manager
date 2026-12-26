@@ -29,7 +29,9 @@ public sealed class YtDlpDownloaderTests : IDisposable
                 VideoQuality = DownloadVideoQuality.FullHd1080p60,
                 IncludeAudioStream = true,
                 AudioCodec = DownloadAudioCodec.Opus,
-                AudioQuality = DownloadAudioQuality.Medium
+                AudioQuality = DownloadAudioQuality.Medium,
+                VideoFormatId = "137",
+                AudioFormatId = "140"
             },
             @"C:\Tools\yt-dlp.exe");
 
@@ -45,10 +47,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Assert.Equal("https://www.youtube.com/watch?v=abc", arguments[^1]);
         Assert.Equal("png", arguments[arguments.ToList().IndexOf("--convert-thumbnails") + 1]);
         var format = arguments[arguments.ToList().IndexOf("-f") + 1];
-        Assert.Contains("vcodec^=av01", format);
-        Assert.Contains("height<=1080", format);
-        Assert.Contains("fps>=50", format);
-        Assert.Contains("acodec^=opus", format);
+        Assert.Equal("137+140", format);
     }
 
     [Fact]
@@ -103,7 +102,11 @@ public sealed class YtDlpDownloaderTests : IDisposable
             "https://www.youtube.com/watch?v=fake-download-id",
             "fake-download-id",
             _tempDirectory,
-            new DownloadJobOptions(),
+            new DownloadJobOptions
+            {
+                VideoFormatId = "137",
+                AudioFormatId = "140"
+            },
             FakeProcessLocator.ExecutablePath);
 
         var result = await downloader.DownloadAsync(request, progress.Add, outputLines.Add);
@@ -143,6 +146,8 @@ public sealed class YtDlpDownloaderTests : IDisposable
 
         var unsafeId = new DownloadJobOptions { VideoFormatId = "313+best", AudioFormatId = "251" };
         Assert.Null(YtDlpDownloader.TryBuildExplicitFormatSelector(unsafeId));
+        Assert.Throws<InvalidOperationException>(() =>
+            YtDlpDownloader.BuildFormatSelector(new DownloadJobOptions()));
     }
 
     [Fact]

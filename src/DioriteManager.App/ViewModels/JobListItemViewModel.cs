@@ -9,16 +9,13 @@ public sealed partial class JobListItemViewModel : ObservableObject
     private string _stepsSummary = string.Empty;
     private int? _exitCode;
 
-    public JobListItemViewModel(DownloadJobSummary summary, IReadOnlyList<JobStepSummary>? steps = null)
+    public JobListItemViewModel(DownloadJobSummary summary, IReadOnlyList<JobStepSummary> steps)
     {
         Id = summary.Id;
-        Kind = summary.Kind;
-        Steps = [];
         Apply(summary, steps);
     }
 
     public Guid Id { get; }
-    public JobKind Kind { get; }
 
     [ObservableProperty]
     public partial string VideoTitle { get; set; }
@@ -65,28 +62,26 @@ public sealed partial class JobListItemViewModel : ObservableObject
     [ObservableProperty]
     public partial bool HasLog { get; set; }
 
-    [ObservableProperty]
-    public partial IReadOnlyList<JobStepListItemViewModel> Steps { get; set; }
-
-    public string MetadataText => $"{_stepsSummary} · {CreatedText}";
-    public string StepsHeader => $"步骤详情（{Steps.Count}）";
+    public string MetadataText => string.IsNullOrEmpty(_stepsSummary)
+        ? CreatedText
+        : $"{_stepsSummary} · {CreatedText}";
     public string StatusAutomationText => _exitCode.HasValue
         ? $"状态：{StatusText}，退出码 {_exitCode.Value}"
         : $"状态：{StatusText}";
 
-    public bool HasSteps => Steps.Count > 0;
     public bool HasEta => !string.IsNullOrWhiteSpace(EtaText);
     public bool HasErrorSummary => !string.IsNullOrWhiteSpace(ErrorSummary);
 
-    public void Apply(DownloadJobSummary summary, IReadOnlyList<JobStepSummary>? steps = null)
+    public void Apply(DownloadJobSummary summary, IReadOnlyList<JobStepSummary> steps)
     {
         ArgumentNullException.ThrowIfNull(summary);
+        ArgumentNullException.ThrowIfNull(steps);
         if (summary.Id != Id)
         {
             throw new ArgumentException("Job summary ID does not match this item.", nameof(summary));
         }
 
-        var orderedSteps = steps?.OrderBy(step => step.Sequence).ToList() ?? [];
+        var orderedSteps = steps.OrderBy(step => step.Sequence).ToList();
         var activeStep = orderedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Running)
             ?? orderedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
         VideoTitle = string.IsNullOrWhiteSpace(summary.VideoTitle) ? "(未知标题)" : summary.VideoTitle;
@@ -95,7 +90,7 @@ public sealed partial class JobListItemViewModel : ObservableObject
         ProgressValue = summary.ProgressPercent ?? 0;
         ShowProgress = summary.Status is DownloadJobStatus.Running or DownloadJobStatus.CancelRequested &&
                        summary.ProgressPercent.HasValue &&
-                       (activeStep?.StepType is null or JobStepType.Download);
+                       activeStep?.StepType == JobStepType.Download;
         EtaText = summary.EtaText is { Length: > 0 } eta ? $"ETA {eta}" : string.Empty;
         ErrorSummary = summary.ErrorSummary ?? string.Empty;
         LogPath = summary.LogPath;
@@ -110,27 +105,12 @@ public sealed partial class JobListItemViewModel : ObservableObject
         HasLog = !string.IsNullOrWhiteSpace(summary.LogPath);
         _exitCode = summary.ExitCode;
 
-        var nextSteps = orderedSteps
-            .Select(step => new JobStepListItemViewModel(step, summary.AttemptNumber))
-            .ToList();
-        if (!Steps.SequenceEqual(nextSteps))
-        {
-            Steps = nextSteps;
-        }
-
-        _stepsSummary = nextSteps.Count == 0
-            ? summary.Kind switch
-            {
-                JobKind.Transcription => "转录",
-                JobKind.Workflow => "任务",
-                _ => "下载"
-            }
-            : string.Join("、", nextSteps.Select(step => step.StepTitle).Distinct());
+        _stepsSummary = string.Join(
+            "、",
+            orderedSteps.Select(step => FormatStepTitle(step.StepType)).Distinct());
 
         OnPropertyChanged(nameof(MetadataText));
-        OnPropertyChanged(nameof(StepsHeader));
         OnPropertyChanged(nameof(StatusAutomationText));
-        OnPropertyChanged(nameof(HasSteps));
         OnPropertyChanged(nameof(HasEta));
         OnPropertyChanged(nameof(HasErrorSummary));
     }
@@ -142,13 +122,13 @@ public sealed partial class JobListItemViewModel : ObservableObject
         DownloadJobStatus.Pending or DownloadJobStatus.Queued => "排队中",
         DownloadJobStatus.Running when activeStep is { Status: JobStepStatus.Queued } =>
             $"等待{FormatStepTitle(activeStep.StepType)}",
-        DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Download ||
-                                       (activeStep is null && summary.Kind != JobKind.Transcription) =>
+        DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Download =>
             summary.ProgressPercent.HasValue
             ? $"下载中 ({summary.ProgressPercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)"
             : "下载中",
         DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Translate => "翻译中",
-        DownloadJobStatus.Running => "转录中",
+        DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Transcribe => "转录中",
+        DownloadJobStatus.Running => "运行中",
         DownloadJobStatus.CancelRequested => "正在取消…",
         DownloadJobStatus.Completed => "已完成",
         DownloadJobStatus.Failed => "失败",

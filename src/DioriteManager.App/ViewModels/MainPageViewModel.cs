@@ -633,7 +633,8 @@ public sealed partial class MainPageViewModel : ObservableObject
             var desiredJobs = summaries
                 .Select(summary => (
                     summary,
-                    steps: (IReadOnlyList<JobStepSummary>?)stepsByJob.GetValueOrDefault(summary.Id)))
+                    steps: stepsByJob.GetValueOrDefault(summary.Id)
+                        ?? throw new InvalidOperationException($"任务 {summary.Id} 缺少步骤记录。")))
                 .ToList();
             KeyedCollectionReconciler.Reconcile(
                 Jobs,

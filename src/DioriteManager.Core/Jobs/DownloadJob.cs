@@ -129,8 +129,7 @@ public static class DownloadJobValidation
 }
 
 /// <summary>
-/// Historical entity name; one row represents one user-requested task attempt.
-/// A workflow task can contain download, transcription and future stages as JobSteps.
+/// One row represents one user-requested task attempt; its selected stages are JobSteps.
 /// </summary>
 public sealed class DownloadJob
 {
@@ -145,13 +144,6 @@ public sealed class DownloadJob
     public DownloadJobStatus Status { get; set; } = DownloadJobStatus.Queued;
 
     public DownloadJobOptions Options { get; set; } = new();
-
-    /// <summary>
-    /// Historical discriminator retained for existing rows. New user-requested tasks use
-    /// <see cref="JobKind.Workflow"/> and store their selected stages as <see cref="JobStep"/> rows.
-    /// Download / Transcription values are legacy single-stage attempts.
-    /// </summary>
-    public JobKind Kind { get; set; } = JobKind.Download;
 
     public bool TranscriptionVadFilter { get; set; } = true;
 
@@ -226,5 +218,4 @@ public sealed record DownloadJobSummary(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? FinishedAtUtc,
-    Guid? RetryOfJobId,
-    JobKind Kind = JobKind.Download);
+    Guid? RetryOfJobId);

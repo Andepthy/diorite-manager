@@ -140,7 +140,6 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.HasKey(j => j.Id);
 
             entity.Property(j => j.Status).HasConversion<int>();
-            entity.Property(j => j.Kind).HasConversion<int>().HasDefaultValue(JobKind.Download).IsRequired();
             entity.Property(j => j.TranscriptionVadFilter).HasDefaultValue(false).IsRequired();
             entity.Property(j => j.TranscriptionUseBatched).HasDefaultValue(false).IsRequired();
             entity.Property(j => j.TranscriptionModel)
@@ -197,7 +196,6 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.Property(step => step.Status).HasConversion<int>();
             entity.Property(step => step.ToolName).IsRequired().HasMaxLength(64);
             entity.Property(step => step.ErrorSummary).HasMaxLength(2048);
-            entity.Property(step => step.LogPath).HasMaxLength(PlaylistValidation.MaxPathLength);
             entity.Property(step => step.StartedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
             entity.Property(step => step.FinishedAtUtc).HasConversion(nullableDateTimeOffsetConverter);
 

@@ -14,9 +14,6 @@ public sealed class FileJobLogWriter : IJobLogWriter
 
     public string GetLogPath(Guid jobId) => Path.Combine(_logDirectory, jobId.ToString("N") + ".log");
 
-    public string GetStepLogPath(Guid jobId, Guid stepId) =>
-        Path.Combine(_logDirectory, jobId.ToString("N"), stepId.ToString("N") + ".log");
-
     public async Task AppendAsync(string logPath, string content, CancellationToken cancellationToken = default)
     {
         if (!Path.IsPathFullyQualified(logPath))
@@ -47,8 +44,7 @@ public sealed class FileJobLogWriter : IJobLogWriter
                 File.Delete(logPath);
             }
 
-            // Only the canonical directory owned by this job id is removed. This also
-            // cleans orphaned step logs that no longer have a matching JobSteps row.
+            // Remove the obsolete per-job directory left by older versions.
             var jobLogDirectory = Path.Combine(_logDirectory, jobId.ToString("N"));
             if (Directory.Exists(jobLogDirectory))
             {

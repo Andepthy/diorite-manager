@@ -202,13 +202,13 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 - 视频行菜单只有一个“创建任务”入口，旧的独立“转录字幕”入口、`CreateDownloadJobDialog` / `TranscriptionJobDialog` 和 `TranscriptionJobEditorViewModel` 已移除。`CreateTaskDialog` + `TaskEditorViewModel` 使用 WinUI 原生 `TabView`（不可关闭、不可拖动）组织“下载 / 转录 / 翻译”三个步骤页，底部共享“将执行：…”摘要和唯一的“创建”按钮。对话框移除顶部说明句与转录页的来源 / 输出摘要、模型说明卡片、成功提示长文案，以及翻译页的“WIP · 后续补充”边框；只保留必要的控件与错误提示。
 - 下载阶段是否加入任务由三个下载内容复选框中至少一个决定；三项均不勾选时跳过下载步骤。转录页由“转录视频为字幕”复选框（默认关闭）决定是否加入转录步骤，并可在同一对话框设置模型、语言、VAD 与 batched。模型使用原生 ComboBox 列出 16 个支持项（默认 `large-v3-turbo`，含 large-v1/v2/v3、medium、small、base、tiny 及其 `.en` 与 distil 系列）；语言是原生 TextBox，可填语言代码或英文名称，留空则自动检测。翻译页保留禁用的“翻译字幕（LLM）”复选框和未实现 InfoBar，明确说明 LLM Provider / 凭据 / 提示词执行尚未接入；核心校验 `TaskWorkflowValidation` 也会拒绝 `Translate=true`，不会创建不可执行的翻译步骤。
-- 任务至少选择一个步骤。所选步骤在 `DownloadJobService.CreateTaskAsync` 一次校验，用户选择写入一个 `Kind=Workflow` 的 `DownloadJob` 以及按 `Sequence` 排序的全部 `JobStep`（Download → Transcribe → Translate）；`TaskWorkflowOptions` 只在创建时传递选择，之后以已持久化步骤为准。下载步骤的选项继续保存在 `DownloadJob.Options`，转录 VAD / batched / 模型 / 语言保存在任务列；启用转录时创建前会解析 faster-whisper 可执行文件路径。UI 会保留关于源媒体的前提校验（下载媒体时使用新文件，未下载视频时要求已有本地媒体；字幕目录或视频代码无效时禁用创建并显示原因），但不再持续显示冗余说明文案。
+- 任务至少选择一个步骤。所选步骤在 `DownloadJobService.CreateTaskAsync` 一次校验，用户选择写入一个 `DownloadJob` 以及按 `Sequence` 排序的全部 `JobStep`（Download → Transcribe → Translate）；`TaskWorkflowOptions` 只在创建时传递选择，之后以已持久化步骤为准。下载步骤的选项继续保存在 `DownloadJob.Options`，转录 VAD / batched / 模型 / 语言保存在任务列；启用转录时创建前会解析 faster-whisper 可执行文件路径。UI 会保留关于源媒体的前提校验（下载媒体时使用新文件，未下载视频时要求已有本地媒体；字幕目录或视频代码无效时禁用创建并显示原因），但不再持续显示冗余说明文案。
 - 对话框的 `DialogRoot` 在 `Opened` 和窗口内容 `SizeChanged` 时把高度约束为 `Clamp(XamlRoot.Size.Height - 170, 240, 560)`，中段内容行使用 `*` + 竖向 ScrollViewer，下载格式探测状态集中在单一可见性分组中，消除加载完成后的多余间距。最小窗口高度下底部“将执行”摘要与“创建 / 取消”不被裁切，长表单内容可滚动到底部。
 - 下载内容：`DownloadVideo`（默认 true）、`DownloadThumbnail`（默认 true）、`DownloadDescription`（默认 true）。这里的“说明”是视频原始说明，不是由播放列表模板生成的简介。
 - 打开对话框后先异步调用 yt-dlp 探测当前视频的真实可用格式，不在代码中预置 codec / 质量枚举。探测命令为 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`；解析 `formats` 数组，把 `vcodec` / `acodec` 归一化为 codec 家族（如 `av01`、`vp9`、`avc1`、`opus`、`mp4a`），并保留真实的 `format_id`、分辨率、fps、码率、容器等字段。存在直接 HTTP(S) 格式时优先过滤掉 m3u8 等重复清单格式；只列出视频专用（无音频）和音频专用（无视频）格式，混合格式不用于分离流选择。
 - 视频流：`IncludeVideoStream`（默认 true）。codec 下拉只列出该视频实际存在的视频 codec；质量下拉随所选 codec 过滤，只列出该 codec 的真实分辨率 / fps / 容器 / 码率（含实际 `format_id`），默认选最高可用项。
 - 音频流：`IncludeAudioStream`（默认 true）。codec 与质量下拉同样来自该视频实际的音频格式，默认选最高可用码率项。某个方向没有独立格式时关闭对应开关并显示提示；探测失败时显示错误与“重新获取格式”，不预置假选项。
-- 新任务选择的结果保存为 `VideoFormatId` / `AudioFormatId`；下载时使用 `yt-dlp -f "<videoFormatId>+<audioFormatId>"`，仅音频流时为 `<audioFormatId>`，仅视频流时为 `<videoFormatId>`。旧的 `VideoCodec` / `VideoQuality` / `AudioCodec` / `AudioQuality` 列只用于旧版排队任务的回退选择，不再用于新任务选项。
+- 新任务选择的结果保存为 `VideoFormatId` / `AudioFormatId`；下载时使用 `yt-dlp -f "<videoFormatId>+<audioFormatId>"`，仅音频流时为 `<audioFormatId>`，仅视频流时为 `<videoFormatId>`。`VideoCodec` / `VideoQuality` / `AudioCodec` / `AudioQuality` 仅记录格式探测界面的筛选偏好；缺少精确 format id 时下载直接失败，不再回退旧选择器。
 - 验证：至少选择一个总步骤；只要包含下载阶段，就继续要求至少勾选一项下载内容（下载视频 / 缩略图 / 说明），勾选下载视频时至少启用视频流或音频流，并必须已从探测结果选择对应的精确 format id。需要下载视频的探测加载中或没有可用格式时“创建”按钮禁用；只创建缩略图 / 说明或仅转录任务不依赖该探测成功。关闭“下载视频”时，流开关与 codec / 质量选项禁用。选择转录但没有下载视频时仅允许使用已有的本地媒体。
 - 同一 `PlaylistItem` 同时只允许一个活动任务。对话框的“创建”按钮先持久化任务，再进入队列，不直接启动进程。
 - 选中步骤执行完成后才推进：下载 worker 在下载成功时先完成 Download 步骤、任务保持 `Running`、清空下载进度快照并向任务日志追加 `Stage completed: Download` / `Next step: Transcribe`，释放下载 worker 后把同一 job id 放入转录有界队列；转录 worker 启动下一步时才把 Transcribe 步骤从 `Queued` 改为 `Running`，完成最后一个所选步骤后任务才进入 `Completed`。两个 worker 各自独立并发容量，交接期间任务不占用下载槽位，等转录时仍计入“同一视频已有活动任务”。
@@ -220,9 +220,9 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 模板相关字段与占位符约定见 5.5。
 
-**日志页面**：左侧“日志”入口与页面标题保持文档既定名称，空态改为“还没有日志 / 任务运行后在这里查看日志”，不再使用“下载任务”的错误文案。展示最近 100 条任务（所有任务按创建时间倒序）；统一工作流的完整任务是一张卡片，不会拆成两条记录：标题行显示视频标题、状态图标、“查看日志”和“…”菜单；下方显示实际步骤名摘要（例如“下载、转录”）、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。`JobListItemViewModel` 从有序步骤推导运行中文案：下载步骤显示“下载中 (x%)”，交接等待时显示“等待转录”，转录运行显示“转录中”。状态图标固定占用 20 DIP 槽位，完成 / 失败使用与全局错误 InfoBar 相同的原生叠层符号（`F136` 圆底 + `F13E` / `F13D`，16 DIP，严重性主题色与反色前景），活动状态为 16 DIP `ProgressRing`。“步骤详情（N）”浮层按 `Sequence` 列出全部所选步骤：名称、状态（含“未执行”）、工具、退出码、错误摘要和独立“查看步骤日志”入口。没有步骤的旧任务仍保留“下载”或“转录”摘要并隐藏详情入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”（以新尝试重跑原任务所选的全部步骤）。**页面不提供手动刷新按钮**：任务创建、进度、阶段切换、取消 / 重试、完成与失败都会触发 `PlaylistChanged`，`OnDownloadJobsPlaylistChanged` 在日志页可见时通过 Dispatcher 自动重载（进入页面时先加载一次）。日志任务按 ID 增量协调并在原 `JobListItemViewModel` 上更新可观察状态，步骤列表仅在内容实际变化时替换；后台进度刷新不切换 `IsLoadingJobs` 整页遮罩。右键卡片和“…”打开同一菜单，“删除”仅对终态任务启用：经红色警示确认后删除数据库中的任务及其级联步骤，并实际删除该任务的任务日志与步骤日志目录；不改变播放列表条目状态，也不删除下载的视频或字幕。活动任务禁用该项。
+**日志页面**：左侧“日志”入口与页面标题保持文档既定名称，空态改为“还没有日志 / 任务运行后在这里查看日志”，不再使用“下载任务”的错误文案。展示最近 100 条任务（所有任务按创建时间倒序）；每个任务是一张卡片：标题行显示视频标题、状态图标、“查看日志”和“删除”按钮；下方显示步骤名摘要（例如“下载、转录”）、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。`JobListItemViewModel` 从有序步骤推导运行中文案：下载步骤显示“下载中 (x%)”，交接等待时显示“等待转录”，转录运行显示“转录中”。状态图标固定占用 20 DIP 槽位，完成 / 失败使用与全局错误 InfoBar 相同的原生叠层符号（`F136` 圆底 + `F13E` / `F13D`，16 DIP，严重性主题色与反色前景），活动状态为 16 DIP `ProgressRing`。步骤仅供内部编排，卡片不再提供“步骤详情”浮层或步骤日志入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”（以新尝试重跑原任务所选的全部步骤）。**页面不提供手动刷新按钮**：任务创建、进度、阶段切换、取消 / 重试、完成与失败都会触发 `PlaylistChanged`，`OnDownloadJobsPlaylistChanged` 在日志页可见时通过 Dispatcher 自动重载（进入页面时先加载一次）。日志任务按 ID 增量协调并在原 `JobListItemViewModel` 上更新可观察状态；后台进度刷新不切换 `IsLoadingJobs` 整页遮罩。卡片右上角直接显示“删除”按钮，仅对终态任务启用：经红色警示确认后删除数据库中的任务及其级联步骤，并实际删除该任务的任务日志（同时清理旧版本遗留的同名 jobId 目录）；不改变播放列表条目状态，也不删除下载的视频或字幕。活动任务禁用该项。
 
-“查看日志”打开专用的任务日志 `ContentDialog`（步骤日志共用同一窗口并改用“步骤日志 · 步骤名”标题）：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行；WinUI `ScrollViewer` 没有公开的 Shift+滚轮水平映射，所以内部日志内容区的 `PointerWheelChanged` 在 Shift 按下时将滚轮增量换算为约 3 行日志高度，累计到目标水平偏移并调用 `ChangeView(target, null, null, disableAnimation: false)`。保留 `ChangeView` 的原生动画（`ViewChanged.IsIntermediate` 为 true）与惯性过渡，连续滚轮按目标累计，标记 `Handled` 后不触发原生纵向滚动。`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。非删除用途的对话框按钮继续使用 WinUI `ContentDialog` 的原生 `DefaultButtonStyle` 与原生圆角，不覆写 `PrimaryButtonStyle` / `CloseButtonStyle`；删除确认仅对主操作使用前述原生派生危险样式，取消按钮保持中性原生样式并获得初始焦点。键盘、焦点和主题行为保持原生。
+“查看日志”打开专用的任务日志 `ContentDialog`：标题、等宽 Consolas 日志区、错误 `InfoBar`、运行中提示以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行；WinUI `ScrollViewer` 没有公开的 Shift+滚轮水平映射，所以内部日志内容区的 `PointerWheelChanged` 在 Shift 按下时将滚轮增量换算为约 3 行日志高度，累计到目标水平偏移并调用 `ChangeView(target, null, null, disableAnimation: false)`。保留 `ChangeView` 的原生动画（`ViewChanged.IsIntermediate` 为 true）与惯性过渡，连续滚轮按目标累计，标记 `Handled` 后不触发原生纵向滚动。`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。非删除用途的对话框按钮继续使用 WinUI `ContentDialog` 的原生 `DefaultButtonStyle` 与原生圆角，不覆写 `PrimaryButtonStyle` / `CloseButtonStyle`；删除确认仅对主操作使用前述原生派生危险样式，取消按钮保持中性原生样式并获得初始焦点。键盘、焦点和主题行为保持原生。
 
 **打包应用路径与外部打开**：MSIX 打包运行时，应用可把 `%LOCALAPPDATA%\DioriteManager` 别名读到包容器的 `LocalCache\Local`，但由 `Launcher.LaunchFileAsync` 启动的未打包查看器拿到的若是该别名，就会打开空的新文件。因此 `WinUIFileLauncher` 先通过 `FinalPathResolver`（对 `File.OpenHandle` 取得的文件句柄调用 `GetFinalPathNameByHandleW`）解析真实物理路径，再把物理路径封装为 `StorageFile` 交给系统关联。此逻辑同时用于日志、视频与字幕等通过 `IFileLauncher` 打开的文件，也保留数据库里的既有虚拟路径，不需要迁移用户数据。
 
@@ -288,30 +288,28 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 ### 5.4 Job 与 JobStep
 
-`Job` 表示一次用户请求的处理工作，例如“下载这个视频”或“执行完整字幕流程”。`JobStep` 表示其中一个具体步骤，例如下载、转录、翻译或导出。
+`Job` 表示一次用户请求的处理工作；`JobStep` 是同一任务内部按顺序执行的步骤，仅用于队列路由、状态、错误摘要和进度判断，不再是独立 UI 实体。每个任务创建 / 重试时都会原子写入至少一个步骤，不存在 `JobKind` 或单步骤特殊类型。
 
-当前落地的表是 `DownloadJobs`（实体 `DownloadJob`，迁移 `AddDownloadJobsAndVideoMetadata`；表名是历史名称）。新的“创建任务”把每个所选步骤一起写入同一个任务，用 `Kind=Workflow` 区分于旧版单步骤行：
+当前 `DownloadJobs` 表字段：
 
 - `Id`、`PlaylistId`、`PlaylistItemId`、`VideoId`。
-- `Kind`：新任务为 `Workflow`（值 2）；历史行保留 `Download`（0）或 `Transcription`（1）。新任务队列路由、步骤名称与状态文案以已加载的 `JobSteps` 为准，而不是按 `Kind` 拆任务。历史单步骤行保持可读、可取消、可重试和可删除。
 - `Status`：`Pending` / `Queued` / `Running` / `CancelRequested` / `Completed` / `Failed` / `Cancelled` / `Interrupted`。
-- `Options`（EF owned columns）：`DownloadVideo`、`DownloadThumbnail`、`DownloadDescription`、`IncludeVideoStream`、`VideoFormatId`、`IncludeAudioStream`、`AudioFormatId`。`VideoFormatId` / `AudioFormatId` 来自当次 yt-dlp 格式探测，是下载时使用的精确 format id；旧的 `VideoCodec` / `VideoQuality` / `AudioCodec` / `AudioQuality` 列仍保留，仅作为旧版排队任务的回退选择。
-- 转录字段：`AddTranscriptionJobs` 增加 `TranscriptionVadFilter`、`TranscriptionUseBatched`、`TranscriptionOutputPath`；迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 再增加 `TranscriptionModel`、`TranscriptionLanguage`（`TEXT`，默认 `large-v3-turbo` / `en`，兼容旧行）。任务创建时保存 VAD / batched / 模型 / 语言，转录步骤成功后保存目标 SRT 路径；不包含转录步骤的任务不使用它们。翻译尚无持久化选项列或可执行步骤。
+- `Options`（EF owned columns）：下载选项、探测时选择的 codec / quality 偏好，以及实时探测得到的精确 `VideoFormatId` / `AudioFormatId`。实际下载只使用精确 format id；缺少 id 时直接失败，不再回退旧 codec / quality 选择器。
+- 转录字段：VAD / batched、模型、语言和 `TranscriptionOutputPath`。任务创建时保存模型 / 语言等选项，转录步骤成功后保存目标 SRT 路径；不包含转录步骤的任务不使用它们。翻译尚无持久化选项列或可执行步骤。
 - `ProgressPercent`、`EtaText`、`ErrorSummary`、`LogPath`、`ExitCode`。
-- `AttemptNumber`、`RetryOfJobId`（重试产生的新行指向被重试的旧行）、`RecoveryChecked`（中断输出检查是否已记录）、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
+- `AttemptNumber`、`RetryOfJobId`、`RecoveryChecked`、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
 
-`DownloadJob` 对 `PlaylistItem` 使用级联删除，对 `Video` 使用 Restrict；删除播放列表条目或播放列表会一并级联删除其任务记录，磁盘上的完整日志文件不会随级联自动删除，只有从日志页显式删除终态任务时才会清理日志文件。
+迁移 `CleanupLegacyJobModel` 删除 `DownloadJobs.Kind`：旧 `Download` / `Transcription` 单步骤行在迁移时补成一条对应的 `JobStep`，无法还原步骤的零步骤旧 Workflow 行被清理。运行时代码不再读取旧 Kind、无步骤任务或旧格式选择器。
 
-当前重试模型：每次重试向 `DownloadJobs` 插入一条新的同 `Kind` 任务行，`AttemptNumber` 递增，`RetryOfJobId` 指向原任务，旧任务行保持 Failed / Cancelled / Interrupted 不被覆盖；任务中心同时展示这些尝试。创建任务时为新的 `DownloadJob` 在同一事务插入全部所选 `JobStep`；重试新 `Workflow` 尝试时克隆原任务的有序步骤类型（同一组下载 / 转录步骤）并重新开始整个所选流程，旧尝试和步骤保持不变。独立 `JobAttempt` 表和通用事件总线仍是规划项。
+当前 `JobSteps` 字段：
 
-当前已落地的 `JobSteps`（迁移 `AddJobSteps`）字段：
+- `Id`、`JobId`（FK 到 `DownloadJobs`，级联删除）、`StepType`（`Download` / `Transcribe`，并预留仅供规划校验拒绝的 `Translate`）、`Sequence`；同一 `(JobId, Sequence)` 唯一。
+- `Status`（`Queued` / `Running` / `Succeeded` / `SucceededWithWarning` / `Failed` / `Cancelled` / `Interrupted` / `Skipped`）、`ToolName`、`ExitCode`、`ErrorSummary`。`Skipped` 表示该步骤已选中但从未运行（前序失败、取消或中断）。
+- `StartedAtUtc`、`FinishedAtUtc`。步骤没有日志路径、进度百分比、输入 / 输出路径；转录结果路径保存在任务行 `TranscriptionOutputPath`。
 
-- `Id`、`JobId`（FK 到 `DownloadJobs`，级联删除）、`StepType`（`Download` / `Transcribe`，并预留仅供规划校验拒绝的 `Translate`）、`Sequence`；同一 `(JobId, Sequence)` 唯一。新的统一任务按流水线顺序保存 1–2 个实际可选步骤；旧行仍为单步骤。
-- `Status`（`Queued` / `Running` / `Succeeded` / `SucceededWithWarning` / `Failed` / `Cancelled` / `Interrupted` / `Skipped`）、`ToolName`（下载为 `yt-dlp`，转录为 `faster-whisper-xxl`）、`ExitCode`、`ErrorSummary`。`Skipped` 表示该步骤已选中但从未运行（前序失败、取消或中断），UI 显示“未执行”并保留原因；不等同成功或失败。
-- `LogPath`、`StartedAtUtc`、`FinishedAtUtc`。一次 yt-dlp 调用产生的媒体 / 缩略图 / 描述归这一下载步骤，不按输出文件拆步骤。没有步骤级 `ProgressPercent` / `InputPath` / `OutputPath`，进度仍以任务及播放列表条目上的快照为准，仅在下载步骤活动时写入；转录结果路径保存在任务行的 `TranscriptionOutputPath`。
+任务状态与步骤在同一 `SaveChanges` 中更新：创建 / 重试插入全部步骤为 `Queued`；worker 开始当前步骤时步骤 `Queued → Running`；普通成功 → `Succeeded`（退出码 0）；faster-whisper 已知退出异常且 SRT 有效 → `SucceededWithWarning`，失败 → `Failed`、用户取消 → `Cancelled`。下载成功后若下一步是 Transcribe，任务保持 `Running`，Download 步骤 `Succeeded`，清空下载进度，转录 worker 真正开始后 Transcribe 才变 `Running`；最后一个所选步骤成功时任务才 `Completed`。取消 / 中断把当前步骤记 `Cancelled` / `Interrupted`，未开始的后续步骤 `Skipped`。重试创建新任务行、递增尝试次数并克隆原任务的有序步骤类型，旧尝试和步骤保持不变。
 
-生命周期与任务状态在同一 `SaveChanges` 中更新：创建 / 重试插入全部步骤为 `Queued`；worker 开始当前步骤时步骤 `Queued → Running`、写入开始时间和专属日志路径；普通成功 → `Succeeded`（退出码 0）；faster-whisper 已知退出异常且 SRT 有效 → `SucceededWithWarning`（保留非零退出码和警告），失败 → `Failed`、用户取消 → `Cancelled`。下载步骤成功后若下一步是已选择的 Transcribe：任务保持 `Running`，Download 步骤 `Succeeded`，清空下载进度，交接后 Transcribe 步骤仍为 `Queued`，直到转录 worker 真正开始才变 `Running`；只有最后一个所选步骤成功时任务才记 `Completed`。运行中取消先只把任务标 `CancelRequested`，当前步骤仍 `Running` 直到进程真正结束；之后当前步骤 `Cancelled`，尚未开始的后续步骤 `Skipped`。启动恢复把 Running 步骤标 `Interrupted`、仍 `Queued` 的后续步骤标 `Skipped`，不把候选文件存在当作成功；中断发生在转录阶段不检查视频输出，只提示下载步骤已完成但字幕未确认完整 / 可重试。升级前已有的单步骤任务不补造步骤；升级前遗留的 Queued 任务真正开始执行时创建其第一条步骤。旧任务（`Kind=Download` / `Transcription`）仍可无步骤：卡片保留对应摘要并隐藏详情入口。步骤日志写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}\{stepId:N}.log`，任务日志仍保留 `logs/jobs/{jobId:N}.log`，统一工作流的顶层日志按阶段顺序追加。用户从日志卡片“删除”任务时，`DownloadJobService.DeleteJobAsync` 在任务状态转换 gate 下校验终态，然后调用 `IJobLogWriter.DeleteJobLogsAsync`：日志清理器只根据 job id 计算受控日志根目录下的规范路径，删除任务日志文件并递归删除这个任务专属的步骤日志目录（也覆盖孤立步骤日志），重复删除不存在的文件按成功处理；若日志被占用 / 无权限则返回失败且不进入数据库删除。日志清理成功后调用 `IJobRepository.DeleteAsync` 删除任务及级联步骤，返回失败或异常时提示「日志已删除但记录删除失败」并保留记录以便刷新 / 重试。不修改 PlaylistItem 状态。删除播放列表、移除视频仍是数据库级联删除，保留磁盘任务日志，确认文本和文档均明确说明。日志筛选 / 搜索仍未实现。
-
+每个任务只有一份完整日志 `logs/jobs/{jobId:N}.log`，包含所有阶段和任务摘要；不再写 `logs/jobs/{jobId}/{stepId}.log`，日志卡片也不再显示“步骤详情”或“查看步骤日志”。用户从卡片直接点“删除”时，`DownloadJobService.DeleteJobAsync` 在任务状态转换 gate 下校验终态，然后调用 `IJobLogWriter.DeleteJobLogsAsync`：删除任务日志并清理旧版本遗留的同名 jobId 目录，成功后调用 `IJobRepository.DeleteAsync` 删除任务及级联步骤。若日志被占用 / 无权限则返回失败且不删除数据库记录；若日志清理成功但数据库删除失败，提示「日志已删除但记录删除失败」并保留记录以便重试。删除不修改 PlaylistItem 状态；播放列表 / 视频级联删除仍保留磁盘日志。日志筛选 / 搜索仍未实现。
 ### 5.5 模板文本（无独立模板库）
 
 模板就是播放列表自己的两段文本：`Playlist.DescriptionTemplate`（视频简介模板）和 `Playlist.TranslationPromptTemplate`（LLM 翻译提示词）。编辑播放列表时直接编辑并保存文本快照，不再需要第二层名称、类型、时间戳或套用关系。先前的独立模板库（`Templates` 表、`Template` 实体、服务、仓储、导航页、编辑器下拉框与测试）已按维护者要求完整移除；迁移 `RemoveTemplateLibraryAndExtendTranscriptionOptions` 会删除 `Templates` 表，但不会改动已有播放列表中的模板文本。现有简介占位符渲染与复制规则保持不变。
@@ -535,9 +533,9 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 
 日志不能记录 API 密钥、授权令牌或用户不希望记录的敏感信息。日志写入失败时也不能递归触发无限异常。
 
-任务日志由 `FileJobLogWriter` 写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}.log`（打包运行时使用应用本地重定向目录）。已写入的内容包括 Job ID、Attempt、Tool、Started、步骤指针、Video ID、工作目录、选项摘要、运行中的 `[stdout]` / `[stderr]` 输出行、耗时、找到的输出文件数、Finished、Status、退出码与错误摘要；数据库 `DownloadJobs.LogPath` 保存路径。新任务的步骤日志写入 `logs\jobs\{jobId:N}\{stepId:N}.log`，包含 Job/Step ID、步骤类型与序号、Attempt、工具、开始 / 结束时间、输入摘要、流式输出行、耗时、输出数量、错误和步骤状态，路径保存在 `JobSteps.LogPath`。两类日志都包含同一份步骤输出（尚未做重复内容瘦身），不再在结尾重复追加整段 stdout / stderr。`YtDlpDownloader` 通过 `ProcessRunner` 逐行回调把输出交给 `DownloadJobService` 的单一泵，按当前已排队行成批追加；单任务流式正文上限为 `DownloadJobService.MaxStreamedOutputCharacters`（2,000,000 字符），达到后继续读取并丢弃后续输出行、写入 `output truncated` 标记，不会因截断日志而让下载任务失败；结尾先等待泵处理完所有行，再追加汇总和最终状态。`FileJobLogReader` 用 `FileShare.ReadWrite | FileShare.Delete` 共享读取末尾最多 200,000 个字符，因此活动任务仍在写时 UI 可以刷新，也允许删除日志文件。日志页删除终态任务时，`FileJobLogWriter.DeleteJobLogsAsync` 只从自身日志根目录按 job id 推导路径，先删任务日志，再删除 `logs/jobs/{jobId:N}/` 整个专属步骤日志目录；不使用数据库里可能失效 / 重定向的 LogPath 删除任意路径。删除遇到 `IOException` / `UnauthorizedAccessException` 返回失败提示并保留任务记录；成功和「日志已不存在」均视为成功。删除播放列表、移除视频目前保留磁盘任务日志。
+任务日志由 `FileJobLogWriter` 写入 `%LOCALAPPDATA%\DioriteManager\logs\jobs\{jobId:N}.log`（打包运行时使用应用本地重定向目录）。唯一日志按阶段记录 Job ID、Attempt、Tool、Started、Stage、Video ID、工作目录、选项摘要、运行中的 `[stdout]` / `[stderr]` 输出行、耗时、找到的输出文件数、Finished、Status、退出码与错误摘要；数据库 `DownloadJobs.LogPath` 保存路径。不再创建或记录步骤级日志。`YtDlpDownloader` 通过 `ProcessRunner` 逐行回调把输出交给 `DownloadJobService` 的单一泵，按当前已排队行成批追加；终端回车刷新只在日志中保留每路流最新一行。单任务流式正文上限为 `DownloadJobService.MaxStreamedOutputCharacters`（2,000,000 字符），达到后继续读取并丢弃后续输出行、写入 `output truncated` 标记。`FileJobLogReader` 用 `FileShare.ReadWrite | FileShare.Delete` 共享读取末尾最多 200,000 个字符。删除终态任务时，`FileJobLogWriter.DeleteJobLogsAsync` 按 job id 删除任务日志并清理旧版本遗留的同名目录；遇到 `IOException` / `UnauthorizedAccessException` 返回失败提示并保留任务记录。删除播放列表、移除视频保留磁盘任务日志。
 
-转录步骤使用同一日志泵：记录 `Kind: Workflow`（旧单步行为 `Transcription`）、源媒体、目标字幕、VAD / batched 等选项与 `Duration` / `Warning` / `Subtitle` / `Finished` / `Status` / `ExitCode`；faster-whisper 的 stdout / stderr 以同样前缀实时追加。失败时捕获 `InvalidDataException`（畸形 SRT）与一般异常，将摘要截断至 1800 字符并写入任务和步骤；取消或应用关闭时仍通过进程树终止与启动恢复区分 `Cancelled` / `Interrupted`。统一工作流的顶层日志先包含下载阶段，再在其后追加转录阶段；交接处写入 `Stage completed: Download`、`Next step: Transcribe`，因此任务日志窗口可以按顺序查看完整流水线，而每个步骤日志只保留自身输出。
+转录步骤使用同一日志泵：记录源媒体、目标字幕、VAD / batched 等选项与 `Duration` / `Warning` / `Subtitle` / `Finished` / `Status` / `ExitCode`；faster-whisper 的 stdout / stderr 以同样前缀实时追加到同一任务日志。失败时捕获 `InvalidDataException`（畸形 SRT）与一般异常，将摘要截断至 1800 字符并写入任务日志；取消或应用关闭时仍通过进程树终止与启动恢复区分 `Cancelled` / `Interrupted`。任务日志先包含下载阶段，再在其后追加转录阶段；交接处写入 `Stage completed: Download`、`Next step: Transcribe`，因此一个日志窗口可按顺序查看完整流水线。
 
 ## 12. 测试策略
 
@@ -589,7 +587,7 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
 3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、自动预取原始说明 / 发布日期 / 章节并支持手动刷新后备、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按 videoId 或二位代码定位真实文件）。
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
-5. 任务中心、状态、进度和日志 —— 已完成日志界面重做：卡片式任务列表、完成 / 活动 / 失败状态图标、步骤详情浮层、上下文删除任务及真实日志文件、等宽不换行日志窗口、运行中自动刷新、系统关联“打开文件”和下载期间真实逐行落盘；取消、重试和 JobStep / 步骤日志保留。日志筛选 / 搜索仍未实现。
+5. 任务中心、状态、进度和日志 —— 已完成日志界面重做：卡片式任务列表、完成 / 活动 / 失败状态图标、直接“删除”按钮及真实任务日志、等宽不换行日志窗口、运行中自动刷新、系统关联“打开文件”和下载期间真实逐行落盘；取消、重试和内部 JobStep 状态跟踪保留，步骤详情 / 步骤日志 UI 已移除。日志筛选 / 搜索仍未实现。
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
 7. 文本模板保存和一键复制 —— 已完成：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制。模板只保存在播放列表自身；独立的模板库页面、套用下拉框和 `Templates` 表已完整移除。
 
@@ -622,8 +620,8 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-019 | 转录复用 `DownloadJobs` + `JobSteps`，以 `Kind` / `StepType` 区分而不新建第二套任务表 | 复用已有队列状态机、重试链、删除、日志和历史展示；表/类名保留为历史名称，旧行迁移为 Download | Superseded by ADR-024 |
 | ADR-020 | 转录采用旧工作流的 faster-whisper 参数、跳过已有 SRT 和已知崩溃容错，但输出到现有字幕目录 `{Code}.srt` | 保留用户已验证的 GPU / 模型约定和异常退出语义，同时兼容现有英文字幕打开路径；暂存 + SRT 校验 + 不覆盖已有文件保证不写坏源字幕 | Accepted for MVP |
 | ADR-021 | 使用自定义 `Program.Main` + Windows App SDK `AppInstance` 重定向实现单实例，并以 InfoBar 的原生叠层符号统一任务状态图标 | 在创建窗口、DI 和数据库上下文之前判定实例，第二次启动不做无效初始化；原生符号避免自绘图标与全局通知在尺寸、形状和主题色上不一致 | Accepted for MVP |
-| ADR-022 | 日志页“移除”改名“删除”，删除终态任务时同时删除任务与步骤日志文件；所有删除 / 移除确认使用红色 critical 警示 | 任务日志是应用自有诊断文件，不应随数据库记录删除后成为无法管理的残留。先删文件再删记录可在文件被占用时保留可重试入口，路径仅从 job id 推导以避免任意文件删除；播放列表 / 视频删除仍保留磁盘日志 | Accepted for MVP |
+| ADR-022 | 日志页“移除”改名“删除”，删除终态任务时同时删除任务日志并清理旧版本步骤日志目录；所有删除 / 移除确认使用红色 critical 警示 | 任务日志是应用自有诊断文件，不应随数据库记录删除后成为无法管理的残留。先删文件再删记录可在文件被占用时保留可重试入口，路径仅从 job id 推导以避免任意文件删除；播放列表 / 视频删除仍保留磁盘日志 | Accepted for MVP |
 | ADR-023 | 删除确认统一由 `DestructiveConfirmationDialog` 提供红色 InfoBar，仅主操作使用红色原生派生按钮，取消保持中性并取得初始焦点 | 复用原生 ContentDialog 模板与 DefaultButtonStyle；`DefaultButton=None` 避免默认按钮被套用 Accent 蓝色、局部资源仅作用于红色主按钮，避免悬停将取消染红，也避免两个填充按钮同时竞争注意力或 Enter 默认执行破坏性操作 | Accepted for MVP |
-| ADR-024 | 一个“创建任务”统一选择并编排下载 / 转录步骤，新任务使用 `Kind=Workflow` 与多个有序 `JobStep`；翻译保留步骤占位但不可执行 | 用户要一次设置后自动完成整个流程；沿用现有 `JobSteps` 多行能力，无需改表或迁移，历史单步骤行继续兼容。下载成功后同一任务自动转交转录 worker；失败 / 取消 / 中断时未开始步骤明确标 `Skipped`，避免拆任务或伪造成功 | Accepted |
+| ADR-024 | 一个“创建任务”统一选择并编排下载 / 转录步骤，每个任务使用多个有序 `JobStep` 但只有一个任务日志；翻译保留步骤占位但不可执行 | 用户要一次设置后自动完成整个流程；`JobSteps` 只作内部编排和状态，日志与 UI 不再按步骤拆分。下载成功后同一任务自动转交转录 worker；失败 / 取消 / 中断时未开始步骤明确标 `Skipped`，避免拆任务或伪造成功 | Accepted |
 | ADR-025 | 完整移除独立模板库，模板只保存在播放列表的简介模板 / 翻译提示词文本中 | 简介文本本身就是模板，独立名称、类型、套用关系与 `Templates` 表是重复抽象。新增迁移删除该表，保留播放列表文本与现有占位符渲染 | Accepted |
 | ADR-026 | 设置自动保存成功保持静默、业务成功提示保留；输入焦点支持点击空白清除；转录模型可选、语言自由输入 | 自动保存每次成功都弹提示会造成噪声，因此仅抑制“设置已保存”；业务操作仍需明确反馈。空白点击不丢焦点是 WinUI 文本框的默认行为，需应用级指针行为补齐；faster-whisper-xxl 支持多模型与语言代码 / 英文名，固定默认值限制用户能力 | Accepted |

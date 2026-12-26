@@ -108,6 +108,7 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(1, handler.Calls);
         var log = logs.Get(created.JobId);
         Assert.Contains("Tool: yt-dlp", log);
+        Assert.Contains("Stage: Download", log);
         Assert.Contains("Exit code: 0", log);
         Assert.Contains("Status: Completed", log);
         Assert.Contains("[stdout] stdout line", log);
@@ -116,16 +117,12 @@ public sealed class DownloadJobServiceTests
         var completedStep = Assert.Single(repository.Steps.Values);
         Assert.Equal(JobStepStatus.Succeeded, completedStep.Status);
         Assert.Equal(0, completedStep.ExitCode);
-        Assert.NotNull(completedStep.LogPath);
-        Assert.Contains("Step ID:", logs.GetAt(completedStep.LogPath!));
-        Assert.Contains("Status: Succeeded", logs.GetAt(completedStep.LogPath!));
-        Assert.Contains("[stdout] stdout line", logs.GetAt(completedStep.LogPath!));
 
         await service.DisposeAsync();
     }
 
     [Fact]
-    public async Task InitializeAsync_CollapsesCarriageReturnUpdatesToLatestLineInTaskAndStepLogs()
+    public async Task InitializeAsync_CollapsesCarriageReturnUpdatesToLatestLineInTaskLog()
     {
         var repository = new InMemoryJobRepository();
         var logs = new MemoryLogWriter();
@@ -175,12 +172,6 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("[stdout] tail 90%", log);
         Assert.DoesNotContain("tail 10%", log);
 
-        var step = Assert.Single(repository.Steps.Values);
-        var stepLog = logs.GetAt(step.LogPath!);
-        Assert.Contains("[stdout] [download] 100% of 1.00MiB in 00:01", stepLog);
-        Assert.DoesNotContain("10.0%", stepLog);
-        Assert.Contains("[stdout] tail 90%", stepLog);
-        Assert.DoesNotContain("tail 10%", stepLog);
         await service.DisposeAsync();
     }
 
@@ -348,10 +339,8 @@ public sealed class DownloadJobServiceTests
         };
         Assert.True(await repository.AddAsync(job, [step]));
         await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
-        await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
         var otherJobId = Guid.NewGuid();
         await logs.AppendAsync(logs.GetLogPath(otherJobId), "other job log");
-        await logs.AppendAsync(logs.GetStepLogPath(otherJobId, Guid.NewGuid()), "other step log");
 
         repository.Jobs[job.Id].Status = DownloadJobStatus.Running;
         var active = await service.DeleteJobAsync(job.Id);
@@ -367,7 +356,6 @@ public sealed class DownloadJobServiceTests
         Assert.Empty(repository.Jobs);
         Assert.Empty(repository.Steps);
         Assert.False(logs.Exists(logs.GetLogPath(job.Id)));
-        Assert.False(logs.Exists(logs.GetStepLogPath(job.Id, step.Id)));
         Assert.True(logs.Exists(logs.GetLogPath(otherJobId)));
 
         var missing = await service.DeleteJobAsync(job.Id);
@@ -407,7 +395,6 @@ public sealed class DownloadJobServiceTests
         Assert.True(await repository.AddAsync(job, [step]));
         repository.Jobs[job.Id].Status = DownloadJobStatus.Completed;
         await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
-        await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
 
         var result = await service.DeleteJobAsync(job.Id);
 
@@ -417,7 +404,6 @@ public sealed class DownloadJobServiceTests
         Assert.True(repository.Jobs.ContainsKey(job.Id));
         Assert.Single(repository.Steps.Values);
         Assert.True(logs.Exists(logs.GetLogPath(job.Id)));
-        Assert.True(logs.Exists(logs.GetStepLogPath(job.Id, step.Id)));
         await service.DisposeAsync();
     }
 
@@ -452,7 +438,6 @@ public sealed class DownloadJobServiceTests
         Assert.True(await repository.AddAsync(job, [step]));
         repository.Jobs[job.Id].Status = DownloadJobStatus.Completed;
         await logs.AppendAsync(logs.GetLogPath(job.Id), "task log");
-        await logs.AppendAsync(logs.GetStepLogPath(job.Id, step.Id), "step log");
 
         repository.ThrowOnDelete = true;
         var failed = await service.DeleteJobAsync(job.Id);
@@ -463,7 +448,6 @@ public sealed class DownloadJobServiceTests
         Assert.True(repository.Jobs.ContainsKey(job.Id));
         Assert.Single(repository.Steps.Values);
         Assert.False(logs.Exists(logs.GetLogPath(job.Id)));
-        Assert.False(logs.Exists(logs.GetStepLogPath(job.Id, step.Id)));
 
         repository.ThrowOnDelete = false;
         var retried = await service.DeleteJobAsync(job.Id);
@@ -533,7 +517,6 @@ public sealed class DownloadJobServiceTests
         var queuedStep = Assert.Single(repository.Steps.Values);
         Assert.Equal(JobStepType.Transcribe, queuedStep.StepType);
         Assert.Equal("faster-whisper-xxl", queuedStep.ToolName);
-        Assert.Equal(JobKind.Workflow, repository.Jobs[created.JobId].Kind);
         Assert.True(await WaitUntilAsync(() =>
             repository.Jobs.TryGetValue(created.JobId, out var job) &&
             job.Status == DownloadJobStatus.Completed));
@@ -548,9 +531,8 @@ public sealed class DownloadJobServiceTests
         var completedStep = Assert.Single(await repository.GetStepsAsync(created.JobId));
         Assert.Equal(JobStepStatus.Succeeded, completedStep.Status);
         Assert.Equal(0, completedStep.ExitCode);
-        Assert.Contains("Kind: Workflow", logs.Get(created.JobId));
+        Assert.Contains("Stage: Transcribe", logs.Get(created.JobId));
         Assert.Contains("[stdout] [transcribe] 25%", logs.Get(created.JobId));
-        Assert.Contains("[stdout] [transcribe] 25%", logs.GetAt(completedStep.LogPath!));
         Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
         Assert.False(Directory.Exists(Path.Combine(
             Path.GetTempPath(), "DioriteManager", "transcription", created.JobId.ToString("N"))));
@@ -711,7 +693,6 @@ public sealed class DownloadJobServiceTests
             repository.Jobs.TryGetValue(retried.JobId, out var job) &&
             job.Status == DownloadJobStatus.Completed));
         var retry = repository.Jobs[retried.JobId];
-        Assert.Equal(JobKind.Workflow, retry.Kind);
         Assert.Equal(created.JobId, retry.RetryOfJobId);
         Assert.False(retry.TranscriptionVadFilter);
         Assert.True(retry.TranscriptionUseBatched);
@@ -827,7 +808,6 @@ public sealed class DownloadJobServiceTests
 
         Assert.True(created.IsSuccess, created.ErrorMessage);
         var queuedJob = Assert.Single(repository.Jobs.Values);
-        Assert.Equal(JobKind.Workflow, queuedJob.Kind);
         var queuedSteps = await repository.GetStepsAsync(created.JobId);
         Assert.Equal([JobStepType.Download, JobStepType.Transcribe], queuedSteps.Select(step => step.StepType));
         Assert.True(await WaitUntilAsync(() =>
@@ -848,7 +828,6 @@ public sealed class DownloadJobServiceTests
         var transcriptionRequest = Assert.Single(transcriber.Requests);
         Assert.Equal("small.en", transcriptionRequest.Model);
         Assert.Equal("Chinese", transcriptionRequest.Language);
-        Assert.NotEqual(completedSteps[0].LogPath, completedSteps[1].LogPath);
         var taskLog = logs.Get(created.JobId);
         Assert.Contains("Stage completed: Download", taskLog);
         Assert.Contains("Next step: Transcribe", taskLog);
@@ -857,7 +836,6 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("Tool: yt-dlp", taskLog);
         Assert.Contains("Tool: faster-whisper-xxl", taskLog);
         Assert.Contains("[stdout] [transcribe] 25%", taskLog);
-        Assert.Contains("[stdout] [transcribe] 25%", logs.GetAt(completedSteps[1].LogPath!));
         Assert.Equal(
             "1\n00:00:00,000 --> 00:00:01,500\nHello workflow\n",
             await File.ReadAllTextAsync(workspace.TargetSubtitlePath));
@@ -986,7 +964,6 @@ public sealed class DownloadJobServiceTests
             repository.Jobs.TryGetValue(retried.JobId, out var job) &&
             job.Status == DownloadJobStatus.Completed));
         var retry = repository.Jobs[retried.JobId];
-        Assert.Equal(JobKind.Workflow, retry.Kind);
         Assert.Equal(created.JobId, retry.RetryOfJobId);
         Assert.False(retry.TranscriptionVadFilter);
         Assert.True(retry.TranscriptionUseBatched);
@@ -1129,7 +1106,7 @@ public sealed class DownloadJobServiceTests
 
         public Task<bool> AddAsync(
             DownloadJob job,
-            IReadOnlyList<JobStep>? initialSteps = null,
+            IReadOnlyList<JobStep> initialSteps,
             CancellationToken cancellationToken = default)
         {
             if (!Items.TryGetValue(job.PlaylistItemId, out var item))
@@ -1142,15 +1119,12 @@ public sealed class DownloadJobServiceTests
             copy.VideoId = item.VideoId;
             copy.Status = DownloadJobStatus.Queued;
             Jobs[copy.Id] = copy;
-            if (initialSteps is not null)
+            foreach (var initialStep in initialSteps)
             {
-                foreach (var initialStep in initialSteps)
-                {
-                    Steps[initialStep.Id] = Clone(initialStep);
-                }
+                Steps[initialStep.Id] = Clone(initialStep);
             }
 
-            item.Status = ToItemStatus(copy.Status, copy.Kind, initialSteps ?? []);
+            item.Status = ToItemStatus(copy.Status, initialSteps);
             item.DownloadProgressPercent = null;
             item.EtaText = null;
             return Task.FromResult(true);
@@ -1228,8 +1202,7 @@ public sealed class DownloadJobServiceTests
                         job.CreatedAtUtc,
                         job.StartedAtUtc,
                         job.FinishedAtUtc,
-                        job.RetryOfJobId,
-                        job.Kind);
+                        job.RetryOfJobId);
                 })
                 .ToList();
             return Task.FromResult<IReadOnlyList<DownloadJobSummary>>(summaries);
@@ -1269,10 +1242,9 @@ public sealed class DownloadJobServiceTests
                     .Where(step => step.JobId == job.Id)
                     .OrderBy(step => step.Sequence)
                     .ToList();
-                item.Status = ToItemStatus(job.Status, job.Kind, storedSteps);
+                item.Status = ToItemStatus(job.Status, storedSteps);
                 var activeStep = storedSteps.FirstOrDefault(step => step.Status == JobStepStatus.Running);
-                var isDownloadActive = job.Kind == JobKind.Download ||
-                    (job.Kind == JobKind.Workflow && activeStep?.StepType == JobStepType.Download);
+                var isDownloadActive = activeStep?.StepType == JobStepType.Download;
                 item.DownloadProgressPercent =
                     isDownloadActive && job.Status == DownloadJobStatus.Running ? job.ProgressPercent : null;
                 item.EtaText =
@@ -1284,51 +1256,22 @@ public sealed class DownloadJobServiceTests
 
         private static PlaylistItemStatus ToItemStatus(
             DownloadJobStatus status,
-            JobKind kind,
             IReadOnlyList<JobStep> steps)
         {
-            if (kind == JobKind.Transcription)
-            {
-                return status switch
-                {
-                    DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or
-                        DownloadJobStatus.CancelRequested => PlaylistItemStatus.Transcribing,
-                    DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-                    DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-                    DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-                    DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-                    _ => PlaylistItemStatus.NotDownloaded
-                };
-            }
-
-            if (kind == JobKind.Workflow)
-            {
-                var ordered = steps.OrderBy(step => step.Sequence).ToList();
-                var activeStage = (ordered.FirstOrDefault(step => step.Status == JobStepStatus.Running)
-                                   ?? ordered.FirstOrDefault(step => step.Status == JobStepStatus.Queued))?.StepType;
-                return status switch
-                {
-                    DownloadJobStatus.Pending or DownloadJobStatus.Queued => activeStage == JobStepType.Transcribe
-                        ? PlaylistItemStatus.Transcribing
-                        : PlaylistItemStatus.Queued,
-                    DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => activeStage switch
-                    {
-                        JobStepType.Transcribe => PlaylistItemStatus.Transcribing,
-                        JobStepType.Translate => PlaylistItemStatus.Translating,
-                        _ => PlaylistItemStatus.Downloading
-                    },
-                    DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-                    DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-                    DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-                    DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-                    _ => PlaylistItemStatus.NotDownloaded
-                };
-            }
-
+            var ordered = steps.OrderBy(step => step.Sequence).ToList();
+            var activeStage = (ordered.FirstOrDefault(step => step.Status == JobStepStatus.Running)
+                               ?? ordered.FirstOrDefault(step => step.Status == JobStepStatus.Queued))?.StepType;
             return status switch
             {
-                DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
-                DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
+                DownloadJobStatus.Pending or DownloadJobStatus.Queued => activeStage == JobStepType.Transcribe
+                    ? PlaylistItemStatus.Transcribing
+                    : PlaylistItemStatus.Queued,
+                DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => activeStage switch
+                {
+                    JobStepType.Transcribe => PlaylistItemStatus.Transcribing,
+                    JobStepType.Translate => PlaylistItemStatus.Translating,
+                    _ => PlaylistItemStatus.Downloading
+                },
                 DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
                 DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
                 DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
@@ -1360,7 +1303,6 @@ public sealed class DownloadJobServiceTests
                         step.ToolName,
                         step.ExitCode,
                         step.ErrorSummary,
-                        step.LogPath,
                         step.StartedAtUtc,
                         step.FinishedAtUtc))
                     .ToList());
@@ -1436,7 +1378,6 @@ public sealed class DownloadJobServiceTests
             PlaylistItemId = source.PlaylistItemId,
             VideoId = source.VideoId,
             Status = source.Status,
-            Kind = source.Kind,
             TranscriptionVadFilter = source.TranscriptionVadFilter,
             TranscriptionUseBatched = source.TranscriptionUseBatched,
             TranscriptionModel = source.TranscriptionModel,
@@ -1479,7 +1420,6 @@ public sealed class DownloadJobServiceTests
             ToolName = source.ToolName,
             ExitCode = source.ExitCode,
             ErrorSummary = source.ErrorSummary,
-            LogPath = source.LogPath,
             StartedAtUtc = source.StartedAtUtc,
             FinishedAtUtc = source.FinishedAtUtc
         };
@@ -1604,9 +1544,6 @@ public sealed class DownloadJobServiceTests
         public bool FailLogDeletion { get; init; }
 
         public string GetLogPath(Guid jobId) => $"mem://jobs/{jobId:N}.log";
-
-        public string GetStepLogPath(Guid jobId, Guid stepId) =>
-            $"mem://jobs/{jobId:N}/{stepId:N}.log";
 
         public bool Exists(string logPath) => _logs.ContainsKey(logPath);
 

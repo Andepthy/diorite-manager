@@ -12,7 +12,7 @@ public interface IJobRepository
     /// </summary>
     Task<bool> AddAsync(
         DownloadJob job,
-        IReadOnlyList<JobStep>? initialSteps = null,
+        IReadOnlyList<JobStep> initialSteps,
         CancellationToken cancellationToken = default);
 
     Task<DownloadJob?> GetAsync(Guid id, CancellationToken cancellationToken = default);

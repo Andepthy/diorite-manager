@@ -8,21 +8,21 @@ public sealed class JobLogWriterTests : IDisposable
         Path.Combine(Path.GetTempPath(), $"diorite-log-writer-tests-{Guid.NewGuid():N}");
 
     [Fact]
-    public async Task DeleteJobLogsAsync_RemovesOnlyJobLogsAndIsIdempotent()
+    public async Task DeleteJobLogsAsync_RemovesTaskLogAndLegacyStepDirectoryAndIsIdempotent()
     {
         var writer = new FileJobLogWriter(_appDataDirectory);
         var jobId = Guid.NewGuid();
         var otherJobId = Guid.NewGuid();
         var jobLog = writer.GetLogPath(jobId);
-        var stepLog = writer.GetStepLogPath(jobId, Guid.NewGuid());
-        var orphanedStepLog = writer.GetStepLogPath(jobId, Guid.NewGuid());
+        var legacyStepLog = LegacyStepLogPath(jobId, Guid.NewGuid());
+        var orphanedLegacyStepLog = LegacyStepLogPath(jobId, Guid.NewGuid());
         var otherJobLog = writer.GetLogPath(otherJobId);
-        var otherStepLog = writer.GetStepLogPath(otherJobId, Guid.NewGuid());
+        var otherLegacyStepLog = LegacyStepLogPath(otherJobId, Guid.NewGuid());
         await writer.AppendAsync(jobLog, "task log");
-        await writer.AppendAsync(stepLog, "step log");
-        await writer.AppendAsync(orphanedStepLog, "orphaned step log");
+        await writer.AppendAsync(legacyStepLog, "legacy step log");
+        await writer.AppendAsync(orphanedLegacyStepLog, "orphaned legacy step log");
         await writer.AppendAsync(otherJobLog, "other task log");
-        await writer.AppendAsync(otherStepLog, "other step log");
+        await writer.AppendAsync(otherLegacyStepLog, "other legacy step log");
         var unrelatedFile = Path.Combine(_appDataDirectory, "logs", "jobs", "unrelated.log");
         await File.WriteAllTextAsync(unrelatedFile, "keep");
 
@@ -30,11 +30,11 @@ public sealed class JobLogWriterTests : IDisposable
 
         Assert.True(first.IsSuccess);
         Assert.False(File.Exists(jobLog));
-        Assert.False(File.Exists(stepLog));
-        Assert.False(File.Exists(orphanedStepLog));
-        Assert.False(Directory.Exists(Path.GetDirectoryName(stepLog)));
+        Assert.False(File.Exists(legacyStepLog));
+        Assert.False(File.Exists(orphanedLegacyStepLog));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(legacyStepLog)));
         Assert.True(File.Exists(otherJobLog));
-        Assert.True(File.Exists(otherStepLog));
+        Assert.True(File.Exists(otherLegacyStepLog));
         Assert.True(File.Exists(unrelatedFile));
 
         var second = await writer.DeleteJobLogsAsync(jobId);
@@ -48,9 +48,9 @@ public sealed class JobLogWriterTests : IDisposable
         var writer = new FileJobLogWriter(_appDataDirectory);
         var jobId = Guid.NewGuid();
         var jobLog = writer.GetLogPath(jobId);
-        var stepLog = writer.GetStepLogPath(jobId, Guid.NewGuid());
+        var legacyStepLog = LegacyStepLogPath(jobId, Guid.NewGuid());
         await writer.AppendAsync(jobLog, "task log");
-        await writer.AppendAsync(stepLog, "step log");
+        await writer.AppendAsync(legacyStepLog, "legacy step log");
 
         await using (var locked = new FileStream(jobLog, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -59,13 +59,13 @@ public sealed class JobLogWriterTests : IDisposable
             Assert.False(result.IsSuccess);
             Assert.Contains("无法删除日志文件", result.ErrorMessage);
             Assert.True(File.Exists(jobLog));
-            Assert.True(File.Exists(stepLog));
+            Assert.True(File.Exists(legacyStepLog));
         }
 
         var retried = await writer.DeleteJobLogsAsync(jobId);
         Assert.True(retried.IsSuccess);
         Assert.False(File.Exists(jobLog));
-        Assert.False(File.Exists(stepLog));
+        Assert.False(File.Exists(legacyStepLog));
     }
 
     public void Dispose()
@@ -75,4 +75,7 @@ public sealed class JobLogWriterTests : IDisposable
             Directory.Delete(_appDataDirectory, recursive: true);
         }
     }
+
+    private string LegacyStepLogPath(Guid jobId, Guid stepId) =>
+        Path.Combine(_appDataDirectory, "logs", "jobs", jobId.ToString("N"), stepId.ToString("N") + ".log");
 }

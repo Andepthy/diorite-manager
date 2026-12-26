@@ -24,15 +24,16 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
 
     public async Task<bool> AddAsync(
         DownloadJob job,
-        IReadOnlyList<JobStep>? initialSteps = null,
+        IReadOnlyList<JobStep> initialSteps,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
-        if (initialSteps is not null &&
-            (initialSteps.Any(step => step.JobId != job.Id) ||
-             initialSteps.Select(step => step.Sequence).Distinct().Count() != initialSteps.Count))
+        ArgumentNullException.ThrowIfNull(initialSteps);
+        if (initialSteps.Count == 0 ||
+            initialSteps.Any(step => step.JobId != job.Id) ||
+            initialSteps.Select(step => step.Sequence).Distinct().Count() != initialSteps.Count)
         {
-            throw new InvalidOperationException("初始步骤必须属于即将保存的任务，且顺序不能重复。");
+            throw new InvalidOperationException("任务必须包含属于该任务的初始步骤，且顺序不能重复。");
         }
 
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -63,12 +64,9 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         job.PlaylistId = item.PlaylistId;
         job.VideoId = item.VideoId;
         dbContext.DownloadJobs.Add(job);
-        if (initialSteps is not null)
-        {
-            dbContext.JobSteps.AddRange(initialSteps);
-        }
+        dbContext.JobSteps.AddRange(initialSteps);
 
-        item.Status = ToInitialItemStatus(job.Kind, initialSteps);
+        item.Status = ToInitialItemStatus(initialSteps);
         item.DownloadProgressPercent = null;
         item.EtaText = null;
 
@@ -194,8 +192,7 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
                     job.CreatedAtUtc,
                     job.StartedAtUtc,
                     job.FinishedAtUtc,
-                    job.RetryOfJobId,
-                    job.Kind))
+                    job.RetryOfJobId))
             .Take(take)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -245,7 +242,6 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         }
 
         existing.Status = job.Status;
-        existing.Kind = job.Kind;
         existing.TranscriptionVadFilter = job.TranscriptionVadFilter;
         existing.TranscriptionUseBatched = job.TranscriptionUseBatched;
         existing.TranscriptionModel = job.TranscriptionModel;
@@ -285,7 +281,6 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
                     existingStep.ToolName = step.ToolName;
                     existingStep.ExitCode = step.ExitCode;
                     existingStep.ErrorSummary = step.ErrorSummary;
-                    existingStep.LogPath = step.LogPath;
                     existingStep.StartedAtUtc = step.StartedAtUtc;
                     existingStep.FinishedAtUtc = step.FinishedAtUtc;
                 }
@@ -297,13 +292,11 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             .ConfigureAwait(false);
         if (item is not null)
         {
-            item.Status = ToItemStatus(existing.Status, existing.Kind, storedSteps);
+            item.Status = ToItemStatus(existing.Status, storedSteps);
             var activeStep = storedSteps
                 .OrderBy(step => step.Sequence)
                 .FirstOrDefault(step => step.Status == JobStepStatus.Running);
-            var isDownloadActive = existing.Kind == JobKind.Download ||
-                (existing.Kind == JobKind.Workflow &&
-                 activeStep?.StepType == JobStepType.Download);
+            var isDownloadActive = activeStep?.StepType == JobStepType.Download;
             if (existing.Status == DownloadJobStatus.Running && isDownloadActive)
             {
                 item.DownloadProgressPercent = existing.ProgressPercent;
@@ -364,7 +357,6 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
                 step.ToolName,
                 step.ExitCode,
                 step.ErrorSummary,
-                step.LogPath,
                 step.StartedAtUtc,
                 step.FinishedAtUtc))
             .ToListAsync(cancellationToken)
@@ -482,71 +474,32 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static PlaylistItemStatus ToInitialItemStatus(JobKind kind, IReadOnlyList<JobStep>? steps)
+    private static PlaylistItemStatus ToInitialItemStatus(IReadOnlyList<JobStep> steps)
     {
-        if (kind == JobKind.Transcription)
+        return steps
+            .OrderBy(step => step.Sequence)
+            .FirstOrDefault()?
+            .StepType switch
         {
-            return PlaylistItemStatus.Transcribing;
-        }
-
-        if (kind == JobKind.Workflow)
-        {
-            return steps?
-                .OrderBy(step => step.Sequence)
-                .FirstOrDefault()?
-                .StepType switch
-            {
-                JobStepType.Transcribe => PlaylistItemStatus.Transcribing,
-                JobStepType.Translate => PlaylistItemStatus.Translating,
-                _ => PlaylistItemStatus.Queued
-            };
-        }
-
-        return PlaylistItemStatus.Queued;
+            JobStepType.Transcribe => PlaylistItemStatus.Transcribing,
+            JobStepType.Translate => PlaylistItemStatus.Translating,
+            _ => PlaylistItemStatus.Queued
+        };
     }
 
     private static PlaylistItemStatus ToItemStatus(
         DownloadJobStatus status,
-        JobKind kind,
         IReadOnlyList<JobStep> steps)
     {
-        if (kind == JobKind.Transcription)
-        {
-            return status switch
-            {
-                DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running or
-                    DownloadJobStatus.CancelRequested => PlaylistItemStatus.Transcribing,
-                DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-                DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-                DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-                DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-                _ => PlaylistItemStatus.NotDownloaded
-            };
-        }
-
-        if (kind == JobKind.Workflow)
-        {
-            var ordered = steps.OrderBy(step => step.Sequence).ToList();
-            var activeStep = ordered.FirstOrDefault(step => step.Status == JobStepStatus.Running)
-                ?? ordered.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
-            return status switch
-            {
-                DownloadJobStatus.Pending or DownloadJobStatus.Queued =>
-                    ToStageItemStatus(activeStep?.StepType, queued: true),
-                DownloadJobStatus.Running or DownloadJobStatus.CancelRequested =>
-                    ToStageItemStatus(activeStep?.StepType, queued: false),
-                DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
-                DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
-                DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,
-                DownloadJobStatus.Interrupted => PlaylistItemStatus.Interrupted,
-                _ => PlaylistItemStatus.NotDownloaded
-            };
-        }
-
+        var ordered = steps.OrderBy(step => step.Sequence).ToList();
+        var activeStep = ordered.FirstOrDefault(step => step.Status == JobStepStatus.Running)
+            ?? ordered.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
         return status switch
         {
-            DownloadJobStatus.Pending or DownloadJobStatus.Queued => PlaylistItemStatus.Queued,
-            DownloadJobStatus.Running or DownloadJobStatus.CancelRequested => PlaylistItemStatus.Downloading,
+            DownloadJobStatus.Pending or DownloadJobStatus.Queued =>
+                ToStageItemStatus(activeStep?.StepType, queued: true),
+            DownloadJobStatus.Running or DownloadJobStatus.CancelRequested =>
+                ToStageItemStatus(activeStep?.StepType, queued: false),
             DownloadJobStatus.Completed => PlaylistItemStatus.Completed,
             DownloadJobStatus.Failed => PlaylistItemStatus.Failed,
             DownloadJobStatus.Cancelled => PlaylistItemStatus.Cancelled,

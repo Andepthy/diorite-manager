@@ -791,26 +791,6 @@ public sealed partial class MainPage : Page
             "任务日志"));
     }
 
-    private async void OnViewStepLogClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: JobStepListItemViewModel step } ||
-            string.IsNullOrWhiteSpace(step.LogPath))
-        {
-            return;
-        }
-
-        foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper
-                     .GetOpenPopupsForXamlRoot(XamlRoot).ToList())
-        {
-            popup.IsOpen = false;
-        }
-
-        await ShowLogDialogAsync(ViewModel.CreateJobLogViewModel(
-            step.JobId,
-            step.LogPath,
-            $"步骤日志 · {step.StepTitle}"));
-    }
-
     private async Task ShowLogDialogAsync(JobLogViewModel logViewModel)
     {
         if (_isLogDialogOpen)
@@ -838,54 +818,9 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void OnJobCardLoaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: JobListItemViewModel job } card)
-        {
-            card.ContextFlyout = CreateJobContextMenu(job);
-        }
-    }
-
-    private void OnJobMoreActionsClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: JobListItemViewModel job } button)
-        {
-            CreateJobContextMenu(job).ShowAt(button);
-        }
-    }
-
-    private MenuFlyout CreateJobContextMenu(JobListItemViewModel job)
-    {
-        var deleteItem = new MenuFlyoutItem
-        {
-            Text = "删除",
-            Tag = job,
-            IsEnabled = job.CanDelete,
-            Icon = new FontIcon { Glyph = "\uE74D" }
-        };
-        if (!job.CanDelete)
-        {
-            ToolTipService.SetToolTip(deleteItem, "任务仍处于活动状态，结束后可以删除。");
-        }
-
-        deleteItem.Click += OnDeleteJobClick;
-        var menu = new MenuFlyout();
-        menu.Items.Add(deleteItem);
-        menu.Opening += (_, _) =>
-        {
-            // Job cards are updated in place, so keep the existing context menu in
-            // sync with the job's latest terminal state.
-            deleteItem.IsEnabled = job.CanDelete;
-            ToolTipService.SetToolTip(
-                deleteItem,
-                job.CanDelete ? null : "任务仍处于活动状态，结束后可以删除。");
-        };
-        return menu;
-    }
-
     private async void OnDeleteJobClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuFlyoutItem { Tag: JobListItemViewModel job })
+        if (sender is not Button { Tag: JobListItemViewModel job })
         {
             return;
         }
@@ -893,7 +828,7 @@ public sealed partial class MainPage : Page
         var confirmed = await ConfirmDestructiveActionAsync(
             "删除任务和日志",
             "此操作不可撤销，将永久删除任务记录和磁盘上的日志文件。",
-            $"确定删除“{job.VideoTitle}”的这条任务吗？\n会删除数据库中的任务与步骤记录、任务日志和步骤日志；不会删除下载的视频、字幕，也不会更改视频的下载状态。",
+            $"确定删除“{job.VideoTitle}”的这条任务吗？\n会删除数据库中的任务记录和任务日志；不会删除下载的视频、字幕，也不会更改视频的下载状态。",
             "删除");
         if (confirmed)
         {
