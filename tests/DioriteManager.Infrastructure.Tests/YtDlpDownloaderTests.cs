@@ -50,7 +50,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Assert.Equal("png", arguments[arguments.ToList().IndexOf("--convert-thumbnails") + 1]);
         var format = arguments[arguments.ToList().IndexOf("-f") + 1];
         Assert.Equal("137+140", format);
-        Assert.Equal("%(title)s.%(ext)s", arguments[arguments.ToList().IndexOf("-o") + 1]);
+        Assert.Equal("%(id)s/%(title)s.%(ext)s", arguments[arguments.ToList().IndexOf("-o") + 1]);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
         var arguments = YtDlpDownloader.BuildArguments(request);
 
         Assert.Contains("-k", arguments);
-        Assert.Equal("%(title)s.%(ext)s", arguments[arguments.ToList().IndexOf("-o") + 1]);
+        Assert.Equal("%(id)s/%(title)s.%(ext)s", arguments[arguments.ToList().IndexOf("-o") + 1]);
     }
 
     [Fact]
@@ -148,11 +148,13 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Assert.Contains(progress, item => item.Percent == 45.5 && item.EtaText == "0:30");
         Assert.Contains(progress, item => item.Percent == 100);
         Assert.Contains(outputLines, line => line.Text.Contains("45.5%", StringComparison.Ordinal));
-        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.mp4")));
-        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.png")));
-        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.description")));
-        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.f137.mp4")));
-        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.f140.m4a")));
+        var videoDirectory = Path.Combine(_tempDirectory, "fake-download-id");
+        Assert.True(File.Exists(Path.Combine(videoDirectory, "Fixture.mp4")));
+        Assert.True(File.Exists(Path.Combine(videoDirectory, "Fixture.png")));
+        Assert.True(File.Exists(Path.Combine(videoDirectory, "Fixture.description")));
+        Assert.True(File.Exists(Path.Combine(videoDirectory, "Fixture.f137.mp4")));
+        Assert.True(File.Exists(Path.Combine(videoDirectory, "Fixture.f140.m4a")));
+        Assert.False(File.Exists(Path.Combine(_tempDirectory, "Fixture.mp4")));
         Assert.False(File.Exists(Path.Combine(_tempDirectory, "Fixture [fake-download-id].mp4")));
     }
 
@@ -215,14 +217,15 @@ public sealed class YtDlpDownloaderTests : IDisposable
     [Fact]
     public void DownloadOutputInspector_SeparatesCompletedAndPartialFilesForTheVideo()
     {
-        Directory.CreateDirectory(_tempDirectory);
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.mp4"), "media");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.f137.mp4"), "intermediate");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.f140.m4a"), "intermediate");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.png"), "thumb");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.description"), "desc");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.mp4.part"), "partial");
-        File.WriteAllText(Path.Combine(_tempDirectory, "Other.mp4"), "other");
+        var videoDirectory = Path.Combine(_tempDirectory, "abc");
+        Directory.CreateDirectory(videoDirectory);
+        File.WriteAllText(Path.Combine(videoDirectory, "My Video.mp4"), "media");
+        File.WriteAllText(Path.Combine(videoDirectory, "My Video.f137.mp4"), "intermediate");
+        File.WriteAllText(Path.Combine(videoDirectory, "My Video.f140.m4a"), "intermediate");
+        File.WriteAllText(Path.Combine(videoDirectory, "My Video.png"), "thumb");
+        File.WriteAllText(Path.Combine(videoDirectory, "My Video.description"), "desc");
+        File.WriteAllText(Path.Combine(videoDirectory, "My Video.mp4.part"), "partial");
+        File.WriteAllText(Path.Combine(videoDirectory, "Other.mp4"), "other");
 
         var inspection = DownloadOutputInspector.Inspect(_tempDirectory, "My Video", "abc");
 

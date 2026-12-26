@@ -107,7 +107,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 视频基础资料 | SQLite | YouTube video ID 为稳定外部标识；按需刷新会保存原始说明、发布日期、完整元数据更新时间和章节（`VideoChapters`） |
 | 播放列表中的视频顺序 | SQLite | 通过 PlaylistItem 关联，避免重复保存视频基础资料 |
 | 视频条目扩展字段 | SQLite | `PlaylistItem` 保存二位代码 / 是否自定义 / `{custom}` 占位符；活动任务的进度和 ETA 镜像到条目 |
-| 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、`KeepIntermediateFiles`（`-k` 保留中间文件）、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；codec / 质量列仅保存探测界面偏好，实际下载不回退旧选择器；输出模板为 `%(title)s.%(ext)s`，按标题定位本地文件并兼容旧 `[videoId]` 命名 |
+| 下载任务 | SQLite | `DownloadJobs` 保存下载内容、流开关、`KeepIntermediateFiles`（`-k` 保留中间文件）、探测得到的精确 `VideoFormatId` / `AudioFormatId`、状态、进度 / ETA、退出码、错误摘要、日志路径与起止时间；codec / 质量列仅保存探测界面偏好，实际下载不回退旧选择器；输出模板为 `%(id)s/%(title)s.%(ext)s`，只在 `{videoId}` 子目录按标题定位，不保留旧命名回退 |
 | 任务步骤与尝试记录 | SQLite | 所有任务不再有 `JobKind`；每个任务在其 `JobSteps` 中按 `Sequence` 原子写入全部所选步骤（Download / Transcribe；Translate 枚举预留但不可执行），由同一任务行保存聚合状态、VAD / batched、模型、语言和转录输出路径。重试新增带递增 `AttemptNumber`、`RetryOfJobId` 的新任务行并重建原步骤类型；步骤只用于执行编排与状态摘要，不再有步骤日志路径。迁移 `CleanupLegacyJobModel` 把旧单步骤任务补成一步任务，并删除 `DownloadJobs.Kind`、`JobSteps.LogPath`；独立 JobAttempt / 通用事件总线仍为规划项 |
 | 模板文本 | SQLite（仅播放列表字段） | 简介文本模板与 LLM 翻译提示词直接保存在 `Playlist.DescriptionTemplate` / `TranslationPromptTemplate`；不设独立模板库、套用关系或 `Templates` 表。迁移会删除遗留表，保留播放列表文本与占位符渲染 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |

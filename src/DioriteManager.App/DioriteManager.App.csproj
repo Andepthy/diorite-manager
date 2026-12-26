@@ -8,7 +8,7 @@
     <DefaultLanguage>zh-CN</DefaultLanguage>
     <RootNamespace>DioriteManager.App</RootNamespace>
     <AssemblyName>DioriteManager.App</AssemblyName>
-    <Version>1.0.6</Version>
+    <Version>1.0.7</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x86;x64;ARM64</Platforms>

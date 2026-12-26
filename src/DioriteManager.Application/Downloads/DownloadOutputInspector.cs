@@ -32,7 +32,7 @@ public sealed record DownloadOutputInspection(
 
 /// <summary>
 /// Mirrors the filename rules yt-dlp applies with <c>--windows-filenames</c> and the
-/// current output template <c>%(title)s.%(ext)s</c>.
+/// output template <c>%(id)s/%(title)s.%(ext)s</c>.
 /// </summary>
 public static class DownloadFileNaming
 {
@@ -91,19 +91,47 @@ public static class DownloadFileNaming
         // Windows silently removes trailing dots and spaces when creating a file name.
         return builder.ToString().TrimEnd(' ', '.');
     }
+
+    /// <summary>
+    /// Returns the per-video output directory, or null when the platform id cannot be
+    /// used as a single safe directory name.
+    /// </summary>
+    public static string? GetVideoDirectory(string workingDirectory, string? externalId)
+    {
+        if (string.IsNullOrWhiteSpace(workingDirectory) || string.IsNullOrWhiteSpace(externalId))
+        {
+            return null;
+        }
+
+        var id = externalId.Trim();
+        if (id is "." or ".." ||
+            id.Length > 128 ||
+            id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            id.Contains('/') ||
+            id.Contains('\\'))
+        {
+            return null;
+        }
+
+        return Path.Combine(Path.GetFullPath(workingDirectory), id);
+    }
 }
 
 /// <summary>
 /// Lightweight output discovery shared by successful downloads, local file lookups and
 /// startup recovery. Finding a file is never treated as proof that a download completed
-/// successfully. New downloads use the title-only output template; files named with the
-/// legacy <c>Title [videoId]</c> pattern remain discoverable when no new-style file exists.
+/// successfully. Outputs live only in <c>WorkingDirectory/{videoId}</c> and use the
+/// sanitized title as their filename stem; files in the working-directory root or old
+/// <c>Title [videoId]</c> files are not compatibility fallbacks.
 /// </summary>
 public static class DownloadOutputInspector
 {
-    public static DownloadOutputInspection Inspect(string directory, string title, string? externalId = null)
+    public static DownloadOutputInspection Inspect(string directory, string title, string externalId)
     {
-        if (string.IsNullOrWhiteSpace(title) || !Directory.Exists(directory))
+        var videoDirectory = DownloadFileNaming.GetVideoDirectory(directory, externalId);
+        if (string.IsNullOrWhiteSpace(title) ||
+            videoDirectory is null ||
+            !Directory.Exists(videoDirectory))
         {
             return new DownloadOutputInspection([], []);
         }
@@ -114,15 +142,10 @@ public static class DownloadOutputInspector
             return new DownloadOutputInspection([], []);
         }
 
-        var legacyStem = string.IsNullOrWhiteSpace(externalId)
-            ? null
-            : $"{sanitizedTitle} [{externalId.Trim()}]";
-        var primaryCompleted = new List<string>();
-        var primaryPartial = new List<string>();
-        var legacyCompleted = new List<string>();
-        var legacyPartial = new List<string>();
+        var completed = new List<string>();
+        var partial = new List<string>();
 
-        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
+        foreach (var file in Directory.EnumerateFiles(videoDirectory, "*", SearchOption.TopDirectoryOnly))
         {
             var name = Path.GetFileName(file);
             if (name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
@@ -131,12 +154,7 @@ public static class DownloadOutputInspector
                 var partialStem = Path.GetFileNameWithoutExtension(name);
                 if (partialStem.StartsWith(sanitizedTitle + ".", StringComparison.Ordinal))
                 {
-                    primaryPartial.Add(file);
-                }
-                else if (legacyStem is not null &&
-                         partialStem.StartsWith(legacyStem + ".", StringComparison.Ordinal))
-                {
-                    legacyPartial.Add(file);
+                    partial.Add(file);
                 }
 
                 continue;
@@ -145,18 +163,10 @@ public static class DownloadOutputInspector
             var stem = Path.GetFileNameWithoutExtension(file);
             if (stem.Equals(sanitizedTitle, StringComparison.Ordinal))
             {
-                primaryCompleted.Add(file);
-            }
-            else if (legacyStem is not null && stem.Equals(legacyStem, StringComparison.Ordinal))
-            {
-                legacyCompleted.Add(file);
+                completed.Add(file);
             }
         }
 
-        // Prefer the current title-only filenames. Fall back to legacy id-tagged files so
-        // downloads made before the naming change stay openable and transcribable.
-        return primaryCompleted.Count > 0 || primaryPartial.Count > 0
-            ? new DownloadOutputInspection(primaryCompleted, primaryPartial)
-            : new DownloadOutputInspection(legacyCompleted, legacyPartial);
+        return new DownloadOutputInspection(completed, partial);
     }
 }

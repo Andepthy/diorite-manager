@@ -13,7 +13,7 @@ namespace DioriteManager.Infrastructure.Downloads;
 /// </summary>
 public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtDlpDownloader
 {
-    public const string OutputTemplate = "%(title)s.%(ext)s";
+    public const string OutputTemplate = "%(id)s/%(title)s.%(ext)s";
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromHours(6);
 
     public async Task<YtDlpDownloadResult> DownloadAsync(

@@ -12,6 +12,8 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
 
     private string WorkingDirectory => Path.Combine(_root, "work");
 
+    private string VideoDirectory => Path.Combine(WorkingDirectory, "AbC_123");
+
     private string SubtitleDirectory => Path.Combine(_root, "subtitles");
 
     public VideoAssetOpenServiceTests()
@@ -23,12 +25,13 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     [Fact]
     public async Task OpenAsync_Video_OpensUniqueTitleMatchAndIgnoresSidecarsAndIntermediates()
     {
-        var media = CreateFile(WorkingDirectory, "中文 标题.mp4");
-        CreateFile(WorkingDirectory, "中文 标题.png");
-        CreateFile(WorkingDirectory, "中文 标题.description");
-        CreateFile(WorkingDirectory, "中文 标题.mp4.part");
-        CreateFile(WorkingDirectory, "中文 标题.f137.mp4");
-        CreateFile(WorkingDirectory, "另一个视频.mp4");
+        var media = CreateFile(VideoDirectory, "中文 标题.mp4");
+        CreateFile(VideoDirectory, "中文 标题.png");
+        CreateFile(VideoDirectory, "中文 标题.description");
+        CreateFile(VideoDirectory, "中文 标题.mp4.part");
+        CreateFile(VideoDirectory, "中文 标题.f137.mp4");
+        CreateFile(VideoDirectory, "另一个视频.mp4");
+        CreateFile(WorkingDirectory, "中文 标题 [AbC_123].mp4");
         var files = new RecordingFileLauncher();
         var folders = new RecordingFolderLauncher();
         var service = new VideoAssetOpenService(files, folders);
@@ -43,8 +46,8 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     [Fact]
     public async Task OpenAsync_Video_OpensContainingDirectoryWhenSeveralCandidatesExist()
     {
-        CreateFile(WorkingDirectory, "标题.mp4");
-        CreateFile(WorkingDirectory, "标题.webm");
+        CreateFile(VideoDirectory, "标题.mp4");
+        CreateFile(VideoDirectory, "标题.webm");
         var files = new RecordingFileLauncher();
         var folders = new RecordingFolderLauncher();
         var service = new VideoAssetOpenService(files, folders);
@@ -53,14 +56,14 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.Empty(files.Opened);
-        Assert.Equal(WorkingDirectory, Assert.Single(folders.Opened));
+        Assert.Equal(VideoDirectory, Assert.Single(folders.Opened));
     }
 
     [Fact]
     public async Task OpenAsync_Description_OpensTheUniqueDescriptionFile()
     {
-        CreateFile(WorkingDirectory, "标题.mp4");
-        var description = CreateFile(WorkingDirectory, "标题.description");
+        CreateFile(VideoDirectory, "标题.mp4");
+        var description = CreateFile(VideoDirectory, "标题.description");
         var files = new RecordingFileLauncher();
         var folders = new RecordingFolderLauncher();
         var service = new VideoAssetOpenService(files, folders);
@@ -75,7 +78,7 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     [Fact]
     public async Task OpenAsync_Video_MatchesYtDlpWindowsSanitizedTitle()
     {
-        var media = CreateFile(WorkingDirectory, "Test：A ⧸ B？ ＂C＂ ＜D＞ ＊E＊ ｜F｜.mp4");
+        var media = CreateFile(VideoDirectory, "Test：A ⧸ B？ ＂C＂ ＜D＞ ＊E＊ ｜F｜.mp4");
         var files = new RecordingFileLauncher();
         var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
 
@@ -86,24 +89,27 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenAsync_Video_FallsBackToLegacyIdTaggedFileWhenNoTitleFileExists()
+    public async Task OpenAsync_Video_IgnoresOldRootTitleAndLegacyIdTaggedFiles()
     {
-        var legacy = CreateFile(WorkingDirectory, "旧视频 [AbC_123].mp4");
-        CreateFile(WorkingDirectory, "旧视频 [AbC_123].description");
+        CreateFile(WorkingDirectory, "旧视频 [AbC_123].mp4");
+        CreateFile(WorkingDirectory, "旧视频.description");
+        CreateFile(WorkingDirectory, "旧视频.mp4");
         var files = new RecordingFileLauncher();
         var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
 
         var result = await service.OpenAsync(Request(VideoAssetKind.Video, "旧视频"));
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal(legacy, Assert.Single(files.Opened));
+        Assert.False(result.IsSuccess);
+        Assert.Contains("未找到", result.ErrorMessage);
+        Assert.Empty(files.Opened);
     }
 
     [Fact]
-    public async Task OpenAsync_Video_PrefersCurrentTitleFileOverLegacyIdTaggedFile()
+    public async Task OpenAsync_Video_OpensCurrentVideoDirectoryInsteadOfLegacyRootFile()
     {
-        var current = CreateFile(WorkingDirectory, "新视频.mp4");
+        var current = CreateFile(VideoDirectory, "新视频.mp4");
         CreateFile(WorkingDirectory, "新视频 [AbC_123].mp4");
+        CreateFile(WorkingDirectory, "新视频.mp4");
         var files = new RecordingFileLauncher();
         var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
 
@@ -200,7 +206,7 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     [Fact]
     public async Task OpenAsync_FileLauncherFailure_IsReturnedToCaller()
     {
-        CreateFile(WorkingDirectory, "Title.mp4");
+        CreateFile(VideoDirectory, "Title.mp4");
         var files = new RecordingFileLauncher
         {
             Result = (false, "没有可打开此文件的关联程序")

@@ -10,13 +10,14 @@ public sealed class TranscriptionFilesTests : IDisposable
     [Fact]
     public void FindSourceVideo_UsesNewestSupportedTitleMatchedMedia()
     {
-        Directory.CreateDirectory(_directory);
-        var older = Path.Combine(_directory, "Video.mp4");
-        var newer = Path.Combine(_directory, "Video.mkv");
-        var otherVideo = Path.Combine(_directory, "Other.mp4");
-        var sidecar = Path.Combine(_directory, "Video.description");
-        var thumbnail = Path.Combine(_directory, "Video.png");
-        var intermediate = Path.Combine(_directory, "Video.f137.mp4");
+        var videoDirectory = Path.Combine(_directory, "abc");
+        Directory.CreateDirectory(videoDirectory);
+        var older = Path.Combine(videoDirectory, "Video.mp4");
+        var newer = Path.Combine(videoDirectory, "Video.mkv");
+        var otherVideo = Path.Combine(videoDirectory, "Other.mp4");
+        var sidecar = Path.Combine(videoDirectory, "Video.description");
+        var thumbnail = Path.Combine(videoDirectory, "Video.png");
+        var intermediate = Path.Combine(videoDirectory, "Video.f137.mp4");
         foreach (var path in new[] { older, newer, otherVideo, sidecar, thumbnail, intermediate })
         {
             File.WriteAllText(path, "fixture");
@@ -33,16 +34,19 @@ public sealed class TranscriptionFilesTests : IDisposable
     }
 
     [Fact]
-    public void FindSourceVideo_SanitizesTitleAndFallsBackToLegacyIdTaggedFiles()
+    public void FindSourceVideo_SanitizesTitleAndDoesNotUseLegacyRootFiles()
     {
-        Directory.CreateDirectory(_directory);
-        var titleFile = Path.Combine(_directory, "A ⧸ B：C.mp4");
+        var videoDirectory = Path.Combine(_directory, "abc");
+        Directory.CreateDirectory(videoDirectory);
+        var titleFile = Path.Combine(videoDirectory, "A ⧸ B：C.mp4");
         var legacyFile = Path.Combine(_directory, "Legacy [abc].mkv");
+        var oldTitleFile = Path.Combine(_directory, "A ⧸ B：C.mp4");
         File.WriteAllText(titleFile, "fixture");
         File.WriteAllText(legacyFile, "fixture");
+        File.WriteAllText(oldTitleFile, "fixture");
 
         Assert.Equal(titleFile, TranscriptionFiles.FindSourceVideo(_directory, "A / B:C", "abc"));
-        Assert.Equal(legacyFile, TranscriptionFiles.FindSourceVideo(_directory, "Legacy", "abc"));
+        Assert.Null(TranscriptionFiles.FindSourceVideo(_directory, "Legacy", "abc"));
     }
 
     [Fact]

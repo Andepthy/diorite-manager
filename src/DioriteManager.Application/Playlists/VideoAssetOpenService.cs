@@ -106,6 +106,7 @@ public sealed class VideoAssetOpenService : IVideoAssetOpenService
         }
 
         IReadOnlyList<string> candidates;
+        var lookupRoot = root;
         try
         {
             if (isSubtitle)
@@ -132,6 +133,13 @@ public sealed class VideoAssetOpenService : IVideoAssetOpenService
                     return VideoAssetLookup.Failure("该视频缺少标题，无法定位本地文件。");
                 }
 
+                var videoDirectory = DownloadFileNaming.GetVideoDirectory(root, request.ExternalId);
+                if (videoDirectory is null)
+                {
+                    return VideoAssetLookup.Failure("该视频缺少有效的平台 ID，无法定位本地文件。");
+                }
+
+                lookupRoot = videoDirectory;
                 var inspection = DownloadOutputInspector.Inspect(root, title, request.ExternalId);
                 candidates = inspection.CompletedFiles
                     .Where(path => request.Kind == VideoAssetKind.RawDescription
@@ -146,7 +154,7 @@ public sealed class VideoAssetOpenService : IVideoAssetOpenService
             return VideoAssetLookup.Failure($"无法读取{rootLabel}：{ex.Message}");
         }
 
-        return new VideoAssetLookup(root, candidates, null);
+        return new VideoAssetLookup(lookupRoot, candidates, null);
     }
 
     private static bool IsSafeFileStem(string code) =>

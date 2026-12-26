@@ -94,7 +94,8 @@ if (args.Contains("--progress", StringComparer.Ordinal))
     Console.Error.Write("\r[download] 100% of 1.00MiB in 00:01\n");
     Console.Error.Flush();
 
-    var outputDirectory = Environment.CurrentDirectory;
+    var outputDirectory = Path.Combine(Environment.CurrentDirectory, videoId);
+    Directory.CreateDirectory(outputDirectory);
     if (!args.Contains("--skip-download", StringComparer.Ordinal))
     {
         if (args.Contains("-k", StringComparer.Ordinal))
