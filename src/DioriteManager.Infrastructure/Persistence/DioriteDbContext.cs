@@ -170,6 +170,7 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
                 options.Property(o => o.AudioQuality).HasConversion<int>();
                 options.Property(o => o.VideoFormatId).HasMaxLength(128);
                 options.Property(o => o.AudioFormatId).HasMaxLength(128);
+                options.Property(o => o.KeepIntermediateFiles).HasDefaultValue(false).IsRequired();
             });
 
             entity.HasOne<PlaylistItem>()

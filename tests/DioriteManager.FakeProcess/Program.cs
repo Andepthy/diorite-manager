@@ -41,11 +41,11 @@ const string formatFixture = """
   "title": "Fake format fixture",
   "formats": [
     { "format_id": "602", "ext": "mp4", "vcodec": "vp09.00.10.08", "acodec": "none", "height": 144, "fps": 13, "tbr": 78.5, "protocol": "m3u8_native" },
-    { "format_id": "313", "ext": "webm", "vcodec": "vp9", "acodec": "none", "height": 2160, "fps": 25, "tbr": 13466, "protocol": "https" },
+    { "format_id": "313", "ext": "webm", "vcodec": "vp9", "acodec": "none", "height": 2160, "fps": 25, "tbr": 13466, "filesize": 1610612736, "protocol": "https" },
     { "format_id": "401", "ext": "mp4", "vcodec": "av01.0.12M.08", "acodec": "none", "height": 2160, "fps": 25, "tbr": 9024, "protocol": "https" },
     { "format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "height": 1080, "fps": 25, "tbr": 3038, "protocol": "https" },
     { "format_id": "248", "ext": "webm", "vcodec": "vp9", "acodec": "none", "height": 1080, "fps": 25, "tbr": 1158, "protocol": "https" },
-    { "format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129.5, "asr": 44100, "protocol": "https" },
+    { "format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129.5, "asr": 44100, "filesize_approx": 132120576, "protocol": "https" },
     { "format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 128.9, "asr": 48000, "protocol": "https" }
   ]
 }
@@ -97,22 +97,32 @@ if (args.Contains("--progress", StringComparer.Ordinal))
     var outputDirectory = Environment.CurrentDirectory;
     if (!args.Contains("--skip-download", StringComparer.Ordinal))
     {
+        if (args.Contains("-k", StringComparer.Ordinal))
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(outputDirectory, "Fixture.f137.mp4"),
+                "simulated intermediate video stream");
+            await File.WriteAllTextAsync(
+                Path.Combine(outputDirectory, "Fixture.f140.m4a"),
+                "simulated intermediate audio stream");
+        }
+
         await File.WriteAllTextAsync(
-            Path.Combine(outputDirectory, $"Fixture [{videoId}].mp4"),
+            Path.Combine(outputDirectory, "Fixture.mp4"),
             "simulated video output");
     }
 
     if (args.Contains("--write-thumbnail", StringComparer.Ordinal))
     {
         await File.WriteAllTextAsync(
-            Path.Combine(outputDirectory, $"Fixture [{videoId}].png"),
+            Path.Combine(outputDirectory, "Fixture.png"),
             "simulated thumbnail output");
     }
 
     if (args.Contains("--write-description", StringComparer.Ordinal))
     {
         await File.WriteAllTextAsync(
-            Path.Combine(outputDirectory, $"Fixture [{videoId}].description"),
+            Path.Combine(outputDirectory, "Fixture.description"),
             "simulated original description");
     }
 

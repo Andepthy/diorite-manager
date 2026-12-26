@@ -21,18 +21,19 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenAsync_Video_OpensUniqueMediaMatchAndIgnoresSidecars()
+    public async Task OpenAsync_Video_OpensUniqueTitleMatchAndIgnoresSidecarsAndIntermediates()
     {
-        var media = CreateFile(WorkingDirectory, "中文 标题 [AbC_123].mp4");
-        CreateFile(WorkingDirectory, "中文 标题 [AbC_123].png");
-        CreateFile(WorkingDirectory, "中文 标题 [AbC_123].description");
-        CreateFile(WorkingDirectory, "中文 标题 [AbC_123].mp4.part");
-        CreateFile(WorkingDirectory, "另一个视频 [other].mp4");
+        var media = CreateFile(WorkingDirectory, "中文 标题.mp4");
+        CreateFile(WorkingDirectory, "中文 标题.png");
+        CreateFile(WorkingDirectory, "中文 标题.description");
+        CreateFile(WorkingDirectory, "中文 标题.mp4.part");
+        CreateFile(WorkingDirectory, "中文 标题.f137.mp4");
+        CreateFile(WorkingDirectory, "另一个视频.mp4");
         var files = new RecordingFileLauncher();
         var folders = new RecordingFolderLauncher();
         var service = new VideoAssetOpenService(files, folders);
 
-        var result = await service.OpenAsync(Request(VideoAssetKind.Video));
+        var result = await service.OpenAsync(Request(VideoAssetKind.Video, "中文 标题"));
 
         Assert.True(result.IsSuccess);
         Assert.Equal(media, Assert.Single(files.Opened));
@@ -42,13 +43,13 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     [Fact]
     public async Task OpenAsync_Video_OpensContainingDirectoryWhenSeveralCandidatesExist()
     {
-        CreateFile(WorkingDirectory, "First [AbC_123].mp4");
-        CreateFile(WorkingDirectory, "Second [AbC_123].webm");
+        CreateFile(WorkingDirectory, "标题.mp4");
+        CreateFile(WorkingDirectory, "标题.webm");
         var files = new RecordingFileLauncher();
         var folders = new RecordingFolderLauncher();
         var service = new VideoAssetOpenService(files, folders);
 
-        var result = await service.OpenAsync(Request(VideoAssetKind.Video));
+        var result = await service.OpenAsync(Request(VideoAssetKind.Video, "标题"));
 
         Assert.True(result.IsSuccess);
         Assert.Empty(files.Opened);
@@ -58,17 +59,58 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     [Fact]
     public async Task OpenAsync_Description_OpensTheUniqueDescriptionFile()
     {
-        CreateFile(WorkingDirectory, "标题 [AbC_123].mp4");
-        var description = CreateFile(WorkingDirectory, "标题 [AbC_123].description");
+        CreateFile(WorkingDirectory, "标题.mp4");
+        var description = CreateFile(WorkingDirectory, "标题.description");
         var files = new RecordingFileLauncher();
         var folders = new RecordingFolderLauncher();
         var service = new VideoAssetOpenService(files, folders);
 
-        var result = await service.OpenAsync(Request(VideoAssetKind.RawDescription));
+        var result = await service.OpenAsync(Request(VideoAssetKind.RawDescription, "标题"));
 
         Assert.True(result.IsSuccess);
         Assert.Equal(description, Assert.Single(files.Opened));
         Assert.Empty(folders.Opened);
+    }
+
+    [Fact]
+    public async Task OpenAsync_Video_MatchesYtDlpWindowsSanitizedTitle()
+    {
+        var media = CreateFile(WorkingDirectory, "Test：A ⧸ B？ ＂C＂ ＜D＞ ＊E＊ ｜F｜.mp4");
+        var files = new RecordingFileLauncher();
+        var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
+
+        var result = await service.OpenAsync(Request(VideoAssetKind.Video, "Test：A / B? \"C\" <D> *E* |F|"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(media, Assert.Single(files.Opened));
+    }
+
+    [Fact]
+    public async Task OpenAsync_Video_FallsBackToLegacyIdTaggedFileWhenNoTitleFileExists()
+    {
+        var legacy = CreateFile(WorkingDirectory, "旧视频 [AbC_123].mp4");
+        CreateFile(WorkingDirectory, "旧视频 [AbC_123].description");
+        var files = new RecordingFileLauncher();
+        var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
+
+        var result = await service.OpenAsync(Request(VideoAssetKind.Video, "旧视频"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(legacy, Assert.Single(files.Opened));
+    }
+
+    [Fact]
+    public async Task OpenAsync_Video_PrefersCurrentTitleFileOverLegacyIdTaggedFile()
+    {
+        var current = CreateFile(WorkingDirectory, "新视频.mp4");
+        CreateFile(WorkingDirectory, "新视频 [AbC_123].mp4");
+        var files = new RecordingFileLauncher();
+        var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
+
+        var result = await service.OpenAsync(Request(VideoAssetKind.Video, "新视频"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(current, Assert.Single(files.Opened));
     }
 
     [Fact]
@@ -82,8 +124,8 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
         var files = new RecordingFileLauncher();
         var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
 
-        var englishResult = await service.OpenAsync(Request(VideoAssetKind.EnglishSubtitle));
-        var chineseResult = await service.OpenAsync(Request(VideoAssetKind.ChineseSubtitle));
+        var englishResult = await service.OpenAsync(Request(VideoAssetKind.EnglishSubtitle, "标题"));
+        var chineseResult = await service.OpenAsync(Request(VideoAssetKind.ChineseSubtitle, "标题"));
 
         Assert.True(englishResult.IsSuccess);
         Assert.True(chineseResult.IsSuccess);
@@ -97,10 +139,10 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
         var folders = new RecordingFolderLauncher();
         var service = new VideoAssetOpenService(files, folders);
 
-        var video = await service.OpenAsync(Request(VideoAssetKind.Video));
-        var description = await service.OpenAsync(Request(VideoAssetKind.RawDescription));
-        var english = await service.OpenAsync(Request(VideoAssetKind.EnglishSubtitle));
-        var chinese = await service.OpenAsync(Request(VideoAssetKind.ChineseSubtitle));
+        var video = await service.OpenAsync(Request(VideoAssetKind.Video, "标题"));
+        var description = await service.OpenAsync(Request(VideoAssetKind.RawDescription, "标题"));
+        var english = await service.OpenAsync(Request(VideoAssetKind.EnglishSubtitle, "标题"));
+        var chinese = await service.OpenAsync(Request(VideoAssetKind.ChineseSubtitle, "标题"));
 
         Assert.False(video.IsSuccess);
         Assert.Contains("未找到", video.ErrorMessage);
@@ -123,12 +165,15 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
 
         var noDirectory = await service.OpenAsync(Request(
             VideoAssetKind.Video,
+            "标题",
             workingDirectory: null));
         var missingDirectory = await service.OpenAsync(Request(
             VideoAssetKind.EnglishSubtitle,
+            "标题",
             subtitleDirectory: Path.Combine(_root, "missing")));
         var noSubtitleDirectory = await service.OpenAsync(Request(
             VideoAssetKind.ChineseSubtitle,
+            "标题",
             subtitleDirectory: null));
 
         Assert.False(noDirectory.IsSuccess);
@@ -140,16 +185,29 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenAsync_BlankTitle_ReportsMissingTitle()
+    {
+        var service = new VideoAssetOpenService(
+            new RecordingFileLauncher(),
+            new RecordingFolderLauncher());
+
+        var result = await service.OpenAsync(Request(VideoAssetKind.Video, "   "));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("缺少标题", result.ErrorMessage);
+    }
+
+    [Fact]
     public async Task OpenAsync_FileLauncherFailure_IsReturnedToCaller()
     {
-        CreateFile(WorkingDirectory, "Title [AbC_123].mp4");
+        CreateFile(WorkingDirectory, "Title.mp4");
         var files = new RecordingFileLauncher
         {
             Result = (false, "没有可打开此文件的关联程序")
         };
         var service = new VideoAssetOpenService(files, new RecordingFolderLauncher());
 
-        var result = await service.OpenAsync(Request(VideoAssetKind.Video));
+        var result = await service.OpenAsync(Request(VideoAssetKind.Video, "Title"));
 
         Assert.False(result.IsSuccess);
         Assert.Equal("没有可打开此文件的关联程序", result.ErrorMessage);
@@ -157,13 +215,16 @@ public sealed class VideoAssetOpenServiceTests : IDisposable
 
     private VideoAssetOpenRequest Request(
         VideoAssetKind kind,
+        string title,
         string? workingDirectory = "__default__",
-        string? subtitleDirectory = "__default__") =>
+        string? subtitleDirectory = "__default__",
+        string externalId = "AbC_123") =>
         new(
             kind,
             workingDirectory == "__default__" ? WorkingDirectory : workingDirectory,
             subtitleDirectory == "__default__" ? SubtitleDirectory : subtitleDirectory,
-            "AbC_123",
+            externalId,
+            title,
             "01");
 
     private static string CreateFile(string directory, string name)

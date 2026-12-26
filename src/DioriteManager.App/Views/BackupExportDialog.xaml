@@ -17,22 +17,39 @@
       <ItemsControl ItemsSource="{x:Bind ViewModel.Playlists}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:BackupPlaylistOptionViewModel">
-            <CheckBox
-              IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
-              AutomationProperties.Name="{x:Bind Name}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
+            <Grid ColumnSpacing="12" Margin="0,2">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{x:Bind Name}" />
                 <TextBlock
                   Text="{x:Bind Detail}"
-                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                  Style="{StaticResource CaptionTextBlockStyle}" />
               </StackPanel>
-            </CheckBox>
+              <ToggleSwitch
+                Grid.Column="1"
+                Style="{StaticResource DioriteToggleSwitchStyle}"
+                IsOn="{x:Bind IsSelected, Mode=TwoWay}"
+                AutomationProperties.Name="{x:Bind Name}" />
+            </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </ScrollViewer>
-    <CheckBox
-      Content="包括全部日志"
-      IsChecked="{x:Bind ViewModel.IncludeLogs, Mode=TwoWay}" />
+    <Grid ColumnSpacing="12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <TextBlock Text="包括全部日志" VerticalAlignment="Center" />
+      <ToggleSwitch
+        Grid.Column="1"
+        Style="{StaticResource DioriteToggleSwitchStyle}"
+        IsOn="{x:Bind ViewModel.IncludeLogs, Mode=TwoWay}"
+        AutomationProperties.Name="包括全部日志" />
+    </Grid>
   </StackPanel>
 </ContentDialog>

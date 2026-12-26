@@ -64,6 +64,7 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         Assert.Contains("TranscriptionModel", jobColumns);
         Assert.Contains("TranscriptionLanguage", jobColumns);
+        Assert.Contains("Options_KeepIntermediateFiles", jobColumns);
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
     }
 
@@ -150,7 +151,14 @@ public sealed class DatabaseMigrationTests : IDisposable
                 StartedAtUtc = now.AddSeconds(1),
                 FinishedAtUtc = now.AddSeconds(5)
             });
+            // The test seeds with the current EF model while the physical schema is at an
+            // older migration. Temporarily provide the newest owned-option column so the
+            // insert succeeds, then remove it to restore the pre-migration schema.
+            await context.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE DownloadJobs ADD COLUMN Options_KeepIntermediateFiles INTEGER NOT NULL DEFAULT 0;");
             await context.SaveChangesAsync();
+            await context.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE DownloadJobs DROP COLUMN Options_KeepIntermediateFiles;");
         }
 
         await using (var context = await factory.CreateDbContextAsync())

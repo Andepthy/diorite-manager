@@ -18,6 +18,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
         var request = new YtDlpDownloadRequest(
             "https://www.youtube.com/watch?v=abc",
             "abc",
+            "视频标题",
             _tempDirectory,
             new DownloadJobOptions
             {
@@ -43,11 +44,36 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Assert.Contains("--write-thumbnail", arguments);
         Assert.Contains("--convert-thumbnails", arguments);
         Assert.Contains("--write-description", arguments);
+        Assert.DoesNotContain("-k", arguments);
         Assert.Contains("--", arguments);
         Assert.Equal("https://www.youtube.com/watch?v=abc", arguments[^1]);
         Assert.Equal("png", arguments[arguments.ToList().IndexOf("--convert-thumbnails") + 1]);
         var format = arguments[arguments.ToList().IndexOf("-f") + 1];
         Assert.Equal("137+140", format);
+        Assert.Equal("%(title)s.%(ext)s", arguments[arguments.ToList().IndexOf("-o") + 1]);
+    }
+
+    [Fact]
+    public void BuildArguments_AddsKeepFlagWhenIntermediateFilesAreKept()
+    {
+        var request = new YtDlpDownloadRequest(
+            "https://www.youtube.com/watch?v=abc",
+            "abc",
+            "视频标题",
+            _tempDirectory,
+            new DownloadJobOptions
+            {
+                DownloadVideo = true,
+                VideoFormatId = "137",
+                AudioFormatId = "140",
+                KeepIntermediateFiles = true
+            },
+            @"C:\Tools\yt-dlp.exe");
+
+        var arguments = YtDlpDownloader.BuildArguments(request);
+
+        Assert.Contains("-k", arguments);
+        Assert.Equal("%(title)s.%(ext)s", arguments[arguments.ToList().IndexOf("-o") + 1]);
     }
 
     [Fact]
@@ -56,12 +82,14 @@ public sealed class YtDlpDownloaderTests : IDisposable
         var request = new YtDlpDownloadRequest(
             "https://example.test/video",
             "id",
+            "Title",
             _tempDirectory,
             new DownloadJobOptions
             {
                 DownloadVideo = false,
                 DownloadThumbnail = false,
-                DownloadDescription = true
+                DownloadDescription = true,
+                KeepIntermediateFiles = true
             },
             null);
 
@@ -69,6 +97,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
 
         Assert.Contains("--skip-download", arguments);
         Assert.DoesNotContain("-f", arguments);
+        Assert.DoesNotContain("-k", arguments);
         Assert.Contains("--write-description", arguments);
         Assert.DoesNotContain("--write-thumbnail", arguments);
     }
@@ -101,11 +130,13 @@ public sealed class YtDlpDownloaderTests : IDisposable
         var request = new YtDlpDownloadRequest(
             "https://www.youtube.com/watch?v=fake-download-id",
             "fake-download-id",
+            "Fixture",
             _tempDirectory,
             new DownloadJobOptions
             {
                 VideoFormatId = "137",
-                AudioFormatId = "140"
+                AudioFormatId = "140",
+                KeepIntermediateFiles = true
             },
             FakeProcessLocator.ExecutablePath);
 
@@ -113,11 +144,16 @@ public sealed class YtDlpDownloaderTests : IDisposable
 
         Assert.True(result.IsSuccess, result.ErrorMessage);
         Assert.Equal(0, result.ExitCode);
-        Assert.True(result.OutputFileCount >= 1);
+        Assert.Equal(3, result.OutputFileCount);
         Assert.Contains(progress, item => item.Percent == 45.5 && item.EtaText == "0:30");
         Assert.Contains(progress, item => item.Percent == 100);
         Assert.Contains(outputLines, line => line.Text.Contains("45.5%", StringComparison.Ordinal));
-        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture [fake-download-id].mp4")));
+        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.mp4")));
+        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.png")));
+        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.description")));
+        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.f137.mp4")));
+        Assert.True(File.Exists(Path.Combine(_tempDirectory, "Fixture.f140.m4a")));
+        Assert.False(File.Exists(Path.Combine(_tempDirectory, "Fixture [fake-download-id].mp4")));
     }
 
     [Fact]
@@ -158,6 +194,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
         var request = new YtDlpDownloadRequest(
             "https://www.youtube.com/watch?v=missing-output",
             "missing-output",
+            "Missing output",
             _tempDirectory,
             new DownloadJobOptions
             {
@@ -179,13 +216,15 @@ public sealed class YtDlpDownloaderTests : IDisposable
     public void DownloadOutputInspector_SeparatesCompletedAndPartialFilesForTheVideo()
     {
         Directory.CreateDirectory(_tempDirectory);
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].mp4"), "media");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].png"), "thumb");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].description"), "desc");
-        File.WriteAllText(Path.Combine(_tempDirectory, "My Video [abc].mp4.part"), "partial");
-        File.WriteAllText(Path.Combine(_tempDirectory, "Other [zzz].mp4"), "other");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.mp4"), "media");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.f137.mp4"), "intermediate");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.f140.m4a"), "intermediate");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.png"), "thumb");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.description"), "desc");
+        File.WriteAllText(Path.Combine(_tempDirectory, "My Video.mp4.part"), "partial");
+        File.WriteAllText(Path.Combine(_tempDirectory, "Other.mp4"), "other");
 
-        var inspection = DioriteManager.Application.Downloads.DownloadOutputInspector.Inspect(_tempDirectory, "abc");
+        var inspection = DownloadOutputInspector.Inspect(_tempDirectory, "My Video", "abc");
 
         Assert.Equal(3, inspection.CompletedFiles.Count);
         Assert.Single(inspection.PartialFiles);

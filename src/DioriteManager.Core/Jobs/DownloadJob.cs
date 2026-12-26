@@ -69,6 +69,9 @@ public sealed class DownloadJobOptions
 
     /// <summary>Exact yt-dlp audio-only format id selected from a live format probe.</summary>
     public string? AudioFormatId { get; set; }
+
+    /// <summary>Keep split video/audio streams after merging (yt-dlp -k / --keep-video).</summary>
+    public bool KeepIntermediateFiles { get; set; }
 }
 
 public static class DownloadJobValidation

@@ -145,7 +145,12 @@ public sealed class JobRepositoryTests : IDisposable
             CreatedAtUtc = now,
             AttemptNumber = 2,
             RetryOfJobId = previousJobId,
-            Options = new DownloadJobOptions { VideoFormatId = "313", AudioFormatId = "251" }
+            Options = new DownloadJobOptions
+            {
+                VideoFormatId = "313",
+                AudioFormatId = "251",
+                KeepIntermediateFiles = true
+            }
         };
         Assert.True(await repository.AddAsync(job, [CreateDownloadStep(job)]));
         job.Status = DownloadJobStatus.Failed;
@@ -164,6 +169,7 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.Equal(1, reloaded.ExitCode);
         Assert.Equal("313", reloaded.Options.VideoFormatId);
         Assert.Equal("251", reloaded.Options.AudioFormatId);
+        Assert.True(reloaded.Options.KeepIntermediateFiles);
         Assert.Equal(2, await repository.GetMaxAttemptNumberAsync(seeded.ItemIds[0]));
         var summary = Assert.Single(await repository.GetRecentSummariesAsync(5));
         Assert.Equal(job.Id, summary.Id);

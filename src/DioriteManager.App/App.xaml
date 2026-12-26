@@ -23,6 +23,13 @@
            without its Updating -> Determinate RepositionThemeAnimation. Job
            progress arrives every 250 ms; restarting that transition each time
            makes the fill trail far behind the real percentage. -->
+      <Style x:Key="DioriteToggleSwitchStyle" TargetType="ToggleSwitch">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="OnContent" Value="" />
+        <Setter Property="OffContent" Value="" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
       <Style x:Key="DioriteDeterminateProgressBarStyle" TargetType="ProgressBar">
         <Setter Property="Foreground" Value="{ThemeResource ProgressBarForeground}" />
         <Setter Property="Background" Value="{ThemeResource ProgressBarBackground}" />

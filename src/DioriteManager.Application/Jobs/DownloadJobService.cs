@@ -512,7 +512,10 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 }
                 else
                 {
-                    var inspection = DownloadOutputInspector.Inspect(directory, context.Video.ExternalId);
+                    var inspection = DownloadOutputInspector.Inspect(
+                        directory,
+                        context.Video.Title,
+                        context.Video.ExternalId);
                     note = inspection.CompletedFiles.Count == 0 && inspection.PartialFiles.Count == 0
                         ? "应用在任务完成前退出，任务已标记为中断。未检测到此次任务的输出文件或临时文件。"
                         : $"应用在任务完成前退出，任务已标记为中断。检测到 {inspection.CompletedFiles.Count} 个候选输出文件、" +
@@ -690,6 +693,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 var request = new YtDlpDownloadRequest(
                     context.Video.Url,
                     context.Video.ExternalId,
+                    context.Video.Title,
                     workingDirectory,
                     context.Job.Options,
                     settings.YtDlpPath);
@@ -1018,6 +1022,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     ?? throw new InvalidOperationException("任务关联的播放列表或视频已不存在。");
                 var sourceVideo = TranscriptionFiles.FindSourceVideo(
                     context.Playlist.WorkingDirectory,
+                    context.Video.Title,
                     context.Video.ExternalId)
                     ?? throw new InvalidOperationException(
                         "未找到可转录的本地媒体文件。请先完成视频下载，并确认工作文件夹中保留了视频或音频文件。");
@@ -1462,7 +1467,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         AudioCodec = source.AudioCodec,
         AudioQuality = source.AudioQuality,
         VideoFormatId = source.VideoFormatId,
-        AudioFormatId = source.AudioFormatId
+        AudioFormatId = source.AudioFormatId,
+        KeepIntermediateFiles = source.KeepIntermediateFiles
     };
 
     private async Task EnqueueStageAsync(
@@ -1553,7 +1559,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         $"video={options.DownloadVideo}, thumbnail={options.DownloadThumbnail}, " +
         $"description={options.DownloadDescription}, videoStream={options.IncludeVideoStream}, " +
         $"videoFormat={options.VideoFormatId ?? "none"}, " +
-        $"audioStream={options.IncludeAudioStream}, audioFormat={options.AudioFormatId ?? "none"}";
+        $"audioStream={options.IncludeAudioStream}, audioFormat={options.AudioFormatId ?? "none"}, " +
+        $"keepIntermediateFiles={options.KeepIntermediateFiles}";
 
     private static string DescribeTranscriptionOptions(DownloadJob job) =>
         $"model={job.TranscriptionModel}, device=cuda, compute_type=float16, " +

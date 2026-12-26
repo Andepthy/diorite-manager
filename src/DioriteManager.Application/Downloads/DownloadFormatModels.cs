@@ -6,14 +6,18 @@ public sealed record YtDlpVideoFormat(
     int? Height,
     double? Fps,
     string Container,
-    double? BitrateKbps);
+    double? BitrateKbps,
+    long? FileSizeBytes = null,
+    bool IsFileSizeApproximate = false);
 
 public sealed record YtDlpAudioFormat(
     string FormatId,
     string Codec,
     double? BitrateKbps,
     string Container,
-    double? SampleRate);
+    double? SampleRate,
+    long? FileSizeBytes = null,
+    bool IsFileSizeApproximate = false);
 
 public sealed record YtDlpFormatCatalog(
     string Title,

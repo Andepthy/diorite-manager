@@ -412,6 +412,11 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                             b1.Property<bool>("IncludeVideoStream")
                                 .HasColumnType("INTEGER");
 
+                            b1.Property<bool>("KeepIntermediateFiles")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("INTEGER")
+                                .HasDefaultValue(false);
+
                             b1.Property<int>("VideoCodec")
                                 .HasColumnType("INTEGER");
 

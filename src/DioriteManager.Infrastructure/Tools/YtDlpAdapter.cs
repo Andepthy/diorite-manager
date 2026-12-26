@@ -244,6 +244,7 @@ public sealed class YtDlpAdapter(IProcessRunner processRunner) : IYtDlpAdapter, 
                 if (hasVideo && !hasAudio)
                 {
                     var height = GetFiniteDouble(element, "height");
+                    var fileSize = GetFileSize(element);
                     videoCandidates.Add((
                         new YtDlpVideoFormat(
                             formatId!,
@@ -251,18 +252,23 @@ public sealed class YtDlpAdapter(IProcessRunner processRunner) : IYtDlpAdapter, 
                             height is > 0 and <= 100_000 ? (int)Math.Round(height.Value) : null,
                             GetFiniteDouble(element, "fps"),
                             container,
-                            GetFiniteDouble(element, "tbr")),
+                            GetFiniteDouble(element, "tbr"),
+                            fileSize.Bytes,
+                            fileSize.IsApproximate),
                         protocol));
                 }
                 else if (!hasVideo && hasAudio)
                 {
+                    var fileSize = GetFileSize(element);
                     audioCandidates.Add((
                         new YtDlpAudioFormat(
                             formatId!,
                             NormalizeAudioCodec(acodec!),
                             GetFiniteDouble(element, "abr"),
                             container,
-                            GetFiniteDouble(element, "asr")),
+                            GetFiniteDouble(element, "asr"),
+                            fileSize.Bytes,
+                            fileSize.IsApproximate),
                         protocol));
                 }
             }
@@ -546,6 +552,23 @@ public sealed class YtDlpAdapter(IProcessRunner processRunner) : IYtDlpAdapter, 
         }
 
         return number;
+    }
+
+    private static (long? Bytes, bool IsApproximate) GetFileSize(JsonElement element)
+    {
+        var exact = GetFiniteDouble(element, "filesize");
+        if (exact is > 0 and <= long.MaxValue)
+        {
+            return ((long)Math.Round(exact.Value), false);
+        }
+
+        var approximate = GetFiniteDouble(element, "filesize_approx");
+        if (approximate is > 0 and <= long.MaxValue)
+        {
+            return ((long)Math.Round(approximate.Value), true);
+        }
+
+        return (null, false);
     }
 
     private static string? GetLastThumbnailUrl(JsonElement element)

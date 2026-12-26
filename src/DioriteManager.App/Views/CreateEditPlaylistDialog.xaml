@@ -96,7 +96,7 @@
       <!-- Required YouTube URL -->
       <StackPanel Spacing="4">
         <TextBox
-          Header="YouTube URL（必填）"
+          Header="YouTube URL"
           PlaceholderText="https://www.youtube.com/playlist?list=..."
           Text="{x:Bind ViewModel.SourceUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
           AutomationProperties.Name="YouTube URL" />

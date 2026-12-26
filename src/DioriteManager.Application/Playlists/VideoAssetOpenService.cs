@@ -16,6 +16,7 @@ public sealed record VideoAssetOpenRequest(
     string? WorkingDirectory,
     string? SubtitleDirectory,
     string ExternalId,
+    string Title,
     string Code);
 
 public sealed record VideoAssetOpenResult(bool IsSuccess, string? ErrorMessage)
@@ -125,13 +126,13 @@ public sealed class VideoAssetOpenService : IVideoAssetOpenService
             }
             else
             {
-                var externalId = request.ExternalId.Trim();
-                if (externalId.Length == 0)
+                var title = request.Title.Trim();
+                if (title.Length == 0)
                 {
-                    return VideoAssetLookup.Failure("该视频缺少平台 ID，无法定位本地文件。");
+                    return VideoAssetLookup.Failure("该视频缺少标题，无法定位本地文件。");
                 }
 
-                var inspection = DownloadOutputInspector.Inspect(root, externalId);
+                var inspection = DownloadOutputInspector.Inspect(root, title, request.ExternalId);
                 candidates = inspection.CompletedFiles
                     .Where(path => request.Kind == VideoAssetKind.RawDescription
                         ? DownloadOutputInspection.IsDescriptionFile(path)

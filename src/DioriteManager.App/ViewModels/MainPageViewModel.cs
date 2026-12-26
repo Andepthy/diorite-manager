@@ -932,7 +932,8 @@ public sealed partial class MainPageViewModel : ObservableObject
                 kind,
                 playlist.WorkingDirectory,
                 playlist.SubtitleDirectory,
-                item.ExternalId,
+                item.ExternalId ?? string.Empty,
+                item.Title,
                 item.Code));
         if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.ErrorMessage))
         {

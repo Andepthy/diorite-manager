@@ -6,6 +6,7 @@ namespace DioriteManager.Application.Downloads;
 public sealed record YtDlpDownloadRequest(
     string VideoUrl,
     string ExternalId,
+    string Title,
     string OutputDirectory,
     DownloadJobOptions Options,
     string? ConfiguredYtDlpPath);

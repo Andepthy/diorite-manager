@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Downloads;
@@ -57,6 +56,9 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool DownloadDescription { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool KeepIntermediateFiles { get; set; }
 
     [ObservableProperty]
     public partial bool IncludeVideoStream { get; set; } = true;
@@ -232,7 +234,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
         try
         {
-            _existingSourcePath = TranscriptionFiles.FindSourceVideo(workingDirectory, externalId);
+            _existingSourcePath = TranscriptionFiles.FindSourceVideo(workingDirectory, videoTitle, externalId);
             if (_existingSourcePath is null)
             {
                 _existingSourceError = "播放列表工作文件夹中没有匹配该视频的媒体文件。";
@@ -354,6 +356,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         ClearError();
         RaiseEditorStateChanged();
     }
+
+    partial void OnKeepIntermediateFilesChanged(bool value) => ClearError();
 
     partial void OnEnableTranscriptionChanged(bool value)
     {
@@ -500,7 +504,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             IncludeVideoStream = IncludeVideoStream,
             IncludeAudioStream = IncludeAudioStream,
             VideoFormatId = DownloadVideo && IncludeVideoStream ? videoFormat?.FormatId : null,
-            AudioFormatId = DownloadVideo && IncludeAudioStream ? audioFormat?.FormatId : null
+            AudioFormatId = DownloadVideo && IncludeAudioStream ? audioFormat?.FormatId : null,
+            KeepIntermediateFiles = DownloadVideo && KeepIntermediateFiles
         };
     }
 
@@ -576,7 +581,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         var formats = GetVideoFormatsForCodec(codecIndex);
         foreach (var format in formats)
         {
-            VideoQualityOptions.Add(FormatVideoQuality(format));
+            VideoQualityOptions.Add(DownloadFormatFormatter.FormatVideoQuality(format));
         }
 
         SelectedVideoQualityIndex = VideoQualityOptions.Count > 0 ? 0 : -1;
@@ -588,7 +593,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         var formats = GetAudioFormatsForCodec(codecIndex);
         foreach (var format in formats)
         {
-            AudioQualityOptions.Add(FormatAudioQuality(format));
+            AudioQualityOptions.Add(DownloadFormatFormatter.FormatAudioQuality(format));
         }
 
         SelectedAudioQualityIndex = AudioQualityOptions.Count > 0 ? 0 : -1;
@@ -644,30 +649,6 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             .OrderByDescending(format => format.BitrateKbps ?? 0)
             .ThenBy(format => format.Codec, StringComparer.Ordinal)
             .ThenBy(format => format.FormatId, StringComparer.Ordinal);
-
-    private static string FormatVideoQuality(YtDlpVideoFormat format)
-    {
-        var resolution = format.Height is > 0
-            ? $"{format.Height.Value.ToString(CultureInfo.InvariantCulture)}p"
-            : "未知分辨率";
-        var fps = format.Fps is > 0
-            ? Math.Round(format.Fps.Value).ToString(CultureInfo.InvariantCulture)
-            : string.Empty;
-        var bitrate = format.BitrateKbps is > 0
-            ? $" · {format.BitrateKbps.Value.ToString("0", CultureInfo.InvariantCulture)} kbps"
-            : string.Empty;
-        var container = string.IsNullOrWhiteSpace(format.Container) ? string.Empty : $" · {format.Container}";
-        return $"{resolution}{fps}{container}{bitrate} [{format.FormatId}]";
-    }
-
-    private static string FormatAudioQuality(YtDlpAudioFormat format)
-    {
-        var bitrate = format.BitrateKbps is > 0
-            ? $"{format.BitrateKbps.Value.ToString("0", CultureInfo.InvariantCulture)} kbps"
-            : "未知码率";
-        var container = string.IsNullOrWhiteSpace(format.Container) ? string.Empty : $" · {format.Container}";
-        return $"{bitrate}{container} [{format.FormatId}]";
-    }
 
     private void RaiseEditorStateChanged()
     {

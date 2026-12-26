@@ -11,7 +11,7 @@ public static class TranscriptionFiles
         ".mp3", ".m4a", ".opus", ".aac", ".flac", ".wav", ".ogg"
     };
 
-    public static string? FindSourceVideo(string? workingDirectory, string? externalId)
+    public static string? FindSourceVideo(string? workingDirectory, string? title, string? externalId = null)
     {
         if (string.IsNullOrWhiteSpace(workingDirectory))
         {
@@ -23,12 +23,12 @@ public static class TranscriptionFiles
             throw new InvalidOperationException("播放列表的工作文件夹必须是绝对路径。");
         }
 
-        if (string.IsNullOrWhiteSpace(externalId) || !Directory.Exists(workingDirectory))
+        if (string.IsNullOrWhiteSpace(title) || !Directory.Exists(workingDirectory))
         {
             return null;
         }
 
-        var inspection = DownloadOutputInspector.Inspect(workingDirectory, externalId);
+        var inspection = DownloadOutputInspector.Inspect(workingDirectory, title, externalId);
         return inspection.CompletedFiles
             .Where(path => SupportedMediaExtensions.Contains(Path.GetExtension(path)))
             .OrderByDescending(File.GetLastWriteTimeUtc)

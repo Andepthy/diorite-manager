@@ -253,8 +253,8 @@ public sealed class DownloadJobServiceTests
         var repository = new InMemoryJobRepository();
         var workingDirectory = Path.Combine(Path.GetTempPath(), $"diorite-recovery-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workingDirectory);
-        await File.WriteAllTextAsync(Path.Combine(workingDirectory, "Video [video-job].mp4"), "candidate output");
-        await File.WriteAllTextAsync(Path.Combine(workingDirectory, "Video [video-job].mp4.part"), "partial");
+        await File.WriteAllTextAsync(Path.Combine(workingDirectory, "Job video.mp4"), "candidate output");
+        await File.WriteAllTextAsync(Path.Combine(workingDirectory, "Job video.mp4.part"), "partial");
         try
         {
             var seeded = repository.Seed(workingDirectory);
@@ -1406,7 +1406,8 @@ public sealed class DownloadJobServiceTests
                 AudioCodec = source.Options.AudioCodec,
                 AudioQuality = source.Options.AudioQuality,
                 VideoFormatId = source.Options.VideoFormatId,
-                AudioFormatId = source.Options.AudioFormatId
+                AudioFormatId = source.Options.AudioFormatId,
+                KeepIntermediateFiles = source.Options.KeepIntermediateFiles
             }
         };
 
@@ -1503,7 +1504,7 @@ public sealed class DownloadJobServiceTests
             Directory.CreateDirectory(SubtitleDirectory);
             ExecutablePath = Path.Combine(Root, "faster-whisper-xxl.exe");
             File.WriteAllText(ExecutablePath, string.Empty);
-            VideoPath = Path.Combine(WorkingDirectory, "Video [video-job].mp4");
+            VideoPath = Path.Combine(WorkingDirectory, "Job video.mp4");
             TargetSubtitlePath = Path.Combine(SubtitleDirectory, "01.srt");
             if (createVideo)
             {

@@ -8,15 +8,16 @@ public sealed class TranscriptionFilesTests : IDisposable
         Path.Combine(Path.GetTempPath(), $"diorite-transcription-files-{Guid.NewGuid():N}");
 
     [Fact]
-    public void FindSourceVideo_UsesNewestSupportedMediaWithMatchingExternalId()
+    public void FindSourceVideo_UsesNewestSupportedTitleMatchedMedia()
     {
         Directory.CreateDirectory(_directory);
-        var older = Path.Combine(_directory, "Older [abc].mp4");
-        var newer = Path.Combine(_directory, "Newer [abc].mkv");
-        var otherVideo = Path.Combine(_directory, "Other [other].mp4");
-        var sidecar = Path.Combine(_directory, "Newer [abc].description");
-        var thumbnail = Path.Combine(_directory, "Newer [abc].png");
-        foreach (var path in new[] { older, newer, otherVideo, sidecar, thumbnail })
+        var older = Path.Combine(_directory, "Video.mp4");
+        var newer = Path.Combine(_directory, "Video.mkv");
+        var otherVideo = Path.Combine(_directory, "Other.mp4");
+        var sidecar = Path.Combine(_directory, "Video.description");
+        var thumbnail = Path.Combine(_directory, "Video.png");
+        var intermediate = Path.Combine(_directory, "Video.f137.mp4");
+        foreach (var path in new[] { older, newer, otherVideo, sidecar, thumbnail, intermediate })
         {
             File.WriteAllText(path, "fixture");
         }
@@ -24,22 +25,38 @@ public sealed class TranscriptionFilesTests : IDisposable
         File.SetLastWriteTimeUtc(older, new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc));
         File.SetLastWriteTimeUtc(newer, new DateTime(2026, 12, 23, 0, 0, 0, DateTimeKind.Utc));
         File.SetLastWriteTimeUtc(otherVideo, new DateTime(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc));
+        File.SetLastWriteTimeUtc(intermediate, new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc));
 
-        var selected = TranscriptionFiles.FindSourceVideo(_directory, "abc");
+        var selected = TranscriptionFiles.FindSourceVideo(_directory, "Video", "abc");
 
         Assert.Equal(newer, selected);
+    }
+
+    [Fact]
+    public void FindSourceVideo_SanitizesTitleAndFallsBackToLegacyIdTaggedFiles()
+    {
+        Directory.CreateDirectory(_directory);
+        var titleFile = Path.Combine(_directory, "A ⧸ B：C.mp4");
+        var legacyFile = Path.Combine(_directory, "Legacy [abc].mkv");
+        File.WriteAllText(titleFile, "fixture");
+        File.WriteAllText(legacyFile, "fixture");
+
+        Assert.Equal(titleFile, TranscriptionFiles.FindSourceVideo(_directory, "A / B:C", "abc"));
+        Assert.Equal(legacyFile, TranscriptionFiles.FindSourceVideo(_directory, "Legacy", "abc"));
     }
 
     [Fact]
     public void FindSourceVideo_RejectsMissingOrRelativeWorkingDirectory()
     {
         Assert.Throws<InvalidOperationException>(
-            () => TranscriptionFiles.FindSourceVideo(null, "abc"));
+            () => TranscriptionFiles.FindSourceVideo(null, "Video", "abc"));
         Assert.Throws<InvalidOperationException>(
-            () => TranscriptionFiles.FindSourceVideo("relative", "abc"));
+            () => TranscriptionFiles.FindSourceVideo("relative", "Video", "abc"));
         Assert.Null(TranscriptionFiles.FindSourceVideo(
             Path.Combine(_directory, "missing"),
+            "Video",
             "abc"));
+        Assert.Null(TranscriptionFiles.FindSourceVideo(_directory, "  ", "abc"));
     }
 
     [Fact]

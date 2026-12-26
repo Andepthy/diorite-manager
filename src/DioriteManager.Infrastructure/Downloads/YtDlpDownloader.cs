@@ -13,7 +13,7 @@ namespace DioriteManager.Infrastructure.Downloads;
 /// </summary>
 public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtDlpDownloader
 {
-    public const string OutputTemplate = "%(title)s [%(id)s].%(ext)s";
+    public const string OutputTemplate = "%(title)s.%(ext)s";
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromHours(6);
 
     public async Task<YtDlpDownloadResult> DownloadAsync(
@@ -34,6 +34,11 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         if (string.IsNullOrWhiteSpace(request.ExternalId))
         {
             throw new InvalidOperationException("视频缺少外部标识，无法下载。");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new InvalidOperationException("视频缺少标题，无法下载。");
         }
 
         if (!Path.IsPathFullyQualified(request.OutputDirectory))
@@ -88,7 +93,10 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
                 0);
         }
 
-        var inspection = DownloadOutputInspector.Inspect(request.OutputDirectory, request.ExternalId);
+        var inspection = DownloadOutputInspector.Inspect(
+            request.OutputDirectory,
+            request.Title,
+            request.ExternalId);
         var missingOutputs = GetMissingOutputs(request.Options, inspection);
         if (missingOutputs.Count > 0)
         {
@@ -137,6 +145,11 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         {
             arguments.Add("-f");
             arguments.Add(BuildFormatSelector(options));
+            if (options.KeepIntermediateFiles)
+            {
+                // Keep the split video/audio streams produced before ffmpeg merges them.
+                arguments.Add("-k");
+            }
         }
         else
         {

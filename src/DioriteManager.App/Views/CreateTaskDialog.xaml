@@ -129,15 +129,42 @@
               Message="{x:Bind ViewModel.FormatNotice, Mode=OneWay}" />
           </StackPanel>
 
-          <CheckBox
-            Content="下载视频"
-            IsChecked="{x:Bind ViewModel.DownloadVideo, Mode=TwoWay}" />
-          <CheckBox
-            Content="下载缩略图"
-            IsChecked="{x:Bind ViewModel.DownloadThumbnail, Mode=TwoWay}" />
-          <CheckBox
-            Content="下载说明"
-            IsChecked="{x:Bind ViewModel.DownloadDescription, Mode=TwoWay}" />
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="下载视频" VerticalAlignment="Center" />
+            <ToggleSwitch
+              Grid.Column="1"
+              Style="{StaticResource DioriteToggleSwitchStyle}"
+              IsOn="{x:Bind ViewModel.DownloadVideo, Mode=TwoWay}"
+              AutomationProperties.Name="下载视频" />
+          </Grid>
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="下载缩略图" VerticalAlignment="Center" />
+            <ToggleSwitch
+              Grid.Column="1"
+              Style="{StaticResource DioriteToggleSwitchStyle}"
+              IsOn="{x:Bind ViewModel.DownloadThumbnail, Mode=TwoWay}"
+              AutomationProperties.Name="下载缩略图" />
+          </Grid>
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="下载说明" VerticalAlignment="Center" />
+            <ToggleSwitch
+              Grid.Column="1"
+              Style="{StaticResource DioriteToggleSwitchStyle}"
+              IsOn="{x:Bind ViewModel.DownloadDescription, Mode=TwoWay}"
+              AutomationProperties.Name="下载说明" />
+          </Grid>
 
           <Border
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -157,10 +184,7 @@
                 </StackPanel>
                 <ToggleSwitch
                   Grid.Column="1"
-                  HorizontalAlignment="Right"
-                  MinWidth="0"
-                  OnContent=""
-                  OffContent=""
+                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.IsVideoStreamToggleEnabled, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.IncludeVideoStream, Mode=TwoWay}"
                   AutomationProperties.Name="视频流" />
@@ -205,10 +229,7 @@
                 </StackPanel>
                 <ToggleSwitch
                   Grid.Column="1"
-                  HorizontalAlignment="Right"
-                  MinWidth="0"
-                  OnContent=""
-                  OffContent=""
+                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.IsAudioStreamToggleEnabled, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.IncludeAudioStream, Mode=TwoWay}"
                   AutomationProperties.Name="音频流" />
@@ -243,15 +264,38 @@
               </Grid>
             </StackPanel>
           </Border>
+
+          <Grid ColumnSpacing="12" ToolTipService.ToolTip="保留合并前的分离视频 / 音频流文件（yt-dlp -k）">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="保留中间文件" VerticalAlignment="Center" />
+            <ToggleSwitch
+              Grid.Column="1"
+              Style="{StaticResource DioriteToggleSwitchStyle}"
+              IsEnabled="{x:Bind ViewModel.DownloadVideo, Mode=OneWay}"
+              IsOn="{x:Bind ViewModel.KeepIntermediateFiles, Mode=TwoWay}"
+              AutomationProperties.Name="保留中间文件" />
+          </Grid>
         </StackPanel>
 
         <!-- Transcription stage -->
         <StackPanel
           Spacing="12"
           Visibility="{x:Bind ViewModel.IsTranscriptionTabSelected, Mode=OneWay}">
-          <CheckBox
-            Content="转录视频为字幕"
-            IsChecked="{x:Bind ViewModel.EnableTranscription, Mode=TwoWay}" />
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="转录视频为字幕" VerticalAlignment="Center" />
+            <ToggleSwitch
+              Grid.Column="1"
+              Style="{StaticResource DioriteToggleSwitchStyle}"
+              IsOn="{x:Bind ViewModel.EnableTranscription, Mode=TwoWay}"
+              AutomationProperties.Name="转录视频为字幕" />
+          </Grid>
           <InfoBar
             IsOpen="{x:Bind ViewModel.ShowTranscriptionPrerequisiteError, Mode=OneWay}"
             IsClosable="False"
@@ -296,10 +340,7 @@
                 <ToggleSwitch
                   Grid.Row="2"
                   Grid.Column="1"
-                  HorizontalAlignment="Right"
-                  MinWidth="0"
-                  OnContent=""
-                  OffContent=""
+                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranscription, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.VadFilter, Mode=TwoWay}"
                   AutomationProperties.Name="VAD 过滤" />
@@ -307,10 +348,7 @@
                 <ToggleSwitch
                   Grid.Row="3"
                   Grid.Column="1"
-                  HorizontalAlignment="Right"
-                  MinWidth="0"
-                  OnContent=""
-                  OffContent=""
+                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranscription, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.UseBatched, Mode=TwoWay}"
                   AutomationProperties.Name="批量推理" />
@@ -323,10 +361,19 @@
         <StackPanel
           Spacing="14"
           Visibility="{x:Bind ViewModel.IsTranslationTabSelected, Mode=OneWay}">
-          <CheckBox
-            Content="翻译字幕（LLM）"
-            IsChecked="False"
-            IsEnabled="False" />
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="翻译字幕（LLM）" VerticalAlignment="Center" />
+            <ToggleSwitch
+              Grid.Column="1"
+              Style="{StaticResource DioriteToggleSwitchStyle}"
+              IsOn="False"
+              IsEnabled="False"
+              AutomationProperties.Name="翻译字幕（LLM）" />
+          </Grid>
           <InfoBar
             IsOpen="True"
             IsClosable="False"

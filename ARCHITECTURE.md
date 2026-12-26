@@ -193,7 +193,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 **编辑元数据**：自定义代码可留空恢复自动编号；非空时最多 2 个字符，不允许空白或控制字符，且不得与其他自定义代码重复。`{custom}` 占位符可留空，最长 256 个字符，用于简介模板替换。确认后立即刷新表格。
 
-**打开…**：视频与视频原始说明在 `Playlist.WorkingDirectory` 根目录按文件名末尾 ` [<Video.ExternalId>]` 匹配（不匹配标题，也不递归子目录）；视频忽略同 ID 的缩略图与 `.description`，`.description` 单独作为原始说明候选。字幕在 `Playlist.SubtitleDirectory` 根目录按固定名称查找：英文为 `{item.Code}.srt`、中文为 `{item.Code}-zh.srt`；由于代码会成为文件名，自定义代码额外拒绝文件名非法字符。代码是快照，重命名自定义代码不会自动重命名已有字幕。命中唯一文件时使用 `IFileLauncher` 经 Windows 默认关联程序打开；命中多个时用 `IFolderLauncher` 打开对应根文件夹；没有候选或目录未配置仅通过 `InfoBar` 简短提示。四项子菜单不根据 `PlaylistItem.Status` 禁用或隐藏，因为用户可能在应用外已有文件或手动标记状态。
+**打开…**：视频与视频原始说明在 `Playlist.WorkingDirectory` 根目录按 yt-dlp `--windows-filenames` 清理后的视频标题匹配（与下载模板 `%(title)s.%(ext)s` 一致，不递归子目录；`.f137` 等保留的中间流文件不参与匹配）；没有新命名文件时兼容旧版 `标题 [videoId]` 命名并优先使用新命名文件。视频忽略缩略图与 `.description`，`.description` 单独作为原始说明候选。字幕在 `Playlist.SubtitleDirectory` 根目录按固定名称查找：英文为 `{item.Code}.srt`、中文为 `{item.Code}-zh.srt`；由于代码会成为文件名，自定义代码额外拒绝文件名非法字符。代码是快照，重命名自定义代码不会自动重命名已有字幕。命中唯一文件时使用 `IFileLauncher` 经 Windows 默认关联程序打开；命中多个时用 `IFolderLauncher` 打开对应根文件夹；没有候选或目录未配置仅通过 `InfoBar` 简短提示。四项子菜单不根据 `PlaylistItem.Status` 禁用或隐藏，因为用户可能在应用外已有文件或手动标记状态。
 
 **复制…**：视频 URL 与标题直接取当前记录；原始说明和章节时间戳使用已持久化的详情，未预取完成时复制动作会自动先获取该视频详情再继续，不再要求用户先手动点“重新获取数据”。章节每行按 `[H:]mm:ss 标题` 输出（不足一小时为 `mm:ss`，超过一小时为 `h:mm:ss`）。由模板生成的简介使用当前播放列表的 `DescriptionTemplate`，只识别 `{title}`、`{url}`、`{date}`、`{custom}` 四个小写占位符：`{date}` 采用 `yyyy-MM-dd`，`{custom}` 缺省时替换为空串，未知花括号文本保持原样；替换一次完成，不会把替换值中的占位符再次展开。模板未配置、缺少模板所需的标题 / URL / 发布日期，或渲染结果为空时不修改剪贴板并显示具体原因。设计上的“视频原始说明”和“由模板生成的简介”始终作为两种不同内容。`MainPageViewModel` 在选中播放列表、完成同步或刷新摘要后调用 `IVideoMetadataService.PopulateMissingMetadataAsync`，仅针对 `DetailsUpdatedAtUtc` 为空且有 URL 的视频按 Position 顺序在后台预取；连续两次失败即停止本轮，避免配置 / 网络故障时为每个剩余视频启动进程。每成功一个视频就通过 Dispatcher 将累计详情应用到 UI；切换播放列表或返回主页会取消预取。复制原始说明 / 章节时若详情仍缺失，会等待 `EnsureVideoMetadataAsync` 自动获取；复制模板简介仅在缺少 `{date}` 所需发布日期时触发补取。剪贴板写入对短暂占用最多尝试 4 次（70 / 140 / 210 ms 间隔）；最终失败时若异常没有 Message 则显示异常类型与 HRESULT，不再出现冒号后空白。
 
@@ -201,20 +201,21 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 **创建任务（统一步骤工作流）**：
 
 - 视频行菜单只有一个“创建任务”入口，旧的独立“转录字幕”入口、`CreateDownloadJobDialog` / `TranscriptionJobDialog` 和 `TranscriptionJobEditorViewModel` 已移除。`CreateTaskDialog` + `TaskEditorViewModel` 使用 WinUI 原生 `TabView`（不可关闭、不可拖动）组织“下载 / 转录 / 翻译”三个步骤页，底部共享“将执行：…”摘要和唯一的“创建”按钮。对话框移除顶部说明句与转录页的来源 / 输出摘要、模型说明卡片、成功提示长文案，以及翻译页的“WIP · 后续补充”边框；只保留必要的控件与错误提示。
-- 下载阶段是否加入任务由三个下载内容复选框中至少一个决定；三项均不勾选时跳过下载步骤。转录页由“转录视频为字幕”复选框（默认关闭）决定是否加入转录步骤，并可在同一对话框设置模型、语言、VAD 与 batched。模型使用原生 ComboBox 列出 16 个支持项（默认 `large-v3-turbo`，含 large-v1/v2/v3、medium、small、base、tiny 及其 `.en` 与 distil 系列）；语言是原生 TextBox，可填语言代码或英文名称，留空则自动检测。翻译页保留禁用的“翻译字幕（LLM）”复选框和未实现 InfoBar，明确说明 LLM Provider / 凭据 / 提示词执行尚未接入；核心校验 `TaskWorkflowValidation` 也会拒绝 `Translate=true`，不会创建不可执行的翻译步骤。
+- 下载阶段是否加入任务由三个下载内容开关（原生 `ToggleSwitch`：下载视频 / 缩略图 / 说明）中至少一个决定；三项均未开启时跳过下载步骤。转录页由“转录视频为字幕”开关（默认关闭）决定是否加入转录步骤，并可在同一对话框设置模型、语言、VAD 与 batched。模型使用原生 ComboBox 列出 16 个支持项（默认 `large-v3-turbo`，含 large-v1/v2/v3、medium、small、base、tiny 及其 `.en` 与 distil 系列）；语言是原生 TextBox，可填语言代码或英文名称，留空则自动检测。翻译页保留禁用的“翻译字幕（LLM）”开关和未实现 InfoBar，明确说明 LLM Provider / 凭据 / 提示词执行尚未接入；核心校验 `TaskWorkflowValidation` 也会拒绝 `Translate=true`，不会创建不可执行的翻译步骤。应用内所有复选框均已改为 `ToggleSwitch`（另含下载页“保留中间文件”与导出备份对话框中的播放列表 / 日志选择），统一使用 `DioriteToggleSwitchStyle`。
 - 任务至少选择一个步骤。所选步骤在 `DownloadJobService.CreateTaskAsync` 一次校验，用户选择写入一个 `DownloadJob` 以及按 `Sequence` 排序的全部 `JobStep`（Download → Transcribe → Translate）；`TaskWorkflowOptions` 只在创建时传递选择，之后以已持久化步骤为准。下载步骤的选项继续保存在 `DownloadJob.Options`，转录 VAD / batched / 模型 / 语言保存在任务列；启用转录时创建前会解析 faster-whisper 可执行文件路径。UI 会保留关于源媒体的前提校验（下载媒体时使用新文件，未下载视频时要求已有本地媒体；字幕目录或视频代码无效时禁用创建并显示原因），但不再持续显示冗余说明文案。
 - 对话框的 `DialogRoot` 在 `Opened` 和窗口内容 `SizeChanged` 时把高度约束为 `Clamp(XamlRoot.Size.Height - 170, 240, 560)`，中段内容行使用 `*` + 竖向 ScrollViewer，下载格式探测状态集中在单一可见性分组中，消除加载完成后的多余间距。最小窗口高度下底部“将执行”摘要与“创建 / 取消”不被裁切，长表单内容可滚动到底部。
 - 下载内容：`DownloadVideo`（默认 true）、`DownloadThumbnail`（默认 true）、`DownloadDescription`（默认 true）。这里的“说明”是视频原始说明，不是由播放列表模板生成的简介。
-- 打开对话框后先异步调用 yt-dlp 探测当前视频的真实可用格式，不在代码中预置 codec / 质量枚举。探测命令为 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`；解析 `formats` 数组，把 `vcodec` / `acodec` 归一化为 codec 家族（如 `av01`、`vp9`、`avc1`、`opus`、`mp4a`），并保留真实的 `format_id`、分辨率、fps、码率、容器等字段。存在直接 HTTP(S) 格式时优先过滤掉 m3u8 等重复清单格式；只列出视频专用（无音频）和音频专用（无视频）格式，混合格式不用于分离流选择。
-- 视频流：`IncludeVideoStream`（默认 true）。codec 下拉只列出该视频实际存在的视频 codec；质量下拉随所选 codec 过滤，只列出该 codec 的真实分辨率 / fps / 容器 / 码率（含实际 `format_id`），默认选最高可用项。
-- 音频流：`IncludeAudioStream`（默认 true）。codec 与质量下拉同样来自该视频实际的音频格式，默认选最高可用码率项。某个方向没有独立格式时关闭对应开关并显示提示；探测失败时显示错误与“重新获取格式”，不预置假选项。
+- 打开对话框后先异步调用 yt-dlp 探测当前视频的真实可用格式，不在代码中预置 codec / 质量枚举。探测命令为 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`；解析 `formats` 数组，把 `vcodec` / `acodec` 归一化为 codec 家族（如 `av01`、`vp9`、`avc1`、`opus`、`mp4a`），并保留真实的 `format_id`、分辨率、fps、码率、容器与 `filesize` / `filesize_approx` 下载大小；存在直接 HTTP(S) 格式时优先过滤掉 m3u8 等重复清单格式；只列出视频专用（无音频）和音频专用（无视频）格式，混合格式不用于分离流选择。
+- 视频流：`IncludeVideoStream`（默认 true）。codec 下拉只列出该视频实际存在的视频 codec；质量下拉随所选 codec 过滤，只列出该 codec 的真实分辨率 / fps / 码率与下载大小（精确值、约值或“大小未知”，不显示容器扩展名和 format_id），实际 format_id 仅内部用于组装 `-f`，默认选最高可用项。
+- 音频流：`IncludeAudioStream`（默认 true）。codec 与质量下拉同样来自该视频实际的音频格式（显示码率与下载大小，不显示容器扩展名和 format_id），默认选最高可用码率项。某个方向没有独立格式时关闭对应开关并显示提示；探测失败时显示错误与“重新获取格式”，不预置假选项。
+- “保留中间文件”开关（`DownloadVideo` 开启时可操作）将 `KeepIntermediateFiles=true` 写入任务选项，并在下载视频参数中追加 `-k` / `--keep-video`，保留 yt-dlp 合并前的分离视频 / 音频流文件；仅下载附加内容时不传 `-k`。该选项随任务持久化到 `DownloadJobs.Options_KeepIntermediateFiles`（迁移 `AddKeepIntermediateFilesOption`，旧任务默认 false），克隆、重试和日志选项摘要都会保留 / 记录它。
 - 新任务选择的结果保存为 `VideoFormatId` / `AudioFormatId`；下载时使用 `yt-dlp -f "<videoFormatId>+<audioFormatId>"`，仅音频流时为 `<audioFormatId>`，仅视频流时为 `<videoFormatId>`。`VideoCodec` / `VideoQuality` / `AudioCodec` / `AudioQuality` 仅记录格式探测界面的筛选偏好；缺少精确 format id 时下载直接失败，不再回退旧选择器。
-- 验证：至少选择一个总步骤；只要包含下载阶段，就继续要求至少勾选一项下载内容（下载视频 / 缩略图 / 说明），勾选下载视频时至少启用视频流或音频流，并必须已从探测结果选择对应的精确 format id。需要下载视频的探测加载中或没有可用格式时“创建”按钮禁用；只创建缩略图 / 说明或仅转录任务不依赖该探测成功。关闭“下载视频”时，流开关与 codec / 质量选项禁用。选择转录但没有下载视频时仅允许使用已有的本地媒体。
+- 验证：至少选择一个总步骤；只要包含下载阶段，就继续要求至少开启一项下载内容（下载视频 / 缩略图 / 说明），开启下载视频时至少启用视频流或音频流，并必须已从探测结果选择对应的精确 format id。需要下载视频的探测加载中或没有可用格式时“创建”按钮禁用；只创建缩略图 / 说明或仅转录任务不依赖该探测成功。关闭“下载视频”时，流开关、codec / 质量选项与“保留中间文件”开关禁用。选择转录但没有下载视频时仅允许使用已有的本地媒体。
 - 同一 `PlaylistItem` 同时只允许一个活动任务。对话框的“创建”按钮先持久化任务，再进入队列，不直接启动进程。
 - 选中步骤执行完成后才推进：下载 worker 在下载成功时先完成 Download 步骤、任务保持 `Running`、清空下载进度快照并向任务日志追加 `Stage completed: Download` / `Next step: Transcribe`，释放下载 worker 后把同一 job id 放入转录有界队列；转录 worker 启动下一步时才把 Transcribe 步骤从 `Queued` 改为 `Running`，完成最后一个所选步骤后任务才进入 `Completed`。两个 worker 各自独立并发容量，交接期间任务不占用下载槽位，等转录时仍计入“同一视频已有活动任务”。
 - 当下载失败、用户取消或应用退出发生在某步骤时，当前步骤记录真实结果（Failed / Cancelled / Interrupted），其后的尚未开始步骤标 `Skipped`（界面“未执行”）并记录原因，不伪造成功；整条任务为失败 / 取消 / 中断。中断发生在下载阶段时仍做候选输出检查；中断发生在转录阶段时提示下载已完成但字幕未确认，不把候选 SRT 视为成功。任务卡片的运行中文案根据当前步骤显示“下载中 (x%)”“等待转录 / 转录中”等，步骤摘要始终由实际 `JobSteps` 的名称组成。
 
-**转录步骤**：使用 faster-whisper-xxl，默认启用 VAD 过滤与 batched 批量模式（关闭批处理后为 sequential）；模型默认 `large-v3-turbo` 并可选择 `TranscriptionJobOptions.SupportedModels` 的 16 项，语言默认 `en` 并可自由填写代码或英文名（空白时 Adapter 省略 `--language` 使用自动检测）。其余使用 `cuda`、`float16`、`transcribe`、`--sentence`、`silero_v5_fw`、beam 5、best_of 5、temperature 0、condition_on_previous_text true、`--print_progress` 和 `--output_format srt`。参数通过 `FasterWhisperAdapter` 生成，由统一 `ProcessRunner` 启动，stderr / stdout 并行读取并逐行写入任务 / 步骤日志（单任务正文仍受 2,000,000 字符上限约束）。源文件按 `WorkingDirectory` 根目录的 `[Video.ExternalId]` 后缀和视频 / 音频扩展名定位，多候选取最后修改时间最新者；如果同任务先执行了下载步骤，可自然定位到刚下载的媒体。目标固定为 `SubtitleDirectory\{Code}.srt`。
+**转录步骤**：使用 faster-whisper-xxl，默认启用 VAD 过滤与 batched 批量模式（关闭批处理后为 sequential）；模型默认 `large-v3-turbo` 并可选择 `TranscriptionJobOptions.SupportedModels` 的 16 项，语言默认 `en` 并可自由填写代码或英文名（空白时 Adapter 省略 `--language` 使用自动检测）。其余使用 `cuda`、`float16`、`transcribe`、`--sentence`、`silero_v5_fw`、beam 5、best_of 5、temperature 0、condition_on_previous_text true、`--print_progress` 和 `--output_format srt`。参数通过 `FasterWhisperAdapter` 生成，由统一 `ProcessRunner` 启动，stderr / stdout 并行读取并逐行写入任务 / 步骤日志（单任务正文仍受 2,000,000 字符上限约束）。源文件按 `WorkingDirectory` 根目录中与视频标题匹配的媒体文件定位（标题清理规则与下载一致；旧版 `标题 [videoId]` 作为后备），按支持的视频 / 音频扩展名筛选，多候选取最后修改时间最新者；如果同任务先执行了下载步骤，可自然定位到刚下载的新命名媒体。目标固定为 `SubtitleDirectory\{Code}.srt`。
 
 转录在独立暂存目录运行，成功后先解析并验证 SRT 为非空、序号递增、时间码有效且每条有正文，再移动到目标 `{Code}.srt`；目标已存在（创建前或完成时）则跳过 / 不覆盖，转录步骤按成功处理并继续整个任务的完成判断。只有退出码 0，或已知的 .NET 有符号形式 `0xC0000409`（`unchecked((int)0xC0000409)`）且非空 SRT 已生成时才成功；后者把转录步骤记 `SucceededWithWarning`、保留真实退出码与警告，任务仍可在其他步骤成功时记 `Completed`，其他非零退出码即使写出了 SRT 也失败。`--print_progress` 的格式未解析为百分比，活动转录步骤显示不确定转圈动画（`ProgressRing`）。应用内不提供字幕预览 UI；用户通过现有“打开… → 英文字幕”交给系统字幕编辑器，`SrtParser` 仅用于写入前校验。
 
@@ -443,7 +444,7 @@ stateDiagram-v2
 9. 由 Adapter 判断退出代码和输出文件是否满足成功条件。
 10. 向 JobService 报告结果，由 JobService 更新数据库状态。
 
-当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析。`YtDlpDownloader` 只使用 `--progress`，不传 `--newline`，让 yt-dlp 保留终端式回车刷新；`ProcessRunner` 将单独 `\r` 标记为 `IsCarriageReturnUpdate=true` 的同一行更新（进度解析仍逐次收到最新百分比），`\r\n` / `\n` 才是完整行。`DownloadJobService` 的日志泵按输出通道缓存这些更新，只把每路流最新的进度写入任务与步骤日志；遇到完整行时同通道的待写更新由最终行替代，其他通道的待写更新先落盘，进程结束时提交剩余最新状态。因此 yt-dlp 的每时刻百分比不会再逐条写入磁盘，普通日志、错误输出和最大 2,000,000 字符上限保持不变。下载参数优先用探测得到的 `VideoFormatId` / `AudioFormatId` 组合 exact `-f` 选择器，只有旧任务缺少格式 id 时才回退旧的 codec / quality 选择器。下载成功除检查退出码 0 外，还通过 `DownloadOutputInspector` 验证每类已勾选输出：视频任务至少有一个媒体文件、缩略图任务有 PNG/JPG/WebP 等图像、说明任务有 `.description`，缺少任一预期类别即失败；候选文件命名以 ` [<videoId>]` 结尾。下载超时为 6 小时，取消或超时会终止进程树。
+当前实现补充：`ProcessRunner` 同时保留完整 stdout / stderr（各自有长度上限），并提供逐行回调重载供下载进度解析。`YtDlpDownloader` 只使用 `--progress`，不传 `--newline`，让 yt-dlp 保留终端式回车刷新；`ProcessRunner` 将单独 `\r` 标记为 `IsCarriageReturnUpdate=true` 的同一行更新（进度解析仍逐次收到最新百分比），`\r\n` / `\n` 才是完整行。`DownloadJobService` 的日志泵按输出通道缓存这些更新，只把每路流最新的进度写入任务与步骤日志；遇到完整行时同通道的待写更新由最终行替代，其他通道的待写更新先落盘，进程结束时提交剩余最新状态。因此 yt-dlp 的每时刻百分比不会再逐条写入磁盘，普通日志、错误输出和最大 2,000,000 字符上限保持不变。下载参数优先用探测得到的 `VideoFormatId` / `AudioFormatId` 组合 exact `-f` 选择器，只有旧任务缺少格式 id 时才回退旧的 codec / quality 选择器。下载输出模板为 `%(title)s.%(ext)s`，文件直接写入播放列表工作文件夹，仅使用经 `--windows-filenames` 清理后的标题，不再包含 `[videoId]` 后缀或按视频 ID 创建子目录。下载成功除检查退出码 0 外，还通过 `DownloadOutputInspector` 验证每类已开启输出：视频任务至少有一个最终媒体文件、缩略图任务有 PNG/JPG/WebP 等图像、说明任务有 `.description`，缺少任一预期类别即失败；最终候选文件按清理后的标题精确匹配，`.f<formatId>` 等 `-k` 中间流文件不计入最终输出，旧版 `标题 [videoId]` 命名仅在没有新命名文件时作为兼容后备。下载超时为 6 小时，取消或超时会终止进程树。
 
 单视频元数据刷新也复用同一 `ProcessRunner` 与 `YtDlpAdapter`：只读取 JSON，不下载媒体；超时 2 分钟，stdout / stderr 有长度上限并保留错误摘要。`YtDlpAdapter` 同时服务播放列表同步、创建任务的格式探测与完整元数据刷新；业务层分别使用 `IPlaylistSyncService`、`DownloadFormatService` 与 `VideoMetadataService`，避免让 UI 直接解析外部程序输出。
 
@@ -555,7 +556,7 @@ LLM 请求应支持取消、超时、有限次数重试和速率限制。不要�
 - 播放列表去重和顺序更新；
 - 播放列表二位代码的自动编号、数字自定义代码后的顺延、重复自定义代码与长度校验；
 - 任务仓库的队列状态、进度 / ETA 镜像、活动任务去重和启动恢复；
-- 真实 yt-dlp `formats` 数据的 codec 归一化、HTTP(S) 过滤、视频 / 音频流与质量选项生成、无可用格式回退；
+- 真实 yt-dlp `formats` 数据的 codec 归一化、HTTP(S) 过滤、视频 / 音频流与质量选项生成（含 `filesize` / `filesize_approx` 下载大小与展示标签）、无可用格式回退；
 - 探测得到的准确 `format_id` 到 `-f` 选择器的组装、旧任务 legacy 回退、进度行解析、输出类别检查；
 - 任务 worker 的完成、失败、进度落库和日志写入，运行中取消、排队中取消、重试递增 AttemptNumber 与旧行保留；
 - 中断恢复的候选输出文件 / 临时文件检查，不把候选文件当作成功；
@@ -594,13 +595,13 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 
 1. 主窗口、导航壳和播放列表 CRUD —— 已完成（原生 TitleBar + 可展开 / 收起的 NavigationView、动态播放列表分组、菜单入口、自适应设置和临时通知；通过 Windows App SDK 重定向保证单实例，只激活已有主窗口）。
 2. YouTube 播放列表导入 / 同步 —— 已完成（只读同步、缩略图缓存；只追加 / 更新，不删除本地已有条目）。
-3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、自动预取原始说明 / 发布日期 / 章节并支持手动刷新后备、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按 videoId 或二位代码定位真实文件）。
+3. 视频列表和基础元数据 —— 已完成（行操作菜单、复制菜单、自动预取原始说明 / 发布日期 / 章节并支持手动刷新后备、自定义代码、`{custom}`、手动状态、移除；视频行的“打开…”已接入视频 / 原始说明 / 英文字幕 / 中文字幕，按清理后的标题（兼容旧 videoId 后缀）或二位代码定位真实文件）。
 4. yt-dlp 下载任务 —— 已完成（真实格式探测后的精确格式选择、任务持久化、有界队列、进度、输出类别检查、每任务文件日志）。
 5. 任务中心、状态、进度和日志 —— 已完成日志界面重做：卡片式任务列表、完成 / 活动 / 失败状态图标、直接“删除”按钮及真实任务日志、等宽不换行日志窗口、运行中自动刷新、系统关联“打开文件”和下载期间真实逐行落盘；取消、重试和内部 JobStep 状态跟踪保留，步骤详情 / 步骤日志 UI 已移除。日志筛选 / 搜索仍未实现。
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
 7. 文本模板保存和一键复制 —— 已完成：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制。模板只保存在播放列表自身；独立的模板库页面、套用下拉框和 `Templates` 表已完整移除。
 
-第一阶段原规划中尚未完成的只剩日志页的日志筛选 / 搜索（日志窗口仍可查看单个任务）。第二阶段第一项：faster-whisper 转录已完成并改为统一任务的步骤，可与下载一次性创建并按顺序自动执行；模型下拉与语言自由输入已接入，VAD / batched 保留，用户明确不需要应用内字幕预览（系统有字幕编辑器），因此预览 UI 已移除。第二阶段后续为自定义脚本、LLM 翻译；翻译页保留禁用的复选框与未实现说明，不可选择。更复杂的自由 DAG / 并行步骤、设备 / 计算精度设置 UI、转录进度百分比解析、VTT 解析与真正翻译尚未实现，仍不得显示成可点击但没有实际行为的入口。
+第一阶段原规划中尚未完成的只剩日志页的日志筛选 / 搜索（日志窗口仍可查看单个任务）。第二阶段第一项：faster-whisper 转录已完成并改为统一任务的步骤，可与下载一次性创建并按顺序自动执行；模型下拉与语言自由输入已接入，VAD / batched 保留，用户明确不需要应用内字幕预览（系统有字幕编辑器），因此预览 UI 已移除。第二阶段后续为自定义脚本、LLM 翻译；翻译页保留禁用的开关与未实现说明，不可选择。更复杂的自由 DAG / 并行步骤、设备 / 计算精度设置 UI、转录进度百分比解析、VTT 解析与真正翻译尚未实现，仍不得显示成可点击但没有实际行为的入口。
 
 不要在 MVP 阶段实现通用 DAG 编辑器、插件市场、跨设备同步、服务端或微服务。
 
