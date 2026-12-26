@@ -560,30 +560,13 @@ public sealed class FileAppBackupService(
             return $"已存在同名播放列表“{nameConflict.Name.Trim()}”。";
         }
 
-        var videoIds = manifest.Playlists.SelectMany(playlist => playlist.Items).Select(item => item.Video.Id).ToList();
-        var externalIds = manifest.Playlists.SelectMany(playlist => playlist.Items)
-            .Select(item => item.Video.ExternalId).Distinct().ToList();
-        if (await dbContext.Videos.AnyAsync(video => videoIds.Contains(video.Id), cancellationToken)
-                .ConfigureAwait(false))
-        {
-            return "已存在 ID 相同的视频。";
-        }
-
-        var existingVideos = await dbContext.Videos
-            .AsNoTracking()
-            .Where(video => externalIds.Contains(video.ExternalId))
-            .Select(video => new { video.Platform, video.ExternalId })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var existingIdentities = existingVideos
-            .Select(video => $"{video.Platform}\u001F{video.ExternalId}")
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var videoConflict = manifest.Playlists.SelectMany(playlist => playlist.Items)
-            .Select(item => item.Video)
-            .FirstOrDefault(video => existingIdentities.Contains($"{video.Platform}\u001F{video.ExternalId}"));
+        var videoConflict = await ReplaceUnreferencedVideoConflictsAsync(
+            dbContext,
+            manifest,
+            cancellationToken).ConfigureAwait(false);
         if (videoConflict is not null)
         {
-            return $"已存在相同的视频“{videoConflict.Title}”。";
+            return videoConflict;
         }
 
         var chapterIds = manifest.Playlists.SelectMany(playlist => playlist.Items)
@@ -620,6 +603,76 @@ public sealed class FileAppBackupService(
         return logConflict is null
             ? null
             : $"日志文件“{Path.GetRelativePath(_logsDirectory, logConflict.TargetPath)}”已存在。";
+    }
+
+    private static async Task<string?> ReplaceUnreferencedVideoConflictsAsync(
+        DioriteDbContext dbContext,
+        BackupManifest manifest,
+        CancellationToken cancellationToken)
+    {
+        var importedVideos = manifest.Playlists.SelectMany(playlist => playlist.Items)
+            .Select(item => item.Video)
+            .GroupBy(video => video.Id)
+            .ToDictionary(group => group.Key, group => group.First());
+        var importedByIdentity = importedVideos.Values.ToDictionary(
+            video => $"{video.Platform}\u001F{video.ExternalId}",
+            StringComparer.OrdinalIgnoreCase);
+        var videoIds = importedVideos.Keys.ToList();
+        var externalIds = importedVideos.Values.Select(video => video.ExternalId).Distinct().ToList();
+        var candidates = await dbContext.Videos
+            .AsNoTracking()
+            .Where(video => videoIds.Contains(video.Id) || externalIds.Contains(video.ExternalId))
+            .Select(video => new { video.Id, video.Platform, video.ExternalId })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        var candidateIds = candidates.Select(video => video.Id).ToList();
+        var referencedIds = await dbContext.PlaylistItems
+            .Where(item => candidateIds.Contains(item.VideoId))
+            .Select(item => item.VideoId)
+            .Concat(dbContext.DownloadJobs
+                .Where(job => candidateIds.Contains(job.VideoId))
+                .Select(job => job.VideoId))
+            .Distinct()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var referenced = referencedIds.ToHashSet();
+        foreach (var candidate in candidates.Where(video => referenced.Contains(video.Id)))
+        {
+            if (importedVideos.ContainsKey(candidate.Id))
+            {
+                return $"已存在 ID 相同的视频“{importedVideos[candidate.Id].Title}”。";
+            }
+
+            var identity = $"{candidate.Platform}\u001F{candidate.ExternalId}";
+            if (importedByIdentity.TryGetValue(identity, out var imported))
+            {
+                return $"已存在相同的视频“{imported.Title}”。";
+            }
+        }
+
+        // Deleting a playlist cascades its items and jobs but intentionally leaves
+        // globally shared Video rows behind. Those unreferenced rows are no longer
+        // user-visible content, so they must not block restoring the same video.
+        var orphanIds = candidates
+            .Where(video => !referenced.Contains(video.Id))
+            .Where(video => importedVideos.ContainsKey(video.Id) ||
+                            importedByIdentity.ContainsKey($"{video.Platform}\u001F{video.ExternalId}"))
+            .Select(video => video.Id)
+            .ToList();
+        if (orphanIds.Count > 0)
+        {
+            await dbContext.Videos
+                .Where(video => orphanIds.Contains(video.Id))
+                .ExecuteDeleteAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return null;
     }
 
     private static void AddImportedData(DioriteDbContext dbContext, BackupManifest manifest)

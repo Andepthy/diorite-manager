@@ -163,6 +163,110 @@ public sealed class AppBackupServiceTests
     }
 
     [Fact]
+    public async Task Import_ReplacesUnreferencedOrphanVideoWithSameIdentity()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var backupPath = Path.Combine(source.Root, "exports", "orphan.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        var orphanId = Guid.NewGuid();
+        var orphanChapterId = Guid.NewGuid();
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            db.Videos.Add(new Video
+            {
+                Id = orphanId,
+                ExternalId = "backup-video",
+                Title = "Old local orphan",
+                Url = "https://www.youtube.com/watch?v=backup-video"
+            });
+            db.VideoChapters.Add(new VideoChapter
+            {
+                Id = orphanChapterId,
+                VideoId = orphanId,
+                Position = 0,
+                Title = "Old orphan chapter",
+                StartTime = TimeSpan.Zero
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            var video = await db.Videos.AsNoTracking().SingleAsync();
+            Assert.Equal(seeded.VideoId, video.Id);
+            Assert.Equal("Backup video", video.Title);
+            Assert.Equal("Full description", video.Description);
+            Assert.Equal(seeded.FirstPlaylistId, (await db.Playlists.AsNoTracking().SingleAsync()).Id);
+            Assert.DoesNotContain(await db.VideoChapters.AsNoTracking().ToListAsync(),
+                chapter => chapter.Id == orphanChapterId);
+            Assert.Single(await db.PlaylistItems.AsNoTracking().ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Import_StillRejectsSameVideoReferencedByAnotherPlaylist()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var backupPath = Path.Combine(source.Root, "exports", "referenced.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        var localPlaylistId = Guid.NewGuid();
+        var localVideoId = Guid.NewGuid();
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            db.Playlists.Add(new Playlist
+            {
+                Id = localPlaylistId,
+                Name = "Other local playlist",
+                SourceUrl = "https://www.youtube.com/playlist?list=PLOTHER",
+                CreatedAtUtc = Now,
+                UpdatedAtUtc = Now
+            });
+            db.Videos.Add(new Video
+            {
+                Id = localVideoId,
+                ExternalId = "backup-video",
+                Title = "Locally referenced video",
+                Url = "https://www.youtube.com/watch?v=backup-video"
+            });
+            db.PlaylistItems.Add(new PlaylistItem
+            {
+                Id = Guid.NewGuid(),
+                PlaylistId = localPlaylistId,
+                VideoId = localVideoId,
+                Code = "01",
+                Position = 1,
+                AddedAtUtc = Now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.False(import.IsSuccess);
+        Assert.Contains("已存在相同的视频", import.ErrorMessage);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            Assert.Equal(localVideoId, (await db.Videos.AsNoTracking().SingleAsync()).Id);
+            Assert.Equal(localPlaylistId, (await db.Playlists.AsNoTracking().SingleAsync()).Id);
+        }
+    }
+
+    [Fact]
     public async Task Import_FutureDataVersion_IsRejectedBeforeTouchingExistingData()
     {
         await using var environment = await BackupEnvironment.CreateAsync();

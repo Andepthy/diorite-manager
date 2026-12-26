@@ -112,7 +112,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 模板文本 | SQLite（仅播放列表字段） | 简介文本模板与 LLM 翻译提示词直接保存在 `Playlist.DescriptionTemplate` / `TranslationPromptTemplate`；不设独立模板库、套用关系或 `Templates` 表。迁移会删除遗留表，保留播放列表文本与占位符渲染 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | 数据版本 | SQLite | `AppDataStates.DataVersion` 记录本地数据格式版本；`AppDataUpgradeService` 在 EF 迁移后逐版本升级，高于当前应用版本时拒绝加载 |
-| 备份文件 | ZIP 单文件 | `.dioritebackup` 内包含 `backup.json` 与可选的全部 `logs/` 文件；清单记录格式 / 数据版本，导入前完整预检冲突 |
+| 备份文件 | ZIP 单文件 | `.dioritebackup` 内包含 `backup.json` 与可选的全部 `logs/` 文件；清单记录格式 / 数据版本，导入前完整预检真实冲突，无引用的孤立视频记录可被备份记录替换 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
 | 完整任务日志 | 文件系统 | 每个任务只有一份完整日志文件；数据库只存路径和摘要。日志页删除终态任务时删除任务日志并清理旧版本同名目录；查看器通过共享读取获取末尾片段，运行中按约 0.7 秒刷新 |

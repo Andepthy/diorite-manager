@@ -64,7 +64,7 @@
 - 视频简介模板中 `{date}` 使用 `yyyy-MM-dd`，`{custom}` 留空时替换为空字符串；模板引用但当前缺少 `{title}`、`{url}` 或 `{date}` 时显示错误而不复制部分结果，未知的花括号文本按原样保留。
 - 视频同步仍使用轻量的 `--flat-playlist`；播放列表打开或同步后会自动后台预取缺失的完整元数据（原始说明、发布日期、章节等），复制时若仍未完成会自动补取；“重新获取数据”是强制刷新和失败后备，刷新期间该行显示进度状态。
 - 播放列表的 YouTube URL 是创建 / 保存的必填项；旧数据中已存在的空 URL 可读取，但重新保存前必须补齐。自动补全视频信息成功时静默更新，失败时显示错误通知，不弹出成功通知。
-- 设置中的“备份与恢复”可将所选播放列表导出为单个 `.dioritebackup` 文件，并可选择包括全部日志；导入会先检查播放列表、视频、任务、章节和日志路径冲突，任何冲突都会放弃整个导入且不修改现有数据或日志。备份文件记录数据版本，来自更高版本的备份会被拒绝。
+- 设置中的“备份与恢复”可将所选播放列表导出为单个 `.dioritebackup` 文件，并可选择包括全部日志；导入会先检查播放列表、视频、任务、章节和日志路径冲突，任何冲突都会放弃整个导入且不修改现有数据或日志。仍被播放列表或任务引用的视频才算冲突，删除播放列表后留下的无引用视频记录会被导入的记录替换。备份文件记录数据版本，来自更高版本的备份会被拒绝。
 - 本地数据库通过 `AppDataStates.DataVersion` 记录数据格式版本；`AppDataUpgradeService` 在 EF 架构迁移后、业务数据加载前按版本顺序升级，版本高于当前应用时直接拒绝启动加载，不再在业务代码中散落旧格式兼容分支。
 - yt-dlp 自身负责下载后的音视频合并、缩略图转换等后处理；本应用只传递参数，不直接调用或单独配置 FFmpeg。
 - 下载任务的视频 / 音频选项不是硬编码枚举：打开“创建任务”时通过 yt-dlp 查询该视频的真实 formats，再按实际可用 codec / 质量和 format_id 选择；下载时用精确的 `-f <视频 format_id>+<音频 format_id>`（单流时为对应单个 id）。
@@ -124,14 +124,14 @@ Release 发布构建是 .NET 自包含并保留 ReadyToRun，但禁用 IL trimmi
 ## CI 与发布
 
 - `.github/workflows/ci.yml` 在推送到 `main`、针对 `main` 的 Pull Request 或手动触发时，在 `windows-latest` 上还原、构建并运行全部测试。
-- `.github/workflows/release.yml` 在推送三段式纯数字标签（如 `1.0.4`）或手动输入已有标签时运行：校验标签、项目版本与清单版本，重新构建和测试，安装固定版本 WinApp CLI `0.9.0`，分别生成并签名 x64 / x86 / ARM64 三个 `.msix` 与测试证书 `.cer`，然后自动创建或更新预发布 Release。Release 只包含 MSIX 安装包与证书 `.cer`，不再生成 ZIP、安装脚本或证书安装器。
-- 应用版本、关于文本和标签使用三段式 `1.0.4`；Windows `Package.appxmanifest` 强制四段数字，因此内部包版本写 `1.0.4.0`。三处版本不一致时发布脚本会失败。
+- `.github/workflows/release.yml` 在推送三段式纯数字标签（如 `1.0.5`）或手动输入已有标签时运行：校验标签、项目版本与清单版本，重新构建和测试，安装固定版本 WinApp CLI `0.9.0`，分别生成并签名 x64 / x86 / ARM64 三个 `.msix` 与测试证书 `.cer`，然后自动创建或更新预发布 Release。Release 只包含 MSIX 安装包与证书 `.cer`，不再生成 ZIP、安装脚本或证书安装器。
+- 应用版本、关于文本和标签使用三段式 `1.0.5`；Windows `Package.appxmanifest` 强制四段数字，因此内部包版本写 `1.0.5.0`。三处版本不一致时发布脚本会失败。
 - 发布前将简短说明写入 `release-notes/<版本>.md`，并确认仓库 Secrets `MSIX_CERTIFICATE_BASE64`（签名 PFX 的 Base64）与 `MSIX_CERTIFICATE_PASSWORD` 已设置。工作流只读取 Secrets，私钥不会进入仓库或 Release。
 - 常规发布只需提交版本号和说明、创建并推送标签；无需在本地打包或上传：
 
 ```powershell
-git tag 1.0.4
-git push origin main 1.0.4
+git tag 1.0.5
+git push origin main 1.0.5
 ```
 
 发布脚本位于 `eng/ci/Build-Release.ps1`。工作流会核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与证书的 SHA-256。安装时先在管理员 PowerShell 中用 `Import-Certificate` 将 `DioriteManager-Preview-Test.cer` 导入 `Cert:\LocalMachine\TrustedPeople`（同一台电脑只需一次），再运行 `Add-AppxPackage -Path .\DioriteManager-<版本>-<架构>.msix`；旧版本被这台电脑信任过测试证书即可直接升级。
