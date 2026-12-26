@@ -70,7 +70,7 @@ jobs:
       - name: Test
         run: dotnet test DioriteManager.sln --no-build -p:Platform=x64 --logger "console;verbosity=minimal"
 
-      - name: Build signed architecture packages and certificate installer
+      - name: Build signed MSIX packages
         shell: pwsh
         env:
           MSIX_CERTIFICATE_BASE64: ${{ secrets.MSIX_CERTIFICATE_BASE64 }}
@@ -90,10 +90,10 @@ jobs:
 
           $output = Join-Path $env:RUNNER_TEMP 'release'
           $assets = @(
-              (Join-Path $output "DioriteManager-Certificate-$version.zip")
-              (Join-Path $output "DioriteManager-$version-windows-x64.zip")
-              (Join-Path $output "DioriteManager-$version-windows-x86.zip")
-              (Join-Path $output "DioriteManager-$version-windows-arm64.zip")
+              (Join-Path $output "DioriteManager-$version-x64.msix")
+              (Join-Path $output "DioriteManager-$version-x86.msix")
+              (Join-Path $output "DioriteManager-$version-arm64.msix")
+              (Join-Path $output 'DioriteManager-Preview-Test.cer')
           )
           foreach ($asset in $assets) {
               if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {

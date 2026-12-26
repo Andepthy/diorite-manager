@@ -53,6 +53,7 @@
 - 视频行的“…”按钮与整行右键菜单使用同一 `MenuFlyout`，菜单项、状态和可用性一致；右键落在行的空白区域也会打开菜单。
 - “打开…”四个子项始终显示且不禁用。视频与原始说明在播放列表的工作文件夹根目录按 `[videoId]` 文件名后缀定位（例如 `标题 [videoId].mp4`、`标题 [videoId].description`）；标题变化或特殊字符转换不影响匹配。字幕在字幕文件夹根目录使用固定文件名：英文 `xx.srt`，中文 `xx-zh.srt`（`xx` 为视频行的二位代码）。不会扫描子目录；多个候选项就打开对应根文件夹；没有文件时仅显示“未找到…”提示。文件打开使用 Windows 默认关联程序（`.description` 走系统关联），不以下载状态作为前置判断。
 - 深色内容画布使用 WinUI 的 base surface，卡片继续使用 `CardBackgroundFillColorDefaultBrush` 叠层；明暗主题切换时标题栏按钮颜色与内容主题同时更新。
+- “还没有日志”空态与“还没有播放列表”统一：同样的 64×64 圆角图标容器、标题层级和说明文字排版；日志空态保留独立的说明与图标，不提供额外按钮。打开播放列表进入详情时，视频 `ListView` 关闭逐项容器过渡，改为详情视图整体使用原生 `EntranceThemeTransition`，不再出现行项从中间扩散 / 缓缓浮现的加载动画。
 - 模板只保存于播放列表自身的简介模板 / LLM 翻译提示词文本；模板库及其 `Templates` 表已移除，升级迁移会删除该表并保留播放列表文本。旧的播放列表模板占位符渲染与复制规则不变。
 - 每个任务（包括每次重试的新尝试）按用户所选流程一次性写入 1 至多个 `JobStep`（下载、转录），步骤共享同一任务 ID 和唯一任务日志 `logs/jobs/{jobId}.log`；不再写步骤日志，也不存在无步骤任务或 `JobKind`。步骤记录随任务级联删除，只有从日志页显式删除任务时才会一并清理磁盘日志，播放列表 / 视频条目的级联删除不清理日志；删除任务时仍会清理旧版本遗留的 `logs/jobs/{jobId}/` 目录。
 - 日志卡片右上角直接显示“删除”按钮，仅在任务已经结束时可用；需在红色警示对话框中确认，随后删除数据库中的任务与内部步骤记录，以及磁盘上的任务日志 `logs/jobs/{jobId}.log`（并清理旧版本遗留的同名 jobId 目录）。不会删除下载的视频、字幕，也不更改视频的下载状态。日志文件被占用导致删除失败时，任务记录会保留并提示原因，可稍后重试；重复删除已不存在的日志按成功处理。不再有“…”菜单、右键删除菜单、步骤详情浮层或步骤日志入口。
@@ -123,17 +124,17 @@ Release 发布构建是 .NET 自包含并保留 ReadyToRun，但禁用 IL trimmi
 ## CI 与发布
 
 - `.github/workflows/ci.yml` 在推送到 `main`、针对 `main` 的 Pull Request 或手动触发时，在 `windows-latest` 上还原、构建并运行全部测试。
-- `.github/workflows/release.yml` 在推送三段式纯数字标签（如 `1.0.3`）或手动输入已有标签时运行：校验标签、项目版本与清单版本，重新构建和测试，安装固定版本 WinApp CLI `0.9.0`，分别生成并签名 x86 / x64 / ARM64 MSIX 和对应架构 ZIP，另生成独立的测试证书安装器 ZIP，然后自动创建或更新预发布 Release。
-- 应用版本、关于文本和标签使用三段式 `1.0.3`；Windows `Package.appxmanifest` 强制四段数字，因此内部包版本写 `1.0.3.0`。三处版本不一致时发布脚本会失败。
+- `.github/workflows/release.yml` 在推送三段式纯数字标签（如 `1.0.4`）或手动输入已有标签时运行：校验标签、项目版本与清单版本，重新构建和测试，安装固定版本 WinApp CLI `0.9.0`，分别生成并签名 x64 / x86 / ARM64 三个 `.msix` 与测试证书 `.cer`，然后自动创建或更新预发布 Release。Release 只包含 MSIX 安装包与证书 `.cer`，不再生成 ZIP、安装脚本或证书安装器。
+- 应用版本、关于文本和标签使用三段式 `1.0.4`；Windows `Package.appxmanifest` 强制四段数字，因此内部包版本写 `1.0.4.0`。三处版本不一致时发布脚本会失败。
 - 发布前将简短说明写入 `release-notes/<版本>.md`，并确认仓库 Secrets `MSIX_CERTIFICATE_BASE64`（签名 PFX 的 Base64）与 `MSIX_CERTIFICATE_PASSWORD` 已设置。工作流只读取 Secrets，私钥不会进入仓库或 Release。
 - 常规发布只需提交版本号和说明、创建并推送标签；无需在本地打包或上传：
 
 ```powershell
-git tag 1.0.3
-git push origin main 1.0.3
+git tag 1.0.4
+git push origin main 1.0.4
 ```
 
-发布脚本位于 `eng/ci/Build-Release.ps1`，安装脚本模板位于 `eng/ci/templates/`。工作流会核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与 ZIP 的 SHA-256。证书安装器单独发布，同一台电脑只需运行一次；后续应用升级只需下载对应架构 ZIP。
+发布脚本位于 `eng/ci/Build-Release.ps1`。工作流会核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与证书的 SHA-256。安装时先在管理员 PowerShell 中用 `Import-Certificate` 将 `DioriteManager-Preview-Test.cer` 导入 `Cert:\LocalMachine\TrustedPeople`（同一台电脑只需一次），再运行 `Add-AppxPackage -Path .\DioriteManager-<版本>-<架构>.msix`；旧版本被这台电脑信任过测试证书即可直接升级。
 
 还原本地 EF Core 工具并管理数据库迁移：
 

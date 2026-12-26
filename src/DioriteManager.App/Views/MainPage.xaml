@@ -391,7 +391,7 @@
                 Style="{StaticResource SubtitleTextBlockStyle}"
                 HorizontalAlignment="Center" />
               <TextBlock
-                Text="创建一个播放列表来管理视频系列、工作文件夹、字幕目录与模板配置。"
+                Text="创建一个播放列表来管理视频系列、工作文件夹与模板配置。"
                 TextWrapping="Wrap"
                 TextAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -411,6 +411,11 @@
           Grid.Row="1"
           RowSpacing="20"
           Visibility="{x:Bind ViewModel.ShowPlaylistDetailState, Mode=OneWay}">
+          <Grid.Transitions>
+            <TransitionCollection>
+              <EntranceThemeTransition IsStaggeringEnabled="False" />
+            </TransitionCollection>
+          </Grid.Transitions>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -617,6 +622,9 @@
                 ItemsSource="{x:Bind ViewModel.CurrentVideos, Mode=OneWay}"
                 SelectionMode="None"
                 IsItemClickEnabled="False">
+                <ListView.ItemContainerTransitions>
+                  <TransitionCollection />
+                </ListView.ItemContainerTransitions>
                 <ListView.ItemContainerStyle>
                   <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -1036,21 +1044,32 @@
             <StackPanel
               HorizontalAlignment="Center"
               VerticalAlignment="Center"
-              Spacing="10"
+              Spacing="12"
+              MaxWidth="420"
               Visibility="{x:Bind ViewModel.ShowEmptyJobsState, Mode=OneWay}">
-              <FontIcon
-                Glyph="&#xE81C;"
-                FontSize="28"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+              <Border
+                Width="64"
+                Height="64"
+                CornerRadius="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                HorizontalAlignment="Center">
+                <FontIcon
+                  Glyph="&#xE81C;"
+                  FontSize="26"
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </Border>
               <TextBlock
                 Text="还没有日志"
-                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Style="{StaticResource SubtitleTextBlockStyle}"
                 HorizontalAlignment="Center" />
               <TextBlock
                 Text="在播放列表的视频行菜单中选择“创建任务”，任务运行后在这里查看日志。"
+                TextWrapping="Wrap"
+                TextAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                TextAlignment="Center" />
+                Style="{StaticResource BodyTextBlockStyle}" />
             </StackPanel>
 
             <ProgressRing
@@ -1202,18 +1221,18 @@
                   <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE8B7;" FontSize="16" />
                     <TextBlock
-                      Text="将所选播放列表与全部日志导出为一个备份文件，或从备份文件恢复。"
+                      Text="导入或导出备份文件"
                       TextWrapping="Wrap"
                       VerticalAlignment="Center" />
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <Button
-                      Content="导出备份…"
+                      Content="导出…"
                       Click="OnExportBackupClick"
                       IsEnabled="{x:Bind ViewModel.CanRunBackup, Mode=OneWay}"
                       AutomationProperties.Name="导出备份" />
                     <Button
-                      Content="导入备份…"
+                      Content="导入…"
                       Click="OnImportBackupClick"
                       IsEnabled="{x:Bind ViewModel.CanRunBackup, Mode=OneWay}"
                       AutomationProperties.Name="导入备份" />

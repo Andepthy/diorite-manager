@@ -32,12 +32,7 @@
       </ItemsControl>
     </ScrollViewer>
     <CheckBox
-      Content="包括日志（全部）"
+      Content="包括全部日志"
       IsChecked="{x:Bind ViewModel.IncludeLogs, Mode=TwoWay}" />
-    <TextBlock
-      Text="备份会保存为一个 .dioritebackup 文件。导入时若与现有内容冲突，将放弃整个导入且不修改任何内容。"
-      TextWrapping="Wrap"
-      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-      Style="{StaticResource CaptionTextBlockStyle}" />
   </StackPanel>
 </ContentDialog>

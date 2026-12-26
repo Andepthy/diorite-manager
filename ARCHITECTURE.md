@@ -231,7 +231,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - 冷启动默认显示“所有播放列表”主页，不自动选中或加载第一个播放列表。`MainPageViewModel.RefreshPlaylistsAsync` 在 `selectedId=null` 时清空当前详情并保留主页状态；新建播放列表仍进入新详情，同步、移除视频或重新获取数据时保持当前详情，删除当前播放列表后返回主页。侧栏展开时，父分组“播放列表”本身是主页入口，`UpdateSelectedNavigationItem` 在主页选中该父分组，显式的“所有播放列表”子项通过 `Visibility.Collapsed` 隐藏；在其他页面点击父分组会通过 `SelectionChanged` 调用 `ShowAllPlaylists()` 并回到展开的主页分组。侧栏在紧凑模式收起时，显式“所有播放列表”子项恢复可见，父分组改回 `SelectsOnInvoked=False`；点击父分组只打开它的原生子项 flyout，不触发导航，也不打开整条侧栏。`OnNavigationItemInvoked` 不拦截父分组，并继续处理“新建播放列表”。
 - 主页标题为“所有播放列表”，右上角提供原生 `ToggleButton` 组成的视图切换（“大图标视图”默认为选中、“列表视图”），两个按钮具有可读的无障碍名称与 tooltip。选择只用内存中的 `IsPlaylistGridView` 保持，不写入设置文件，冷启动回到大图标视图。
 - 大图标视图使用原生 `GridView` + `ItemsWrapGrid` 展示 `PlaylistListItemViewModel`：卡片固定 272 DIP 宽、16:9 封面区，随可用宽度自动换行；封面来自同步时保存的 `Playlist.ThumbnailPath`，通过 `PlaylistSummary.ThumbnailPath` 随摘要查询返回，不新增表或迁移。封面文件缺失或不可读时显示“暂无封面”占位，封面区右下角显示“N 个视频”徽标（包括 0），下方名称强制单行省略并使用完整名称作为 tooltip。列表视图使用相同数据源，以 144×81 DIP 封面、名称与数量徽标的紧凑横向行展示。两个视图均使用原生列表容器的点击 / Enter / 方向键导航和 `ItemClick` 进入 `SelectPlaylist`；卡片根元素设置包含名称与视频数的 `AutomationProperties.Name`。
-- 空播放列表时保留主页标题和视图切换，在内容区居中显示现有空态说明与“新建播放列表”按钮。通知反馈仍使用窗口右上角 `InfoBar`。
+- 空播放列表时保留主页标题和视图切换，在内容区居中显示现有空态说明与“新建播放列表”按钮。“还没有日志”空态沿用与“还没有播放列表”相同的 64×64 圆角图标容器、`SubtitleTextBlockStyle` 标题与 `BodyTextBlockStyle` 说明文字（无操作按钮）。打开播放列表时详情视图使用单个原生 `EntranceThemeTransition`，视频行 `ListView` 显式清空 `ItemContainerTransitions`，不再逐行播放默认的容器新增 / 扩散隐现动画。通知反馈仍使用窗口右上角 `InfoBar`。
 - 启动加载状态由 `MainPageViewModel.IsLoading` 驱动，初始默认即为 true，避免首次渲染闪现内容。`MainPage` 在标题栏下方显示覆盖整个应用区域的 `StartupLoadingOverlay`（主题对应的 base surface 和 48 DIP 原生不确定 `ProgressRing`，不伪造百分比），同时将主导航设为不可见；初始化依次完成数据库迁移、播放列表摘要与主页、设置、任务队列恢复，最后统一关闭加载覆盖层。数据库初始化失败会结束加载并显示具体错误；任务队列初始化失败会显示错误，但不阻止已加载的主页使用。
 
 ## 5. 核心领域模型
