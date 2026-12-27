@@ -886,7 +886,7 @@ public sealed partial class MainPage : Page
 
         var confirmed = await ConfirmDestructiveActionAsync(
             "删除 LLM 配置",
-            "此操作不可撤销，将删除该配置和 Windows 凭据管理器中保存的 API Key。",
+            "此操作不可撤销，将删除该配置和其中保存的 API Key。",
             $"确定删除 LLM 配置“{profile.Name}”吗？\n已创建或重试中的任务如果仍引用该配置，会因缺少 API Key 而失败。",
             "删除");
         if (!confirmed)

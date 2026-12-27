@@ -96,7 +96,7 @@
             Foreground="{ThemeResource SystemFillColorCriticalBrush}"
             Style="{StaticResource CaptionTextBlockStyle}" />
           <TextBlock
-            Text="API Key 只保存到 Windows 凭据管理器，不会写入设置文件、数据库或任务日志。"
+            Text="API Key 会明文保存在本机设置文件中，不会写入任务日志、数据库或备份。"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             Style="{StaticResource CaptionTextBlockStyle}"
             TextWrapping="Wrap" />

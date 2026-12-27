@@ -1180,7 +1180,7 @@
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                      <FontIcon Glyph="&#xE8D2;" FontSize="16" />
+                      <FontIcon Glyph="&#xE720;" FontSize="16" />
                       <TextBlock Text="faster-whisper-xxl 位置" VerticalAlignment="Center" />
                     </StackPanel>
                     <TextBox

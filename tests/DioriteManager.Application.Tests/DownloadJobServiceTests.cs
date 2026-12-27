@@ -1122,15 +1122,14 @@ public sealed class DownloadJobServiceTests
             ApiBase = "https://api.example.test/v1",
             Model = "test-model",
             BatchSize = 30,
-            ThreadCount = 7
+            ThreadCount = 7,
+            ApiKey = "secret-key"
         };
         var settings = new StubSettings
         {
             VideoCaptionerPath = workspace.ExecutablePath,
             LlmProfiles = [profile]
         };
-        var credentials = new StubCredentialStore();
-        credentials.Set(profile.Id, "secret-key");
         var warning = "1 条字幕在批次返工 1 次后仍无译文，已回退为英文原文。";
         var translator = new StubTranslationService(request =>
         {
@@ -1160,8 +1159,7 @@ public sealed class DownloadJobServiceTests
             settings,
             new StubDownloader(),
             logs,
-            translationService: translator,
-            credentialStore: credentials);
+            translationService: translator);
         await service.InitializeAsync();
         var workflow = new TaskWorkflowOptions(
             new DownloadJobOptions
@@ -1219,7 +1217,7 @@ public sealed class DownloadJobServiceTests
     }
 
     [Fact]
-    public async Task CreateTaskAsync_TranslationRequiresAbsentTargetSourceAndStoredApiKey()
+    public async Task CreateTaskAsync_TranslationRequiresAbsentTargetSourceAndSettingsApiKey()
     {
         using var workspace = new TranslationJobWorkspace();
         var repository = new InMemoryJobRepository();
@@ -1228,15 +1226,14 @@ public sealed class DownloadJobServiceTests
             Id = Guid.NewGuid(),
             Name = "Test translation",
             ApiBase = "https://api.example.test/v1",
-            Model = "test-model"
+            Model = "test-model",
+            ApiKey = "secret-key"
         };
         var settings = new StubSettings
         {
             VideoCaptionerPath = workspace.ExecutablePath,
             LlmProfiles = [profile]
         };
-        var credentials = new StubCredentialStore();
-        credentials.Set(profile.Id, "secret-key");
         var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
         await using var service = new DownloadJobService(
             repository,
@@ -1244,8 +1241,7 @@ public sealed class DownloadJobServiceTests
             new StubDownloader(),
             new MemoryLogWriter(),
             translationService: new StubTranslationService(_ => Task.FromResult(
-                new SubtitleTranslationResult(false, null, "not called", null, 0, 0, 0, null, TimeSpan.Zero))),
-            credentialStore: credentials);
+                new SubtitleTranslationResult(false, null, "not called", null, 0, 0, 0, null, TimeSpan.Zero))));
         var workflow = new TaskWorkflowOptions(
             new DownloadJobOptions
             {
@@ -1269,7 +1265,7 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("未找到可翻译的英文字幕", missingSource.ErrorMessage);
 
         await File.WriteAllTextAsync(workspace.EnglishSubtitlePath, "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
-        credentials.Set(profile.Id, null);
+        settings.LlmProfiles = [profile with { ApiKey = string.Empty }];
         var missingKey = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, workflow);
         Assert.False(missingKey.IsSuccess);
         Assert.Contains("API Key", missingKey.ErrorMessage);
@@ -1320,10 +1316,9 @@ public sealed class DownloadJobServiceTests
             Id = Guid.NewGuid(),
             Name = "Pipeline translation",
             ApiBase = "https://api.example.test/v1",
-            Model = "test-model"
+            Model = "test-model",
+            ApiKey = "secret-key"
         };
-        var credentials = new StubCredentialStore();
-        credentials.Set(profile.Id, "secret-key");
         var translator = new StubTranslationService(request =>
         {
             order.Add("translate");
@@ -1353,8 +1348,7 @@ public sealed class DownloadJobServiceTests
             downloader,
             logs,
             transcriber,
-            translationService: translator,
-            credentialStore: credentials);
+            translationService: translator);
         await service.InitializeAsync();
 
         var created = await service.CreateTaskAsync(
@@ -1401,10 +1395,9 @@ public sealed class DownloadJobServiceTests
             ApiBase = "https://api.example.test/v1",
             Model = "snapshot-model",
             BatchSize = 30,
-            ThreadCount = 7
+            ThreadCount = 7,
+            ApiKey = "secret-key"
         };
-        var credentials = new StubCredentialStore();
-        credentials.Set(profile.Id, "secret-key");
         var originalId = Guid.NewGuid();
         repository.Jobs[originalId] = new DownloadJob
         {
@@ -1446,8 +1439,7 @@ public sealed class DownloadJobServiceTests
             new StubDownloader(),
             new MemoryLogWriter(),
             translationService: new StubTranslationService(_ => Task.FromResult(
-                new SubtitleTranslationResult(false, null, "not called", null, 0, 0, 0, null, TimeSpan.Zero))),
-            credentialStore: credentials);
+                new SubtitleTranslationResult(false, null, "not called", null, 0, 0, 0, null, TimeSpan.Zero))));
 
         var result = await service.RetryJobAsync(originalId);
 
@@ -2053,38 +2045,6 @@ public sealed class DownloadJobServiceTests
         }
     }
 
-    private sealed class StubCredentialStore : ILlmCredentialStore
-    {
-        private readonly Dictionary<Guid, string> _keys = [];
-
-        public void Set(Guid profileId, string? apiKey)
-        {
-            if (apiKey is null)
-            {
-                _keys.Remove(profileId);
-            }
-            else
-            {
-                _keys[profileId] = apiKey;
-            }
-        }
-
-        public Task<string?> GetApiKeyAsync(Guid profileId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_keys.GetValueOrDefault(profileId));
-
-        public Task SaveApiKeyAsync(Guid profileId, string apiKey, CancellationToken cancellationToken = default)
-        {
-            _keys[profileId] = apiKey;
-            return Task.CompletedTask;
-        }
-
-        public Task DeleteApiKeyAsync(Guid profileId, CancellationToken cancellationToken = default)
-        {
-            _keys.Remove(profileId);
-            return Task.CompletedTask;
-        }
-    }
-
     private sealed class StubTranslationService(
         Func<SubtitleTranslationRequest, Task<SubtitleTranslationResult>> handler) : ISubtitleTranslationService
     {
@@ -2104,7 +2064,7 @@ public sealed class DownloadJobServiceTests
     {
         public string? FasterWhisperPath { get; init; }
         public string? VideoCaptionerPath { get; init; }
-        public LlmTranslationProfile[] LlmProfiles { get; init; } = [];
+        public LlmTranslationProfile[] LlmProfiles { get; set; } = [];
 
         public string SettingsFilePath => "mem://settings";
         public Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default) =>

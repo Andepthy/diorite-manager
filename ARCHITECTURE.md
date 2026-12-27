@@ -203,7 +203,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
   - 视频行菜单只有一个“创建任务”入口，旧的独立“转录字幕”入口、`CreateDownloadJobDialog` / `TranscriptionJobDialog` 和 `TranscriptionJobEditorViewModel` 已移除。`CreateTaskDialog` + `TaskEditorViewModel` 使用 WinUI 原生 `TabView`（不可关闭、不可拖动）组织“下载 / 转录 / 翻译”三个步骤页，底部共享“将执行：…”摘要和唯一的“创建”按钮。对话框移除顶部说明句与转录页的来源 / 输出摘要、模型说明卡片、成功提示长文案；只保留必要的控件与错误提示。
   - 下载阶段是否加入任务由三个下载内容开关（原生 `ToggleSwitch`：下载视频 / 缩略图 / 说明）中至少一个决定；三项均未开启时跳过下载步骤。转录页由“转录视频为字幕”开关（默认关闭）决定是否加入转录步骤，并可在同一对话框设置模型、语言、VAD 与 batched。模型使用原生 ComboBox 列出 16 个支持项（默认 `large-v3-turbo`，含 large-v1/v2/v3、medium、small、base、tiny 及其 `.en` 与 distil 系列）；语言是原生 TextBox，可填语言代码或英文名称，留空则自动检测。翻译页由“翻译字幕（LLM）”开关（默认关闭）决定是否加入翻译步骤，开关下方只有一个原生 ComboBox，用于选择设置页中已保存且带 API Key 的 LLM 配置；目标语言固定为简体中文（`zh-Hans`）。若目标 `{Code}-zh.srt` 已存在，翻译开关直接禁用并显示提示；没有配置、没有已有英文字幕且未选择转录时同样显示原因并禁止创建。应用内所有复选框均已改为 `ToggleSwitch`（另含下载页“保留中间文件”与导出备份对话框中的播放列表 / 日志选择），统一使用 `DioriteToggleSwitchStyle`。
 - 任务至少选择一个步骤。所选步骤在 `DownloadJobService.CreateTaskAsync` 一次校验，用户选择写入一个 `DownloadJob` 以及按 `Sequence` 排序的全部 `JobStep`（Download → Transcribe → Translate）；`TaskWorkflowOptions` 只在创建时传递选择，之后以已持久化步骤为准。下载步骤的选项继续保存在 `DownloadJob.Options`，转录 VAD / batched / 模型 / 语言保存在任务列；启用转录时创建前会解析 faster-whisper 可执行文件路径。UI 会保留关于源媒体的前提校验（下载媒体时使用新文件，未下载视频时要求已有本地媒体；字幕目录或视频代码无效时禁用创建并显示原因），但不再持续显示冗余说明文案。
-- 对话框的 `DialogRoot` 在 `Opened` 和窗口内容 `SizeChanged` 时把高度约束为 `Clamp(XamlRoot.Size.Height - 170, 240, 560)`，中段内容行使用 `*` + 竖向 ScrollViewer，下载格式探测状态集中在单一可见性分组中，消除加载完成后的多余间距。最小窗口高度下底部“将执行”摘要与“创建 / 取消”不被裁切，长表单内容可滚动到底部。格式探测失败时的“重新获取格式”按钮和任务卡的“重试”按钮在文字前显示 `E72C` 图标；任务卡取消按钮、页内取消同步按钮与所有对话框关闭按钮统一使用 `E711` X 图标；任何取消路径仍保留原有命令、禁用和确认逻辑。
+- 对话框的 `DialogRoot` 在 `Opened` 和窗口内容 `SizeChanged` 时把高度约束为 `Clamp(XamlRoot.Size.Height - 170, 240, 560)`，中段内容行使用 `*` + 竖向 ScrollViewer，下载格式探测状态集中在单一可见性分组中，消除加载完成后的多余间距。最小窗口高度下底部“将执行”摘要与“创建 / 取消”不被裁切，长表单内容可滚动到底部。格式探测失败时的“重新获取格式”按钮和任务卡的“重试”按钮在文字前显示 `E72C` 图标；任务卡取消按钮和页内取消同步按钮使用 `E711` X 图标 + 文字；对话框的“取消”按钮保持原生文本，不添加图标。任何取消路径仍保留原有命令、禁用和确认逻辑。
 - 下载内容：`DownloadVideo`（默认 true）、`DownloadThumbnail`（默认 true）、`DownloadDescription`（默认 true）。这里的“说明”是视频原始说明，不是由播放列表模板生成的简介。
 - 打开对话框后先异步调用 yt-dlp 探测当前视频的真实可用格式，不在代码中预置 codec / 质量枚举。探测命令为 `yt-dlp --skip-download --dump-single-json --no-playlist --no-warnings --no-progress --encoding utf-8 -- <videoUrl>`；解析 `formats` 数组，把 `vcodec` / `acodec` 归一化为 codec 家族（如 `av01`、`vp9`、`avc1`、`opus`、`mp4a`），并保留真实的 `format_id`、分辨率、fps、码率、容器与 `filesize` / `filesize_approx` 下载大小；存在直接 HTTP(S) 格式时优先过滤掉 m3u8 等重复清单格式；只列出视频专用（无音频）和音频专用（无视频）格式，混合格式不用于分离流选择。
 - 视频流：`IncludeVideoStream`（默认 true）。codec 下拉只列出该视频实际存在的视频 codec；质量下拉随所选 codec 过滤，只列出该 codec 的真实分辨率 / fps / 码率与下载大小（精确值、约值或“大小未知”，不显示容器扩展名和 format_id），实际 format_id 仅内部用于组装 `-f`，默认选最高可用项。
@@ -219,7 +219,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 转录在独立暂存目录运行，成功后先规范化零时长字幕块：结束时间等于开始时间时，在不早于 0 且不与相邻字幕重叠的前提下向前、向后各尝试延长 0.1s，只有两侧都无空间才丢弃该条，全部丢弃仍判失败。随后解析并验证 SRT 为非空、序号递增、时间码有效且每条有正文，再移动到目标 `{Code}.srt`；目标已存在（创建前或完成时）则跳过 / 不覆盖，转录步骤按成功处理并继续整个任务的完成判断。只有退出码 0，或已知的 .NET 有符号形式 `0xC0000409`（`unchecked((int)0xC0000409)`）且非空 SRT 已生成时才成功；后者把转录步骤记 `SucceededWithWarning`、保留真实退出码与警告，任务仍可在其他步骤成功时记 `Completed`，其他非零退出码即使写出了 SRT 也失败。`--print_progress` 的格式未解析为百分比，活动转录步骤显示不确定转圈动画（`ProgressRing`）。应用内不提供字幕预览 UI；用户通过现有“打开… → 英文字幕”交给系统字幕编辑器，`SrtParser` 用于写入前规范化与校验。
 
-**翻译步骤**：任务创建时要求设置中已保存且包含 API Key 的 LLM 配置，并由服务端再次校验 VideoCaptioner 可执行文件、配置元数据、凭据存在、源英文字幕（选择转录时由前置步骤产生）以及目标 `{Code}-zh.srt` 不存在。创建时把所选配置的名称、API 地址、模型、批处理大小（5–50）、线程数（1–50）、目标语言 `zh-Hans` 和播放列表的 `TranslationPromptTemplate` 快照进 `DownloadJobs`；提示词为空时不传自定义提示词。API Key 不进入任务快照，每次运行时从 Windows 凭据管理器按配置 ID 读取。翻译使用独立容量 16 / 1 worker 的有界队列，经 `ProcessRunner` 调用显式路径的 `VideoCaptioner.exe subtitle`，同时关闭其默认启用的字幕优化与断句，只启用 LLM 翻译和 JSON 输出；任务日志记录工具、配置摘要、源 / 目标路径、退出码、耗时、返工批次数、回退条数和修复时间码数，不记录提示词正文或密钥。翻译进行时使用 `Translating` 与不确定进度，不解析或伪造百分比。
+**翻译步骤**：任务创建时要求设置中已保存且包含 API Key 的 LLM 配置，并由服务端再次校验 VideoCaptioner 可执行文件、配置元数据、API Key 存在、源英文字幕（选择转录时由前置步骤产生）以及目标 `{Code}-zh.srt` 不存在。创建时把所选配置的名称、API 地址、模型、批处理大小（5–50）、线程数（1–50）、目标语言 `zh-Hans` 和播放列表的 `TranslationPromptTemplate` 快照进 `DownloadJobs`；提示词为空时不传自定义提示词。API Key 不进入任务快照，而是随 LLM 配置明文保存在本机 `appsettings.json`，每次运行时按配置 ID 从当前设置读取。翻译使用独立容量 16 / 1 worker 的有界队列，经 `ProcessRunner` 调用显式路径的 `VideoCaptioner.exe subtitle`，同时关闭其默认启用的字幕优化与断句，只启用 LLM 翻译和 JSON 输出；任务日志记录工具、配置摘要、源 / 目标路径、退出码、耗时、返工批次数、回退条数和修复时间码数，不记录提示词正文或密钥。翻译进行时使用 `Translating` 与不确定进度，不解析或伪造百分比。
 
 `SubtitleTranslationPipeline` 以 JSON 为唯一结构化结果源，校验期望序号并始终使用源字幕的片段序号、时间和顺序生成目标 SRT；VideoCaptioner 返回的时间码与源不一致时直接采用源时间码并记警告，不触发返工。条目译文缺失或为空时，仅对原批次中的空条目生成子 SRT 并独立返工一次；返工后仍为空或返工进程异常时，该条目回退为英文原文并产生可见警告。额外 / 无法映射的键被忽略并记警告。初始翻译进程失败、无 JSON 或 JSON 根结构无效仍使翻译步骤失败且不写目标文件。结果由 `SubtitleTranslationService` 写入暂存并再次经 `SrtParser` 校验，worker 才以 `overwrite:false` 移到 `{Code}-zh.srt`；目标在运行期间出现时不覆盖并带警告完成。任务结束时删除独立暂存目录和隔离的 VideoCaptioner 配置 / 缓存 / 请求日志目录。警告通过 `SucceededWithWarning` 步骤和任务卡片的警告行呈现；原始英文和已有中文字幕都不会被覆盖。
 
@@ -227,7 +227,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 **日志页面**：左侧“日志”入口与页面标题保持文档既定名称，空态改为“还没有日志 / 任务运行后在这里查看日志”，不再使用“下载任务”的错误文案。展示最近 100 条任务（所有任务按创建时间倒序）；每个任务是一张卡片：标题行显示视频标题、状态图标、“查看日志”按钮和仅显示 `E74D` 垃圾桶图标的删除按钮（32×32，保留“删除任务和日志”提示及无障碍名称）；下方显示步骤名摘要（例如“下载、转录”）、创建时间、错误摘要与活动进度 / ETA，不显示播放列表名或尝试次数。`JobListItemViewModel` 从有序步骤推导运行中文案：下载步骤显示“下载中 (x%)”，交接等待时显示“等待转录”，转录运行显示“转录中”。状态图标固定占用 20 DIP 槽位，完成 / 失败使用与全局错误 InfoBar 相同的原生叠层符号（`F136` 圆底 + `F13E` / `F13D`，16 DIP，严重性主题色与反色前景），活动状态为 16 DIP `ProgressRing`。步骤仅供内部编排，卡片不再提供“步骤详情”浮层或步骤日志入口。活动任务提供“取消”，Failed / Cancelled / Interrupted 任务提供“重试”（以新尝试重跑原任务所选的全部步骤）。**页面不提供手动刷新按钮**：任务创建、进度、阶段切换、取消 / 重试、完成与失败都会触发 `PlaylistChanged`，`OnDownloadJobsPlaylistChanged` 在日志页可见时通过 Dispatcher 自动重载（进入页面时先加载一次）。日志任务按 ID 增量协调并在原 `JobListItemViewModel` 上更新可观察状态；后台进度刷新不切换 `IsLoadingJobs` 整页遮罩。卡片右上角直接显示删除图标按钮，仅对终态任务启用：经红色警示确认后删除数据库中的任务及其级联步骤，并实际删除该任务的任务日志（同时清理旧版本遗留的同名 jobId 目录）；不改变播放列表条目状态，也不删除下载的视频或字幕。活动任务禁用该项。
 
-“查看日志”打开专用的任务日志 `ContentDialog`：标题、等宽 Consolas 日志区、错误 `InfoBar` 以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行；WinUI `ScrollViewer` 没有公开的 Shift+滚轮水平映射，所以内部日志内容区的 `PointerWheelChanged` 在 Shift 按下时将滚轮增量换算为约 3 行日志高度，累计到目标水平偏移并调用 `ChangeView(target, null, null, disableAnimation: false)`。保留 `ChangeView` 的原生动画（`ViewChanged.IsIntermediate` 为 true）与惯性过渡，连续滚轮按目标累计，标记 `Handled` 后不触发原生纵向滚动。`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。非删除用途的对话框按钮继续使用 WinUI `ContentDialog` 的原生模板与圆角，不覆写 `PrimaryButtonStyle`；所有取消按钮使用的 `CloseButtonStyle` 为基于 `DefaultButtonStyle` 的 `DioriteCancelButtonStyle`，仅通过内容模板在文字前增加 `E711` X 图标，保留原生交互状态和焦点行为。删除确认仅对主操作使用前述原生派生危险样式，取消按钮保持中性并获得初始焦点。键盘、焦点和主题行为保持原生。
+“查看日志”打开专用的任务日志 `ContentDialog`：标题、等宽 Consolas 日志区、错误 `InfoBar` 以及“确定 / 打开文件”按钮。日志区 `TextWrapping=NoWrap`，由双向滚动条查看长行；WinUI `ScrollViewer` 没有公开的 Shift+滚轮水平映射，所以内部日志内容区的 `PointerWheelChanged` 在 Shift 按下时将滚轮增量换算为约 3 行日志高度，累计到目标水平偏移并调用 `ChangeView(target, null, null, disableAnimation: false)`。保留 `ChangeView` 的原生动画（`ViewChanged.IsIntermediate` 为 true）与惯性过渡，连续滚轮按目标累计，标记 `Handled` 后不触发原生纵向滚动。`IsTextSelectionEnabled` 允许复制；`IJobLogReader` 只共享读取末尾最多 200,000 个字符并显示截断提示，不持有写锁。活动任务打开时由 `DispatcherQueueTimer` 约每 0.7 秒刷新一次：若读取内容变化且日志滚动位置在底部，则以低优先级调度滚动到尾部；用户上滚后不强制跟随。任务状态离开活动态时停止定时器。“打开文件”通过既有 `IFileLauncher` 交给 Windows 默认关联程序，失败时显示在窗口 `InfoBar` 中且不关闭窗口。非删除用途的对话框按钮继续使用 WinUI `ContentDialog` 的原生模板与圆角，不覆写 `PrimaryButtonStyle`；对话框的取消按钮使用基于 `DefaultButtonStyle` 的 `DioriteCancelButtonStyle`，保持原生文本和焦点行为，不再添加 `E711` X 图标。删除确认仅对主操作使用前述原生派生危险样式，取消按钮保持中性并获得初始焦点。键盘、焦点和主题行为保持原生。
 
 **打包应用路径与外部打开**：MSIX 打包运行时，应用可把 `%LOCALAPPDATA%\DioriteManager` 别名读到包容器的 `LocalCache\Local`，但由 `Launcher.LaunchFileAsync` 启动的未打包查看器拿到的若是该别名，就会打开空的新文件。因此 `WinUIFileLauncher` 先通过 `FinalPathResolver`（对 `File.OpenHandle` 取得的文件句柄调用 `GetFinalPathNameByHandleW`）解析真实物理路径，再把物理路径封装为 `StorageFile` 交给系统关联。此逻辑同时用于日志、视频与字幕等通过 `IFileLauncher` 打开的文件，也保留数据库里的既有虚拟路径，不需要迁移用户数据。
 
@@ -313,7 +313,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `Status`（`Queued` / `Running` / `Succeeded` / `SucceededWithWarning` / `Failed` / `Cancelled` / `Interrupted` / `Skipped`）、`ToolName`、`ExitCode`、`ErrorSummary`。`Skipped` 表示该步骤已选中但从未运行（前序失败、取消或中断）。
 - `StartedAtUtc`、`FinishedAtUtc`。步骤没有日志路径、进度百分比、输入 / 输出路径；转录与翻译结果路径分别保存在任务行 `TranscriptionOutputPath` 与 `TranslationOutputPath`。
 
-任务状态与步骤在同一 `SaveChanges` 中更新：创建 / 重试插入全部步骤为 `Queued`；worker 开始当前步骤时步骤 `Queued → Running`；普通成功 → `Succeeded`（退出码 0）；faster-whisper 已知退出异常且 SRT 有效、或翻译发生空批次回退 / 时间码修复并带警告交付 → `SucceededWithWarning`，失败 → `Failed`、用户取消 → `Cancelled`。任一步骤成功后若后续仍有 `Queued` 步骤，任务保持 `Running`、清空进度快照、当前步骤完成并写 `Next step: …`，下一个 worker 真正开始后才把下一步骤置为 `Running`；最后一个所选步骤成功时任务才 `Completed`。中文翻译结果不覆盖已有目标；若目标在运行期间出现则跳过替换并带警告完成。取消 / 中断把当前步骤记 `Cancelled` / `Interrupted`，未开始的后续步骤 `Skipped`。重试创建新任务行、递增尝试次数并克隆原任务的有序步骤类型及非敏感快照（包括翻译提示词、API 地址和模型），旧尝试和步骤保持不变；API Key 每次读取当前凭据。
+任务状态与步骤在同一 `SaveChanges` 中更新：创建 / 重试插入全部步骤为 `Queued`；worker 开始当前步骤时步骤 `Queued → Running`；普通成功 → `Succeeded`（退出码 0）；faster-whisper 已知退出异常且 SRT 有效、或翻译发生空批次回退 / 时间码修复并带警告交付 → `SucceededWithWarning`，失败 → `Failed`、用户取消 → `Cancelled`。任一步骤成功后若后续仍有 `Queued` 步骤，任务保持 `Running`、清空进度快照、当前步骤完成并写 `Next step: …`，下一个 worker 真正开始后才把下一步骤置为 `Running`；最后一个所选步骤成功时任务才 `Completed`。中文翻译结果不覆盖已有目标；若目标在运行期间出现则跳过替换并带警告完成。取消 / 中断把当前步骤记 `Cancelled` / `Interrupted`，未开始的后续步骤 `Skipped`。重试创建新任务行、递增尝试次数并克隆原任务的有序步骤类型及配置快照（包括翻译提示词、API 地址和模型），旧尝试和步骤保持不变；API Key 每次从当前设置中的同 ID 配置读取。
 
 每个任务只有一份完整日志 `logs/jobs/{jobId:N}.log`，包含所有阶段和任务摘要；不再写 `logs/jobs/{jobId}/{stepId}.log`，日志卡片也不再显示“步骤详情”或“查看步骤日志”。用户从卡片直接点“删除”时，`DownloadJobService.DeleteJobAsync` 在任务状态转换 gate 下校验终态，然后调用 `IJobLogWriter.DeleteJobLogsAsync`：删除任务日志并清理旧版本遗留的同名 jobId 目录，成功后调用 `IJobRepository.DeleteAsync` 删除任务及级联步骤。若日志被占用 / 无权限则返回失败且不删除数据库记录；若日志清理成功但数据库删除失败，提示「日志已删除但记录删除失败」并保留记录以便重试。删除不修改 PlaylistItem 状态；播放列表 / 视频级联删除仍保留磁盘日志。日志筛选 / 搜索仍未实现。
 ### 5.5 模板文本（无独立模板库）
@@ -471,11 +471,11 @@ stateDiagram-v2
 - yt-dlp 可执行文件路径（非空时必须为绝对路径且文件存在；留空时从 PATH 查找 `yt-dlp.exe` / `yt-dlp`）；
 - faster-whisper-xxl 可执行文件路径（校验并保存；转录创建任务前再次解析，找不到时显示可操作错误，也可从 PATH 查找）；
 - VideoCaptioner 可执行文件路径（校验并保存；翻译创建任务前再次解析，找不到时显示可操作错误，也可从 PATH 查找 `VideoCaptioner.exe` / `videocaptioner.exe`）；
-- 字幕翻译 LLM 配置列表：每个配置包含名称、OpenAI 兼容 API 地址、模型、批处理大小（5–50）和线程数（1–50）。配置通过“添加配置 / 编辑 / 删除”对话框管理；名称不可重复，API 地址必须为绝对 http/https 且不得带用户名密码、查询参数或片段。API Key 单独存入 Windows 凭据管理器，界面只显示是否已保存，不回显明文；删除配置同时删除凭据。配置文件只包含非敏感元数据。
+- 字幕翻译 LLM 配置列表：每个配置包含名称、OpenAI 兼容 API 地址、模型、API Key、批处理大小（5–50）和线程数（1–50）。配置通过“添加配置 / 编辑 / 删除”对话框管理；名称不可重复，API 地址必须为绝对 http/https 且不得带用户名密码、查询参数或片段。API Key 随配置明文存入本机 `appsettings.json`，不使用 Windows 凭据管理器、不加密；界面只显示是否已保存，不回显已保存的密钥，保存对话框明确提示明文存储；删除配置同时删除其 API Key。
 - 颜色模式（系统默认 / 浅色 / 深色）与关于卡片（应用图标、当前版本号、`© 2026 Andepthy. 保留所有权利。`、调用系统默认浏览器的“打开 GitHub”按钮，URL 为 `https://github.com/Andepthy/diorite-manager`）；
 - “备份与恢复”：导出时打开对话框选择播放列表和是否包括全部日志，导入时选择单个 `.dioritebackup` 文件；冲突以错误通知说明原因，成功导入后刷新播放列表和日志页。
 
-设置通过“浏览”选择可执行文件，非敏感字段修改后自动校验并静默保存，仅失败时显示错误通知；不再弹出的“设置已保存”提示。LLM 配置保存由对话框内的校验与结果控制，API Key 不回显。默认工作目录 / 字幕目录是播放列表字段，不在全局设置中。未来直接集成 Python 或用户脚本时再增加对应解释器 / 路径设置，并提供“检测”“显示版本”“测试运行”等操作。
+设置通过“浏览”选择可执行文件，修改后自动校验并静默保存，仅失败时显示错误通知；不再弹出的“设置已保存”提示。LLM 配置保存由对话框内的校验与结果控制，API Key 明文写入本机设置文件但不回显。默认工作目录 / 字幕目录是播放列表字段，不在全局设置中。未来直接集成 Python 或用户脚本时再增加对应解释器 / 路径设置，并提供“检测”“显示版本”“测试运行”等操作。
 
 FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参数包含 `--convert-thumbnails png`）等后处理由 yt-dlp 及其发行版自身可用的 FFmpeg 能力完成；Diorite Manager 不直接启动或配置 `ffmpeg` / `ffprobe`。只有未来由应用自身直接进行媒体探测或转换时，才新增 `FfmpegAdapter` 和单独的工具路径设置。不要假设所有用户都安装在同一个目录。
 
@@ -508,7 +508,7 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 
 1.1 的 LLM 翻译由外部 VideoCaptioner CLI 完成模型请求，应用不直接调用供应商 SDK，也不保存供应商协议细节。职责拆分：
 
-- `LlmTranslationProfile` / `LlmProfileValidation`：非敏感配置模型与字段校验；API Key 只通过 `ILlmCredentialStore` 访问，Windows 实现为当前用户凭据管理器条目。
+- `LlmTranslationProfile` / `LlmProfileValidation`：配置模型（含按用户要求明文保存的 API Key）与字段校验；运行时从当前设置的对应配置读取 API Key，只通过子进程环境传递并在日志写入前脱敏。
 - `VideoCaptionerExecutor`：统一生成 CLI 参数、子进程环境、隔离用户目录与临时配置，经 `ProcessRunner` 执行 `subtitle` 命令；错误摘要与超时由它返回。
 - `VideoCaptionerJsonParser`：解析 VideoCaptioner 的逐条 JSON 结果，缺条 / 多余键按约定交给流水线处理。
 - `SubtitleTranslationPipeline`：组织初次调用、空条目批次返工、英文回退、时间码修复与警告汇总，输出结构化 `SubtitleCue` 列表。
@@ -581,7 +581,7 @@ VideoCaptioner 默认会读取用户自己的配置并把翻译缓存、请求�
 - 视频说明、发布日期、详情更新时间和章节（含二次刷新整体替换）的 SQLite 持久化，以及 `VideoMetadataService` 的 yt-dlp 传参、成功映射、URL 缺失、异常与取消；
 - 进度解析器对边界输入的处理；
 - 字幕时间轴和结构验证；
-- LLM 配置字段与 5–50 / 1–50 边界校验、API Key 凭据读写和设置文件不含密钥；
+- LLM 配置字段与 5–50 / 1–50 边界校验，API Key 在本机设置文件中明文往返，且不进入任务记录和日志；
 - VideoCaptioner 参数、子进程环境、隔离用户目录、提示词文件、超时 / 非零退出；
 - 翻译 JSON 的缺条 / 空译文 / 多余键 / 时间码变化处理，空批次只返工一次后回退英文、警告汇总、原时间码与序号保留；
 - 翻译任务快照、源 / 目标字幕约束、阶段交接（下载 → 转录 → 翻译）、取消、中断、重试克隆和带警告完成；
@@ -657,4 +657,4 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 | ADR-024 | 一个“创建任务”统一选择并编排下载 / 转录 / 翻译步骤，每个任务使用多个有序 `JobStep` 但只有一个任务日志 | 用户要一次设置后自动完成整个流程；`JobSteps` 只作内部编排和状态，日志与 UI 不再按步骤拆分。前一步成功后同一任务自动转交下一步骤的 worker；失败 / 取消 / 中断时未开始步骤明确标 `Skipped`，避免拆任务或伪造成功 | Accepted |
 | ADR-025 | 完整移除独立模板库，模板只保存在播放列表的简介模板 / 翻译提示词文本中 | 简介文本本身就是模板，独立名称、类型、套用关系与 `Templates` 表是重复抽象。新增迁移删除该表，保留播放列表文本与现有占位符渲染 | Accepted |
 | ADR-026 | 设置自动保存成功保持静默、业务成功提示保留；输入焦点支持点击空白清除；转录模型可选、语言自由输入 | 自动保存每次成功都弹提示会造成噪声，因此仅抑制“设置已保存”；业务操作仍需明确反馈。空白点击不丢焦点是 WinUI 文本框的默认行为，需应用级指针行为补齐；faster-whisper-xxl 支持多模型与语言代码 / 英文名，固定默认值限制用户能力 | Accepted |
-| ADR-027 | LLM 字幕翻译通过 VideoCaptioner CLI 执行，使用 JSON 中间结果、空批次单次返工 / 英文回退和源时间码优先；LLM 配置与密钥分离存储 | 复用已配置的 VideoCaptioner LLM 能力而不在应用内重复实现供应商调用；JSON 比 SRT 更明确地暴露空译文；隔离用户目录规避不包含提示词的缓存键和请求日志污染；密钥只进入子进程环境并存入 Windows 凭据管理器；结构化片段到 SRT 渲染之间为后续后处理留出边界 | Accepted |
+| ADR-027 | LLM 字幕翻译通过 VideoCaptioner CLI 执行，使用 JSON 中间结果、空批次单次返工 / 英文回退和源时间码优先；LLM 配置与 API Key 一起明文保存在本机设置 | 复用已配置的 VideoCaptioner LLM 能力而不在应用内重复实现供应商调用；JSON 比 SRT 更明确地暴露空译文；隔离用户目录规避不包含提示词的缓存键和请求日志污染；按维护者要求不使用 Windows 凭据管理器或加密；API Key 只进入子进程环境并在日志写入前脱敏；结构化片段到 SRT 渲染之间为后续后处理留出边界 | Accepted |

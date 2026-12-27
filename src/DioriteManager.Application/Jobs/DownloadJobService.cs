@@ -74,7 +74,6 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     private readonly IYtDlpDownloader _downloader;
     private readonly IFasterWhisperTranscriber? _transcriber;
     private readonly ISubtitleTranslationService? _translationService;
-    private readonly ILlmCredentialStore? _credentialStore;
     private readonly IJobLogWriter _logWriter;
     private readonly TimeProvider _timeProvider;
     private readonly Channel<Guid> _queue = Channel.CreateBounded<Guid>(new BoundedChannelOptions(QueueCapacity)
@@ -115,15 +114,13 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         IJobLogWriter logWriter,
         IFasterWhisperTranscriber? transcriber = null,
         TimeProvider? timeProvider = null,
-        ISubtitleTranslationService? translationService = null,
-        ILlmCredentialStore? credentialStore = null)
+        ISubtitleTranslationService? translationService = null)
     {
         _jobRepository = jobRepository;
         _settingsService = settingsService;
         _downloader = downloader;
         _transcriber = transcriber;
         _translationService = translationService;
-        _credentialStore = credentialStore;
         _logWriter = logWriter;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -227,7 +224,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         string? translationPrompt = null;
         if (options.Translation is { } translation)
         {
-            if (_translationService is null || _credentialStore is null)
+            if (_translationService is null)
             {
                 return DownloadJobCreateResult.Failure("当前未启用 LLM 字幕翻译。");
             }
@@ -250,9 +247,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 }
 
                 _ = VideoCaptionerExecutable.Resolve(settings.VideoCaptionerPath);
-                var apiKey = await _credentialStore.GetApiKeyAsync(normalizedProfile.Id, cancellationToken)
-                    .ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(apiKey))
+                if (string.IsNullOrWhiteSpace(normalizedProfile.ApiKey))
                 {
                     return DownloadJobCreateResult.Failure("所选 LLM 配置缺少 API Key，请先在“设置”中保存。");
                 }
@@ -474,7 +469,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
             if (retryStages.Contains(JobStepType.Translate))
             {
-                if (_translationService is null || _credentialStore is null)
+                if (_translationService is null)
                 {
                     return DownloadJobOperationResult.Failure("当前未启用 LLM 字幕翻译。");
                 }
@@ -488,10 +483,9 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
                     var settings = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
                     _ = VideoCaptionerExecutable.Resolve(settings.VideoCaptionerPath);
-                    var apiKey = await _credentialStore.GetApiKeyAsync(
-                        original.TranslationProfileId!.Value,
-                        cancellationToken).ConfigureAwait(false);
-                    if (string.IsNullOrWhiteSpace(apiKey))
+                    var profile = settings.LlmProfiles.FirstOrDefault(candidate =>
+                        candidate.Id == original.TranslationProfileId!.Value);
+                    if (string.IsNullOrWhiteSpace(profile?.ApiKey))
                     {
                         return DownloadJobOperationResult.Failure(
                             "原翻译任务使用的 API Key 已不存在，请重新配置后再创建任务。");
@@ -1478,9 +1472,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     private async Task ProcessTranslationJobAsync(Guid jobId, CancellationToken workerToken)
     {
         var translationService = _translationService;
-        var credentialStore = _credentialStore;
         var initial = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
-        if (initial is null || translationService is null || credentialStore is null ||
+        if (initial is null || translationService is null ||
             initial.Status is not (DownloadJobStatus.Queued or DownloadJobStatus.Running or DownloadJobStatus.CancelRequested))
         {
             return;
@@ -1614,9 +1607,9 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
                     var settings = await _settingsService.LoadAsync(jobToken).ConfigureAwait(false);
                     var configuredExecutablePath = VideoCaptionerExecutable.Resolve(settings.VideoCaptionerPath);
-                    apiKey = await credentialStore.GetApiKeyAsync(
-                        job.TranslationProfileId!.Value,
-                        jobToken).ConfigureAwait(false);
+                    apiKey = settings.LlmProfiles
+                        .FirstOrDefault(candidate => candidate.Id == job.TranslationProfileId!.Value)?
+                        .ApiKey;
                     if (string.IsNullOrWhiteSpace(apiKey))
                     {
                         throw new InvalidOperationException(

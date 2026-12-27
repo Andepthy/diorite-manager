@@ -22,6 +22,7 @@ public sealed class LlmProfileValidationTests
             Name = "  翻译  ",
             ApiBase = "  https://example.test/v1  ",
             Model = "  model-name  ",
+            ApiKey = "  test-plain-key  ",
             BatchSize = 5,
             ThreadCount = 50
         });
@@ -29,6 +30,7 @@ public sealed class LlmProfileValidationTests
         Assert.Equal("翻译", normalized.Name);
         Assert.Equal("https://example.test/v1", normalized.ApiBase);
         Assert.Equal("model-name", normalized.Model);
+        Assert.Equal("test-plain-key", normalized.ApiKey);
         Assert.Equal(5, normalized.BatchSize);
         Assert.Equal(50, normalized.ThreadCount);
     }

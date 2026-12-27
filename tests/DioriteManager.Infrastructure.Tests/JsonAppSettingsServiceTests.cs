@@ -38,7 +38,8 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
                     ApiBase = "https://api.deepseek.com/v1",
                     Model = "deepseek-chat",
                     BatchSize = 30,
-                    ThreadCount = 7
+                    ThreadCount = 7,
+                    ApiKey = "test-plain-api-key"
                 }
             ],
             Theme = AppThemePreference.Dark
@@ -52,8 +53,9 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
         Assert.Equal(first.VideoCaptionerPath, loaded.VideoCaptionerPath);
         Assert.Equal(first.Theme, loaded.Theme);
         Assert.Equal(first.LlmProfiles, loaded.LlmProfiles);
+        Assert.Equal("test-plain-api-key", Assert.Single(loaded.LlmProfiles).ApiKey);
         var savedJson = await File.ReadAllTextAsync(settingsPath);
-        Assert.DoesNotContain("apiKey", savedJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("test-plain-api-key", savedJson, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(_tempDirectory, "*.tmp"));
 
         var second = first with { Theme = AppThemePreference.Light, FasterWhisperPath = null };

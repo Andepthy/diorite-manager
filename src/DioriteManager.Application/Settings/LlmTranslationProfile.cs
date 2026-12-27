@@ -1,8 +1,8 @@
 namespace DioriteManager.Application.Settings;
 
 /// <summary>
-/// Non-secret settings for one VideoCaptioner LLM configuration. The API key is stored
-/// separately in Windows Credential Manager and is never serialized with these fields.
+/// Settings for one VideoCaptioner LLM configuration. The API key is stored in the
+/// local app settings file as requested; it must still never be written to logs.
 /// </summary>
 public sealed record LlmTranslationProfile
 {
@@ -13,6 +13,8 @@ public sealed record LlmTranslationProfile
     public string ApiBase { get; init; } = string.Empty;
 
     public string Model { get; init; } = string.Empty;
+
+    public string ApiKey { get; init; } = string.Empty;
 
     public int BatchSize { get; init; } = LlmProfileValidation.DefaultBatchSize;
 
@@ -46,7 +48,8 @@ public static class LlmProfileValidation
         {
             Name = profile.Name.Trim(),
             ApiBase = profile.ApiBase.Trim(),
-            Model = profile.Model.Trim()
+            Model = profile.Model.Trim(),
+            ApiKey = profile.ApiKey?.Trim() ?? string.Empty
         };
     }
 
@@ -76,6 +79,11 @@ public static class LlmProfileValidation
         else if (profile.Model.Trim().Length > MaxModelLength)
         {
             errors[ModelField] = $"模型名称不能超过 {MaxModelLength} 个字符。";
+        }
+
+        if (profile.ApiKey is { Length: > MaxApiKeyLength })
+        {
+            errors[ApiKeyField] = $"API Key 不能超过 {MaxApiKeyLength} 个字符。";
         }
 
         if (profile.BatchSize is < MinBatchSize or > MaxBatchSize)
@@ -131,17 +139,4 @@ public static class LlmProfileValidation
             ? $"API Key 不能超过 {MaxApiKeyLength} 个字符。"
             : null;
     }
-}
-
-/// <summary>
-/// Secure, per-profile API key storage. Implementations must not expose keys through
-/// logs, settings files, backups, or task records.
-/// </summary>
-public interface ILlmCredentialStore
-{
-    Task<string?> GetApiKeyAsync(Guid profileId, CancellationToken cancellationToken = default);
-
-    Task SaveApiKeyAsync(Guid profileId, string apiKey, CancellationToken cancellationToken = default);
-
-    Task DeleteApiKeyAsync(Guid profileId, CancellationToken cancellationToken = default);
 }

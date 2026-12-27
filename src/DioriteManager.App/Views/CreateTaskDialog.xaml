@@ -172,6 +172,20 @@
               AutomationProperties.Name="下载说明" />
           </Grid>
 
+          <Grid ColumnSpacing="12" ToolTipService.ToolTip="保留合并前的分离视频 / 音频流文件（yt-dlp -k）">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="保留中间文件" VerticalAlignment="Center" />
+            <ToggleSwitch
+              Grid.Column="1"
+              Style="{StaticResource DioriteToggleSwitchStyle}"
+              IsEnabled="{x:Bind ViewModel.DownloadVideo, Mode=OneWay}"
+              IsOn="{x:Bind ViewModel.KeepIntermediateFiles, Mode=TwoWay}"
+              AutomationProperties.Name="保留中间文件" />
+          </Grid>
+
           <Border
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -271,19 +285,6 @@
             </StackPanel>
           </Border>
 
-          <Grid ColumnSpacing="12" ToolTipService.ToolTip="保留合并前的分离视频 / 音频流文件（yt-dlp -k）">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="保留中间文件" VerticalAlignment="Center" />
-            <ToggleSwitch
-              Grid.Column="1"
-              Style="{StaticResource DioriteToggleSwitchStyle}"
-              IsEnabled="{x:Bind ViewModel.DownloadVideo, Mode=OneWay}"
-              IsOn="{x:Bind ViewModel.KeepIntermediateFiles, Mode=TwoWay}"
-              AutomationProperties.Name="保留中间文件" />
-          </Grid>
         </StackPanel>
 
         <!-- Transcription stage -->

@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Abstractions;
@@ -10,8 +9,8 @@ namespace DioriteManager.App.ViewModels;
 public sealed record ThemeOption(AppThemePreference Value, string Label);
 
 /// <summary>
-/// ViewModel for local-only, non-secret application preferences. Changes are validated
-/// and persisted automatically after a short debounce; there is no separate save step.
+/// ViewModel for locally stored application preferences. Changes are validated and
+/// persisted automatically after a short debounce; there is no separate save step.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
@@ -21,7 +20,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IFilePickerService _filePickerService;
     private readonly IThemeApplier _themeApplier;
     private readonly IExternalUriLauncher _externalUriLauncher;
-    private readonly ILlmCredentialStore _llmCredentialStore;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _autoSaveCancellation;
     private AppSettings _settings = AppSettings.Default;
@@ -75,14 +73,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         IAppSettingsService settingsService,
         IFilePickerService filePickerService,
         IThemeApplier themeApplier,
-        IExternalUriLauncher externalUriLauncher,
-        ILlmCredentialStore llmCredentialStore)
+        IExternalUriLauncher externalUriLauncher)
     {
         _settingsService = settingsService;
         _filePickerService = filePickerService;
         _themeApplier = themeApplier;
         _externalUriLauncher = externalUriLauncher;
-        _llmCredentialStore = llmCredentialStore;
     }
 
     partial void OnYtDlpPathChanged(string value)
@@ -131,7 +127,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var settings = await _settingsService.LoadAsync(cancellationToken);
             Apply(settings);
-            await RefreshLlmProfilesAsync(cancellationToken);
+            RefreshLlmProfiles();
             _themeApplier.Apply(settings.Theme);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -141,7 +137,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (Exception exception)
         {
             Apply(AppSettings.Default);
-            await RefreshLlmProfilesAsync(CancellationToken.None);
+            RefreshLlmProfiles();
             _themeApplier.Apply(AppSettings.Default.Theme);
             NotifyError($"读取设置失败：{exception.Message}");
         }
@@ -346,16 +342,17 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ApiBase = request.ApiBase,
                 Model = request.Model,
                 BatchSize = request.BatchSize,
-                ThreadCount = request.ThreadCount
+                ThreadCount = request.ThreadCount,
+                ApiKey = string.IsNullOrWhiteSpace(request.ApiKey)
+                    ? existing?.ApiKey ?? string.Empty
+                    : request.ApiKey
             });
             var errors = LlmProfileValidation.Validate(profile).ToDictionary();
-            var apiKey = string.IsNullOrWhiteSpace(request.ApiKey) ? null : request.ApiKey.Trim();
-            if (existing is null && apiKey is null)
+            if (string.IsNullOrWhiteSpace(profile.ApiKey))
             {
                 errors[LlmProfileValidation.ApiKeyField] = "请填写 API Key。";
             }
-            else if (apiKey is not null &&
-                     LlmProfileValidation.ValidateApiKey(apiKey, required: true) is { } apiKeyError)
+            else if (LlmProfileValidation.ValidateApiKey(profile.ApiKey, required: true) is { } apiKeyError)
             {
                 errors[LlmProfileValidation.ApiKeyField] = apiKeyError;
             }
@@ -370,28 +367,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             if (errors.Count > 0)
             {
                 return LlmProfileSaveResult.Failure(errors);
-            }
-
-            string? previousApiKey = null;
-            var apiKeyChanged = apiKey is not null;
-            if (apiKeyChanged)
-            {
-                try
-                {
-                    previousApiKey = await _llmCredentialStore.GetApiKeyAsync(profile.Id, cancellationToken)
-                        ;
-                    await _llmCredentialStore.SaveApiKeyAsync(profile.Id, apiKey!, cancellationToken)
-                        ;
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    return LlmProfileSaveResult.Failure(
-                        generalError: $"保存 API Key 失败：{exception.Message}");
-                }
             }
 
             var profiles = _settings.LlmProfiles.ToList();
@@ -412,16 +387,11 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
             catch (Exception exception)
             {
-                if (apiKeyChanged)
-                {
-                    await RestoreApiKeyBestEffortAsync(profile.Id, previousApiKey);
-                }
-
                 return LlmProfileSaveResult.Failure(generalError: $"保存 LLM 配置失败：{exception.Message}");
             }
 
             _settings = updated;
-            await RefreshLlmProfilesAsync(cancellationToken);
+            RefreshLlmProfiles();
             return LlmProfileSaveResult.Success(LlmProfiles.FirstOrDefault(item => item.Id == profile.Id));
         }
         finally
@@ -443,23 +413,6 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return LlmProfileSaveResult.Failure(generalError: "要删除的 LLM 配置已不存在。");
             }
 
-            string? previousApiKey;
-            try
-            {
-                previousApiKey = await _llmCredentialStore.GetApiKeyAsync(profileId, cancellationToken)
-                    ;
-                await _llmCredentialStore.DeleteApiKeyAsync(profileId, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                return LlmProfileSaveResult.Failure(
-                    generalError: $"删除 LLM API Key 失败：{exception.Message}");
-            }
-
             var updated = _settings with
             {
                 LlmProfiles = _settings.LlmProfiles.Where(profile => profile.Id != profileId).ToArray()
@@ -470,16 +423,11 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
             catch (Exception exception)
             {
-                if (!string.IsNullOrWhiteSpace(previousApiKey))
-                {
-                    await RestoreApiKeyBestEffortAsync(profileId, previousApiKey);
-                }
-
                 return LlmProfileSaveResult.Failure(generalError: $"删除 LLM 配置失败：{exception.Message}");
             }
 
             _settings = updated;
-            await RefreshLlmProfilesAsync(cancellationToken);
+            RefreshLlmProfiles();
             return LlmProfileSaveResult.Success(null);
         }
         finally
@@ -488,37 +436,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    private async Task RefreshLlmProfilesAsync(CancellationToken cancellationToken)
+    private void RefreshLlmProfiles()
     {
-        var items = new List<LlmProfileListItemViewModel>();
-        var credentialReadFailed = false;
-        foreach (var profile in _settings.LlmProfiles)
-        {
-            var hasApiKey = false;
-            try
-            {
-                hasApiKey = !string.IsNullOrWhiteSpace(
-                    await _llmCredentialStore.GetApiKeyAsync(profile.Id, cancellationToken));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                Debug.WriteLine($"Unable to read LLM credential {profile.Id}: {exception}");
-                credentialReadFailed = true;
-            }
-
-            items.Add(new LlmProfileListItemViewModel(
+        var items = _settings.LlmProfiles
+            .Select(profile => new LlmProfileListItemViewModel(
                 profile.Id,
                 profile.Name,
                 profile.ApiBase,
                 profile.Model,
                 profile.BatchSize,
                 profile.ThreadCount,
-                hasApiKey));
-        }
+                !string.IsNullOrWhiteSpace(profile.ApiKey)))
+            .ToList();
 
         LlmProfiles.Clear();
         foreach (var item in items)
@@ -528,30 +457,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasLlmProfiles));
         OnPropertyChanged(nameof(HasNoLlmProfiles));
-        if (credentialReadFailed)
-        {
-            NotifyError("读取 LLM API Key 失败，请检查 Windows 凭据管理器。");
-        }
-    }
-
-    private async Task RestoreApiKeyBestEffortAsync(Guid profileId, string? previousApiKey)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(previousApiKey))
-            {
-                await _llmCredentialStore.DeleteApiKeyAsync(profileId, CancellationToken.None);
-            }
-            else
-            {
-                await _llmCredentialStore.SaveApiKeyAsync(profileId, previousApiKey, CancellationToken.None)
-                    ;
-            }
-        }
-        catch (Exception exception)
-        {
-            Debug.WriteLine($"Unable to restore LLM credential {profileId}: {exception}");
-        }
     }
 
     private void SetThemeSelection(AppThemePreference theme)

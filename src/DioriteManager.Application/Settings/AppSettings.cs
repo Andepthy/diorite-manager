@@ -8,7 +8,8 @@ public enum AppThemePreference
 }
 
 /// <summary>
-/// Locally stored application preferences. Secrets must never be placed here.
+/// Locally stored application preferences, including the plain-text LLM API keys
+/// the user explicitly requested to keep in the local settings file.
 /// </summary>
 public sealed record AppSettings
 {
