@@ -60,8 +60,9 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
                 MaxErrorCharacters: 1_000_000),
             line =>
             {
-                onOutputLine?.Invoke(line);
-                if (onProgress is not null && TryParseProgress(line.Text, out var progress))
+                var text = StripTerminalControlSequences(line.Text);
+                onOutputLine?.Invoke(line with { Text = text });
+                if (onProgress is not null && TryParseProgress(text, out var progress))
                 {
                     onProgress(progress);
                 }
@@ -223,7 +224,8 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
             return false;
         }
 
-        var percentMatch = DownloadPercentRegex().Match(line.Trim());
+        var normalized = StripTerminalControlSequences(line);
+        var percentMatch = DownloadPercentRegex().Match(normalized.Trim());
         if (!percentMatch.Success ||
             !double.TryParse(percentMatch.Groups[1].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var percent) ||
             double.IsNaN(percent) || double.IsInfinity(percent))
@@ -232,7 +234,7 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         }
 
         string? etaText = null;
-        var etaMatch = EtaRegex().Match(line);
+        var etaMatch = EtaRegex().Match(normalized);
         if (etaMatch.Success)
         {
             var raw = etaMatch.Groups[1].Value;
@@ -289,9 +291,15 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         return summary.Length <= 500 ? summary : summary[..500] + "…";
     }
 
+    private static string StripTerminalControlSequences(string text) =>
+        string.IsNullOrEmpty(text) ? text : AnsiCsiRegex().Replace(text, string.Empty);
+
     [GeneratedRegex(@"^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\b")]
     private static partial Regex DownloadPercentRegex();
 
     [GeneratedRegex(@"\bETA\s+([0-9]{1,2}(?::[0-9]{2}){1,2}|Unknown)", RegexOptions.IgnoreCase)]
     private static partial Regex EtaRegex();
+
+    [GeneratedRegex(@"\x1B\[[0-?]*[ -/]*[@-~]")]
+    private static partial Regex AnsiCsiRegex();
 }
