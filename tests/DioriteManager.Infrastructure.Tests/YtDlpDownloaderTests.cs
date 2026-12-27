@@ -117,6 +117,12 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Assert.Equal(100, complete.Percent);
         Assert.Null(complete.EtaText);
 
+        Assert.True(YtDlpDownloader.TryParseProgress(
+            "\u001b[K[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:30",
+            out var afterEraseLine));
+        Assert.Equal(45.5, afterEraseLine.Percent);
+        Assert.Equal("0:30", afterEraseLine.EtaText);
+
         Assert.False(YtDlpDownloader.TryParseProgress("[download] Destination: video.mp4", out _));
     }
 
@@ -148,6 +154,7 @@ public sealed class YtDlpDownloaderTests : IDisposable
         Assert.Contains(progress, item => item.Percent == 45.5 && item.EtaText == "0:30");
         Assert.Contains(progress, item => item.Percent == 100);
         Assert.Contains(outputLines, line => line.Text.Contains("45.5%", StringComparison.Ordinal));
+        Assert.DoesNotContain(outputLines, line => line.Text.Contains('\u001b'));
         var videoDirectory = Path.Combine(_tempDirectory, "fake-download-id");
         Assert.True(File.Exists(Path.Combine(videoDirectory, "Fixture.mp4")));
         Assert.True(File.Exists(Path.Combine(videoDirectory, "Fixture.png")));

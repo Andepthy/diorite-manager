@@ -81,8 +81,8 @@ if (args.Contains("--progress", StringComparer.Ordinal))
         }
     }
 
-    Console.Error.Write("\r[download]  20.0% of 1.00MiB at 1.00MiB/s ETA 00:40");
-    Console.Error.Write("\r[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:30");
+    Console.Error.Write("\r\u001b[K[download]  20.0% of 1.00MiB at 1.00MiB/s ETA 00:40");
+    Console.Error.Write("\r\u001b[K[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:30");
     Console.Error.Flush();
     var delayMilliseconds = int.TryParse(
         Environment.GetEnvironmentVariable("DIORITE_FAKE_DOWNLOAD_DELAY_MS"),
@@ -90,8 +90,8 @@ if (args.Contains("--progress", StringComparer.Ordinal))
         ? configuredDelay
         : videoId.StartsWith("video-", StringComparison.Ordinal) ? 1400 : 900;
     await Task.Delay(delayMilliseconds);
-    Console.Error.Write("\r[download]  70.0% of 1.00MiB at 1.00MiB/s ETA 00:05");
-    Console.Error.Write("\r[download] 100% of 1.00MiB in 00:01\n");
+    Console.Error.Write("\r\u001b[K[download]  70.0% of 1.00MiB at 1.00MiB/s ETA 00:05");
+    Console.Error.Write("\r\u001b[K[download] 100% of 1.00MiB in 00:01\n");
     Console.Error.Flush();
 
     var outputDirectory = Path.Combine(Environment.CurrentDirectory, videoId);

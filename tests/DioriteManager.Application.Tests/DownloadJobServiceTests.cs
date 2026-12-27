@@ -159,9 +159,9 @@ public sealed class DownloadJobServiceTests
         var log = logs.Get(created.JobId);
         Assert.Contains("[stdout] start", log);
         Assert.Contains("[stdout] [download] 100% of 1.00MiB in 00:01", log);
-        Assert.DoesNotContain("10.0%", log);
+        Assert.Contains("[stdout] [download]  10.0% of 1.00MiB", log);
         Assert.DoesNotContain("50.0%", log);
-        Assert.Equal(1, log.Split("[download]").Length - 1);
+        Assert.Equal(2, log.Split("[download]").Length - 1);
         Assert.Contains("[stdout] stdout after", log);
         Assert.Contains("[stdout] stdout pending 80%", log);
         Assert.DoesNotContain("stdout pending 25%", log);
@@ -173,6 +173,46 @@ public sealed class DownloadJobServiceTests
         Assert.DoesNotContain("tail 10%", log);
 
         await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WritesProgressToTaskLogWhileDownloadIsStillRunning()
+    {
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new StubDownloader(async (_, _, output, _) =>
+        {
+            output?.Invoke(new ProcessOutputLine(
+                ProcessOutputChannel.StandardOutput,
+                "[download]  45.5% of 1.00MiB at 1.00MiB/s ETA 00:10",
+                IsCarriageReturnUpdate: true));
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            return new YtDlpDownloadResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, 1);
+        });
+        await using var service = new DownloadJobService(repository, new StubSettings(), handler, logs);
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            DownloadWorkflow(ValidOptions()));
+        try
+        {
+            var observed = await WaitUntilAsync(() =>
+                logs.Get(created.JobId).Contains("[stdout] [download]  45.5% of 1.00MiB", StringComparison.Ordinal));
+
+            Assert.True(observed, "Expected the latest progress line in the task log before the download finishes.");
+            Assert.Equal(DownloadJobStatus.Running, repository.Jobs[created.JobId].Status);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs[created.JobId].Status == DownloadJobStatus.Completed));
     }
 
     [Fact]
@@ -1545,22 +1585,33 @@ public sealed class DownloadJobServiceTests
     private sealed class MemoryLogWriter : IJobLogWriter
     {
         private readonly Dictionary<string, StringBuilder> _logs = [];
+        private readonly object _sync = new();
 
         public bool FailLogDeletion { get; init; }
 
         public string GetLogPath(Guid jobId) => $"mem://jobs/{jobId:N}.log";
 
-        public bool Exists(string logPath) => _logs.ContainsKey(logPath);
+        public bool Exists(string logPath)
+        {
+            lock (_sync)
+            {
+                return _logs.ContainsKey(logPath);
+            }
+        }
 
         public Task AppendAsync(string logPath, string content, CancellationToken cancellationToken = default)
         {
-            if (!_logs.TryGetValue(logPath, out var builder))
+            lock (_sync)
             {
-                builder = new StringBuilder();
-                _logs[logPath] = builder;
+                if (!_logs.TryGetValue(logPath, out var builder))
+                {
+                    builder = new StringBuilder();
+                    _logs[logPath] = builder;
+                }
+
+                builder.Append(content);
             }
 
-            builder.Append(content);
             return Task.CompletedTask;
         }
 
@@ -1574,21 +1625,35 @@ public sealed class DownloadJobServiceTests
                 return Task.FromResult(JobLogDeletionResult.Failure("无法删除日志文件：模拟的日志占用错误。"));
             }
 
-            var taskLog = GetLogPath(jobId);
-            _logs.Remove(taskLog);
-
-            var stepLogPrefix = $"mem://jobs/{jobId:N}/";
-            foreach (var stepLog in _logs.Keys.Where(key => key.StartsWith(stepLogPrefix, StringComparison.Ordinal)).ToList())
+            lock (_sync)
             {
-                _logs.Remove(stepLog);
+                var taskLog = GetLogPath(jobId);
+                _logs.Remove(taskLog);
+
+                var stepLogPrefix = $"mem://jobs/{jobId:N}/";
+                foreach (var stepLog in _logs.Keys.Where(key => key.StartsWith(stepLogPrefix, StringComparison.Ordinal)).ToList())
+                {
+                    _logs.Remove(stepLog);
+                }
             }
 
             return Task.FromResult(JobLogDeletionResult.Success());
         }
 
-        public string Get(Guid jobId) => _logs.TryGetValue(GetLogPath(jobId), out var builder) ? builder.ToString() : string.Empty;
+        public string Get(Guid jobId)
+        {
+            lock (_sync)
+            {
+                return _logs.TryGetValue(GetLogPath(jobId), out var builder) ? builder.ToString() : string.Empty;
+            }
+        }
 
-        public string GetAt(string logPath) =>
-            _logs.TryGetValue(logPath, out var builder) ? builder.ToString() : string.Empty;
+        public string GetAt(string logPath)
+        {
+            lock (_sync)
+            {
+                return _logs.TryGetValue(logPath, out var builder) ? builder.ToString() : string.Empty;
+            }
+        }
     }
 }

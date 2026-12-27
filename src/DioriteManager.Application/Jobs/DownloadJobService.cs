@@ -65,6 +65,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     private const int TranscriptionQueueCapacity = 16;
     public const int MaxStreamedOutputCharacters = 2_000_000;
     private static readonly TimeSpan ProgressWriteInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan ProgressLogWriteInterval = TimeSpan.FromMilliseconds(500);
 
     private readonly IJobRepository _jobRepository;
     private readonly IAppSettingsService _settingsService;
@@ -1311,6 +1312,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         var pendingByChannel = new Dictionary<ProcessOutputChannel, string>();
         var streamedCharacters = 0;
         var outputLimitReached = false;
+        var lastProgressLogWriteAt = DateTimeOffset.MinValue;
 
         void AppendFormattedLine(string formattedLine)
         {
@@ -1343,6 +1345,34 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             await _logWriter.AppendAsync(logPath, text, CancellationToken.None).ConfigureAwait(false);
         }
 
+        async Task FlushPendingLinesAsync(bool throttle)
+        {
+            if (pendingByChannel.Count == 0)
+            {
+                return;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            if (throttle && now - lastProgressLogWriteAt < ProgressLogWriteInterval)
+            {
+                return;
+            }
+
+            var pendingLines = pendingByChannel.Values.ToArray();
+            pendingByChannel.Clear();
+            foreach (var pendingLine in pendingLines)
+            {
+                AppendFormattedLine(pendingLine);
+                if (outputLimitReached)
+                {
+                    break;
+                }
+            }
+
+            lastProgressLogWriteAt = now;
+            await FlushBatchAsync().ConfigureAwait(false);
+        }
+
         try
         {
             while (await reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
@@ -1360,28 +1390,19 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     if (line.IsCarriageReturnUpdate)
                     {
                         // A lone CR rewrites the current terminal line. Only the
-                        // latest state per stream belongs in the persistent log.
+                        // latest state per stream belongs in the persistent log,
+                        // flushed at a bounded cadence so long downloads visibly
+                        // report progress while the process is still running.
                         pendingByChannel[line.Channel] = formattedLine;
+                        await FlushPendingLinesAsync(throttle: true).ConfigureAwait(false);
                         continue;
                     }
 
                     // A normal line finalizes the same logical line on this stream.
                     pendingByChannel.Remove(line.Channel);
-                    if (pendingByChannel.Count > 0)
-                    {
-                        // Persist another stream's latest in-place state before
-                        // this newer complete line, then clear that pending state.
-                        var pendingLines = pendingByChannel.Values.ToArray();
-                        pendingByChannel.Clear();
-                        foreach (var pendingLine in pendingLines)
-                        {
-                            AppendFormattedLine(pendingLine);
-                            if (outputLimitReached)
-                            {
-                                break;
-                            }
-                        }
-                    }
+                    // Persist another stream's latest in-place state before this
+                    // newer complete line, then clear that pending state.
+                    await FlushPendingLinesAsync(throttle: false).ConfigureAwait(false);
 
                     AppendFormattedLine(formattedLine);
                 }
