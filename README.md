@@ -127,14 +127,14 @@ Release 发布构建是 .NET 自包含并保留 ReadyToRun，但禁用 IL trimmi
 ## CI 与发布
 
 - `.github/workflows/ci.yml` 在推送到 `main`、针对 `main` 的 Pull Request 或手动触发时，在 `windows-latest` 上还原、构建并运行全部测试。
-- `.github/workflows/release.yml` 在推送三段式纯数字标签（如 `1.0.7`）或手动输入已有标签时运行：校验标签、项目版本与清单版本，重新构建和测试，安装固定版本 WinApp CLI `0.9.0`，分别生成并签名 x64 / x86 / ARM64 三个 `.msix` 与测试证书 `.cer`，然后自动创建或更新预发布 Release。Release 只包含 MSIX 安装包与证书 `.cer`，不再生成 ZIP、安装脚本或证书安装器。
-- 应用版本、关于文本和标签使用三段式 `1.0.7`；Windows `Package.appxmanifest` 强制四段数字，因此内部包版本写 `1.0.7.0`。三处版本不一致时发布脚本会失败。
+- `.github/workflows/release.yml` 在推送三段式纯数字标签（如 `1.0.8`）或手动输入已有标签时运行：校验标签、项目版本与清单版本，重新构建和测试，安装固定版本 WinApp CLI `0.9.0`，分别生成并签名 x64 / x86 / ARM64 三个 `.msix` 与测试证书 `.cer`，然后自动创建或更新预发布 Release。Release 只包含 MSIX 安装包与证书 `.cer`，不再生成 ZIP、安装脚本或证书安装器。
+- 应用版本、关于文本和标签使用三段式 `1.0.8`；Windows `Package.appxmanifest` 强制四段数字，因此内部包版本写 `1.0.8.0`。三处版本不一致时发布脚本会失败。
 - 发布前将简短说明写入 `release-notes/<版本>.md`，并确认仓库 Secrets `MSIX_CERTIFICATE_BASE64`（签名 PFX 的 Base64）与 `MSIX_CERTIFICATE_PASSWORD` 已设置。工作流只读取 Secrets，私钥不会进入仓库或 Release。
 - 常规发布只需提交版本号和说明、创建并推送标签；无需在本地打包或上传：
 
 ```powershell
-git tag 1.0.7
-git push origin main 1.0.7
+git tag 1.0.8
+git push origin main 1.0.8
 ```
 
 发布脚本位于 `eng/ci/Build-Release.ps1`。工作流会核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与证书的 SHA-256。安装时先在管理员 PowerShell 中用 `Import-Certificate` 将 `DioriteManager-Preview-Test.cer` 导入 `Cert:\LocalMachine\TrustedPeople`（同一台电脑只需一次），再运行 `Add-AppxPackage -Path .\DioriteManager-<版本>-<架构>.msix`；旧版本被这台电脑信任过测试证书即可直接升级。
