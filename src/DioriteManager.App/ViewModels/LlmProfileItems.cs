@@ -7,8 +7,7 @@ public sealed record LlmProfileListItemViewModel(
     string Model,
     bool HasApiKey)
 {
-    public string Summary =>
-        $"{(string.IsNullOrWhiteSpace(Model) ? "未设置模型" : Model)} · API Key {(HasApiKey ? "已保存" : "未保存")}";
+    public string Summary => string.IsNullOrWhiteSpace(Model) ? "未设置模型" : Model;
 }
 
 /// <summary>Selection shown in the task dialog; only profiles with a saved key are included.</summary>

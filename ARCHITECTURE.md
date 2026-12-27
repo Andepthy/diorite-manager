@@ -471,7 +471,7 @@ stateDiagram-v2
 - yt-dlp 可执行文件路径（非空时必须为绝对路径且文件存在；留空时从 PATH 查找 `yt-dlp.exe` / `yt-dlp`）；
 - faster-whisper-xxl 可执行文件路径（校验并保存；转录创建任务前再次解析，找不到时显示可操作错误，也可从 PATH 查找）；
 - VideoCaptioner 可执行文件路径（校验并保存；翻译创建任务前再次解析，找不到时显示可操作错误，也可从 PATH 查找 `VideoCaptioner.exe` / `videocaptioner.exe`）；
-- 字幕翻译 LLM 配置列表：每个配置只包含名称、OpenAI 兼容 API 地址、模型和 API Key；配置通过“添加配置 / 编辑 / 删除”对话框管理，名称不可重复，API 地址必须为绝对 http/https 且不得带用户名密码、查询参数或片段。API Key 随配置明文存入本机 `appsettings.json`，不使用 Windows 凭据管理器、不加密；界面只显示是否已保存，不回显已保存的密钥，保存对话框明确提示明文存储；删除配置同时删除其 API Key。
+- 字幕翻译 LLM 配置列表：每个配置只包含名称、OpenAI 兼容 API 地址、模型和 API Key；配置通过“添加配置 / 编辑 / 删除”对话框管理，名称不可重复，API 地址必须为绝对 http/https 且不得带用户名密码、查询参数或片段。API Key 随配置明文存入本机 `appsettings.json`，不使用 Windows 凭据管理器、不加密；列表只显示配置名称与模型，不显示 API Key 保存状态，对话框不回显已保存的密钥；删除配置同时删除其 API Key。
 - 全局字幕翻译参数：批处理大小（5–50）与线程数（1–50）保存在 `appsettings.json`，独立于所有 LLM 配置，在“设置 → 字幕翻译”直接提供滑杆和数值；新任务创建时从全局设置快照。
 - “检查 LLM 连接”：`ILlmConnectionChecker` / `OpenAiCompatibleLlmConnectionChecker` 使用当前对话框中的 API 地址和 API Key（编辑时留空则用已保存密钥），请求 OpenAI 兼容的 `GET /models`，验证状态码并解析 `data[].id`（也兼容根数组）。连接成功后才把模型列表放入当前对话框的临时 `ObservableCollection` 供选择，模型列表不写入设置、数据库或日志；只有用户选定并保存配置后的模型名会持久化。连接失败只显示错误信息，不改变已保存配置，API Key 在错误摘要中脱敏。
 - 颜色模式（系统默认 / 浅色 / 深色）与关于卡片（应用图标、当前版本号、`© 2026 Andepthy. 保留所有权利。`、调用系统默认浏览器的“打开 GitHub”按钮，URL 为 `https://github.com/Andepthy/diorite-manager`）；

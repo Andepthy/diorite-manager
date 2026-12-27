@@ -31,9 +31,9 @@
     <ScrollViewer
       x:Name="FormScrollViewer"
       VerticalScrollBarVisibility="Auto"
-      Padding="0,0,20,0"
+      HorizontalContentAlignment="Stretch"
       MaxHeight="560">
-      <StackPanel Spacing="14" MinWidth="440" Padding="0,4,0,0">
+      <StackPanel Spacing="14" MinWidth="440" HorizontalAlignment="Stretch" Padding="0,4,0,0">
         <InfoBar
           IsOpen="{x:Bind ViewModel.HasGeneralError, Mode=OneWay}"
           IsClosable="False"
@@ -95,11 +95,6 @@
             Visibility="{x:Bind ViewModel.HasApiKeyError, Mode=OneWay}"
             Foreground="{ThemeResource SystemFillColorCriticalBrush}"
             Style="{StaticResource CaptionTextBlockStyle}" />
-          <TextBlock
-            Text="API Key 会明文保存在本机设置文件中，不会写入任务日志、数据库或备份。"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Style="{StaticResource CaptionTextBlockStyle}"
-            TextWrapping="Wrap" />
         </StackPanel>
 
         <Grid ColumnSpacing="10">
