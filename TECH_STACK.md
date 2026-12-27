@@ -34,6 +34,7 @@
 | Windows UI 平台 | Windows App SDK Stable | 提供 WinUI 3；使用稳定通道，不使用 Preview / Experimental API |
 | UI 模式 | MVVM | 分离 View、ViewModel 和业务逻辑 |
 | MVVM 工具 | CommunityToolkit.Mvvm | ObservableProperty、RelayCommand 等 |
+| 设置项卡片 | CommunityToolkit.WinUI.Controls.SettingsControls | 微软 Windows Community Toolkit 的 `SettingsCard`（MIT）；按 Windows 11 设置页的原生布局提供标题、图标、右侧控件、窄宽度换行和无障碍分组；批处理大小与线程数各占一张卡片 |
 | 应用架构 | 分层模块化单体 | 保持模块边界，但以单一桌面进程交付 |
 | 数据库 | SQLite | 播放列表、视频元数据、任务和模板 |
 | ORM | Entity Framework Core SQLite Provider | 数据库对象映射和迁移 |
