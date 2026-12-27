@@ -19,7 +19,12 @@
       IsPaneToggleButtonVisible="True"
       PaneToggleRequested="OnTitleBarPaneToggleRequested">
       <TitleBar.IconSource>
-        <ImageIconSource ImageSource="Assets/AppIcon.ico" />
+        <!-- Vector source: the ICO's first frame is 16 px, which blurs when scaled to 24 px at 150% DPI. -->
+        <ImageIconSource>
+          <ImageIconSource.ImageSource>
+            <SvgImageSource UriSource="ms-appx:///Assets/AppIcon.svg" />
+          </ImageIconSource.ImageSource>
+        </ImageIconSource>
       </TitleBar.IconSource>
     </TitleBar>
 

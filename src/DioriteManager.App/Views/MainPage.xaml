@@ -13,7 +13,6 @@
   mc:Ignorable="d">
   <Page.Resources>
     <converters:BoolToInfoBarSeverityConverter x:Key="BoolToInfoBarSeverityConverter" />
-    <x:Double x:Key="SettingsCardWrapThreshold">700</x:Double>
     <DataTemplate x:Key="PlaylistNavigationContentTemplate" x:DataType="vm:PlaylistListItemViewModel">
       <Grid HorizontalAlignment="Stretch" ColumnSpacing="8">
         <Grid.ColumnDefinitions>
@@ -140,14 +139,15 @@
             <TextBlock
               Text="所有播放列表"
               Style="{StaticResource TitleTextBlockStyle}"
-              VerticalAlignment="Center" />
+              VerticalAlignment="Center"
+              AutomationProperties.HeadingLevel="Level1" />
             <Border
               Grid.Column="1"
               Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               BorderThickness="1"
               CornerRadius="8"
-              Padding="3">
+              Padding="4">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <ToggleButton
                   x:Name="PlaylistGridViewToggle"
@@ -155,7 +155,7 @@
                   Height="32"
                   MinWidth="0"
                   Padding="0"
-                  CornerRadius="5"
+                  CornerRadius="4"
                   Click="OnPlaylistGridViewClick"
                   AutomationProperties.Name="大图标视图"
                   ToolTipService.ToolTip="大图标视图">
@@ -167,7 +167,7 @@
                   Height="32"
                   MinWidth="0"
                   Padding="0"
-                  CornerRadius="5"
+                  CornerRadius="4"
                   Click="OnPlaylistListViewClick"
                   AutomationProperties.Name="列表视图"
                   ToolTipService.ToolTip="列表视图">
@@ -232,7 +232,7 @@
                           <StackPanel
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            Spacing="6"
+                            Spacing="8"
                             Visibility="{x:Bind HasNoThumbnail, Mode=OneWay}"
                             AutomationProperties.AccessibilityView="Raw">
                             <FontIcon
@@ -253,8 +253,8 @@
                           <Border
                             HorizontalAlignment="Right"
                             VerticalAlignment="Bottom"
-                            Margin="0,0,10,10"
-                            Padding="8,3"
+                            Margin="0,0,12,12"
+                            Padding="8,4"
                             CornerRadius="4"
                             Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -269,7 +269,7 @@
                       <TextBlock
                         Grid.Row="1"
                         Text="{x:Bind Name, Mode=OneWay}"
-                        Margin="14,10,14,12"
+                        Margin="16,8,16,12"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
                         TextWrapping="NoWrap"
                         MaxLines="1"
@@ -316,7 +316,7 @@
                     Padding="12"
                     Background="Transparent"
                     AutomationProperties.Name="{x:Bind CardAutomationName, Mode=OneWay}">
-                    <Grid ColumnSpacing="18">
+                    <Grid ColumnSpacing="16">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="144" />
                         <ColumnDefinition Width="*" />
@@ -325,7 +325,7 @@
                       <Border
                         Width="144"
                         Height="81"
-                        CornerRadius="6"
+                        CornerRadius="4"
                         Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                         <Grid>
                           <FontIcon
@@ -352,7 +352,7 @@
                       <Border
                         Grid.Column="2"
                         VerticalAlignment="Center"
-                        Padding="10,5"
+                        Padding="8,4"
                         CornerRadius="4"
                         Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -446,14 +446,14 @@
                 <StackPanel
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"
-                  Spacing="6"
+                  Spacing="8"
                   Visibility="{x:Bind ViewModel.ShowThumbnailPlaceholder, Mode=OneWay}">
                   <FontIcon
                     Glyph="&#xE8B2;"
                     FontSize="28"
                     Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                   <TextBlock
-                    Text="播放列表缩略图"
+                    Text="暂无封面"
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                 </StackPanel>
@@ -461,7 +461,7 @@
             </Border>
 
             <!-- Title, metadata, and actions -->
-            <Grid Grid.Column="1" RowSpacing="6" VerticalAlignment="Center">
+            <Grid Grid.Column="1" RowSpacing="4" VerticalAlignment="Center">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -473,6 +473,7 @@
                 Text="{x:Bind ViewModel.CurrentPlaylistTitle, Mode=OneWay}"
                 Style="{StaticResource TitleTextBlockStyle}"
                 TextTrimming="CharacterEllipsis"
+                AutomationProperties.HeadingLevel="Level1"
                 ToolTipService.ToolTip="{x:Bind ViewModel.CurrentPlaylistTitle, Mode=OneWay}" />
 
               <TextBlock
@@ -482,7 +483,7 @@
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
               <!-- Action toolbar -->
-              <Grid Grid.Row="2" Margin="0,6,0,0" ColumnSpacing="8">
+              <Grid Grid.Row="2" Margin="0,4,0,0" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
@@ -495,13 +496,13 @@
                     ToolTipService.ToolTip="{x:Bind ViewModel.SyncButtonToolTip, Mode=OneWay}"
                     AutomationProperties.Name="同步播放列表">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                      <FontIcon Glyph="&#xE895;" FontSize="14" />
+                      <FontIcon Glyph="&#xE895;" FontSize="16" />
                       <TextBlock Text="同步" />
                     </StackPanel>
                   </Button>
                   <ProgressRing
-                    Width="22"
-                    Height="22"
+                    Width="20"
+                    Height="20"
                     VerticalAlignment="Center"
                     IsActive="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
                     Visibility="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
@@ -511,7 +512,7 @@
                     Visibility="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
                     AutomationProperties.Name="取消同步">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                      <FontIcon Glyph="&#xE711;" FontSize="12" />
+                      <FontIcon Glyph="&#xE711;" FontSize="16" />
                       <TextBlock Text="取消" />
                     </StackPanel>
                   </Button>
@@ -521,7 +522,7 @@
                     ToolTipService.ToolTip="{x:Bind ViewModel.WorkingDirectoryToolTip, Mode=OneWay}"
                     AutomationProperties.Name="定位工作文件夹">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                      <FontIcon Glyph="&#xE8B7;" FontSize="14" />
+                      <FontIcon Glyph="&#xE8B7;" FontSize="16" />
                       <TextBlock Text="定位" />
                     </StackPanel>
                   </Button>
@@ -531,33 +532,33 @@
                     ToolTipService.ToolTip="{x:Bind ViewModel.SubtitleDirectoryToolTip, Mode=OneWay}"
                     AutomationProperties.Name="打开字幕文件夹">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                      <FontIcon Glyph="&#xE7F0;" FontSize="14" />
+                      <FontIcon Glyph="&#xE7F0;" FontSize="16" />
                       <TextBlock Text="字幕" />
                     </StackPanel>
                   </Button>
                 </StackPanel>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                   <Button
-                    Width="36"
-                    Height="36"
+                    Width="32"
+                    Height="32"
                     Padding="0"
-                    CornerRadius="18"
+                    CornerRadius="4"
                     Click="OnEditCurrentPlaylistClick"
                     ToolTipService.ToolTip="编辑播放列表"
                     AutomationProperties.Name="编辑播放列表">
-                    <FontIcon Glyph="&#xE70F;" FontSize="14" />
+                    <FontIcon Glyph="&#xE70F;" FontSize="16" />
                   </Button>
 
                   <Button
-                    Width="36"
-                    Height="36"
+                    Width="32"
+                    Height="32"
                     Padding="0"
-                    CornerRadius="18"
+                    CornerRadius="4"
                     Click="OnDeleteCurrentPlaylistClick"
                     ToolTipService.ToolTip="删除播放列表"
                     AutomationProperties.Name="删除播放列表">
-                    <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                    <FontIcon Glyph="&#xE74D;" FontSize="16" />
                   </Button>
                 </StackPanel>
               </Grid>
@@ -581,7 +582,7 @@
               <!-- Table header -->
               <Border
                 Grid.Row="0"
-                Padding="16,10"
+                Padding="16,12"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                 BorderThickness="0,0,0,1">
                 <Grid ColumnSpacing="12">
@@ -590,7 +591,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="84" />
                     <ColumnDefinition Width="136" />
-                    <ColumnDefinition Width="72" />
+                    <ColumnDefinition Width="84" />
                     <ColumnDefinition Width="40" />
                   </Grid.ColumnDefinitions>
 
@@ -616,7 +617,7 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                   <TextBlock
                     Grid.Column="4"
-                    Text="ETA"
+                    Text="剩余时间"
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
@@ -640,7 +641,7 @@
                 <ListView.ItemTemplate>
                   <DataTemplate x:DataType="vm:PlaylistVideoRowViewModel">
                     <Grid
-                      Padding="0,10"
+                      Padding="0,12"
                       ColumnSpacing="12"
                       Background="Transparent"
                       Loaded="OnVideoRowLoaded">
@@ -649,7 +650,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="84" />
                         <ColumnDefinition Width="136" />
-                        <ColumnDefinition Width="72" />
+                        <ColumnDefinition Width="84" />
                         <ColumnDefinition Width="40" />
                       </Grid.ColumnDefinitions>
 
@@ -675,9 +676,27 @@
                         Orientation="Horizontal"
                         Spacing="8"
                         VerticalAlignment="Center">
-                        <TextBlock
-                          Text="{x:Bind StatusText, Mode=OneWay}"
-                          VerticalAlignment="Center" />
+                        <Grid VerticalAlignment="Center">
+                          <TextBlock
+                            Text="{x:Bind StatusText, Mode=OneWay}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Visibility="{x:Bind IsStatusSecondary, Mode=OneWay}"
+                            VerticalAlignment="Center" />
+                          <TextBlock
+                            Text="{x:Bind StatusText, Mode=OneWay}"
+                            Visibility="{x:Bind IsStatusPrimary, Mode=OneWay}"
+                            VerticalAlignment="Center" />
+                          <TextBlock
+                            Text="{x:Bind StatusText, Mode=OneWay}"
+                            Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                            Visibility="{x:Bind IsStatusCompleted, Mode=OneWay}"
+                            VerticalAlignment="Center" />
+                          <TextBlock
+                            Text="{x:Bind StatusText, Mode=OneWay}"
+                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                            Visibility="{x:Bind IsStatusFailure, Mode=OneWay}"
+                            VerticalAlignment="Center" />
+                        </Grid>
                         <ProgressRing
                           Width="16"
                           Height="16"
@@ -692,10 +711,13 @@
                         VerticalAlignment="Center" />
                       <Button
                         Grid.Column="5"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        CornerRadius="4"
                         Style="{StaticResource SubtleButtonStyle}"
-                        Padding="6"
                         AutomationProperties.Name="视频更多操作">
-                        <FontIcon Glyph="&#xE712;" FontSize="14" />
+                        <FontIcon Glyph="&#xE712;" FontSize="16" />
                         <Button.Flyout>
                           <MenuFlyout>
                             <MenuFlyoutItem
@@ -746,7 +768,7 @@
                               </MenuFlyoutItem>
                             </MenuFlyoutSubItem>
                             <MenuFlyoutSubItem
-                              Text="复制..."
+                              Text="复制…"
                               AutomationProperties.Name="复制视频内容">
                               <MenuFlyoutSubItem.Icon>
                                 <FontIcon Glyph="&#xE8C8;" />
@@ -800,7 +822,7 @@
                                 <FontIcon Glyph="&#xE70F;" />
                               </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
-                            <MenuFlyoutSubItem Text="更改状态为...">
+                            <MenuFlyoutSubItem Text="更改状态为…">
                               <MenuFlyoutSubItem.Icon>
                                 <FontIcon Glyph="&#xE8AB;" />
                               </MenuFlyoutSubItem.Icon>
@@ -874,8 +896,10 @@
 
         <!-- Task center / log browser -->
         <Grid
+          x:Name="LogsSection"
           Grid.Row="1"
           RowSpacing="16"
+          SizeChanged="OnLogsSectionSizeChanged"
           Visibility="{x:Bind ViewModel.IsLogsSectionVisible, Mode=OneWay}">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -885,9 +909,13 @@
           <TextBlock
             Text="日志"
             Style="{StaticResource TitleTextBlockStyle}"
-            VerticalAlignment="Center" />
+            VerticalAlignment="Center"
+            AutomationProperties.HeadingLevel="Level1" />
 
-          <Grid Grid.Row="1">
+          <Grid
+            x:Name="LogsContent"
+            Grid.Row="1"
+            HorizontalAlignment="Left">
             <ListView
               ItemsSource="{x:Bind ViewModel.Jobs, Mode=OneWay}"
               SelectionMode="None"
@@ -908,9 +936,9 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18,14">
+                    Padding="16">
                     <StackPanel Spacing="8">
-                      <Grid ColumnSpacing="10">
+                      <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="*" />
                           <ColumnDefinition Width="Auto" />
@@ -986,14 +1014,14 @@
                           Width="32"
                           Height="32"
                           Padding="0"
-                          CornerRadius="16"
+                          CornerRadius="4"
                           Tag="{x:Bind}"
                           Click="OnDeleteJobClick"
                           IsEnabled="{x:Bind CanDelete, Mode=OneWay}"
                           VerticalAlignment="Center"
                           AutomationProperties.Name="删除任务和日志"
                           ToolTipService.ToolTip="删除任务和日志">
-                          <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                          <FontIcon Glyph="&#xE74D;" FontSize="16" />
                         </Button>
                       </Grid>
 
@@ -1048,7 +1076,7 @@
                             Visibility="{x:Bind CanCancel, Mode=OneWay}"
                             AutomationProperties.Name="取消任务">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                              <FontIcon Glyph="&#xE711;" FontSize="12" />
+                              <FontIcon Glyph="&#xE711;" FontSize="16" />
                               <TextBlock Text="取消" />
                             </StackPanel>
                           </Button>
@@ -1058,7 +1086,7 @@
                             Visibility="{x:Bind CanRetry, Mode=OneWay}"
                             AutomationProperties.Name="重试任务">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                              <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                              <FontIcon Glyph="&#xE72C;" FontSize="16" />
                               <TextBlock Text="重试" />
                             </StackPanel>
                           </Button>
@@ -1113,327 +1141,367 @@
         </Grid>
 
         <!-- Settings View -->
-        <ScrollViewer
-          x:Name="SettingsScrollViewer"
+        <Grid
           Grid.Row="1"
-          HorizontalContentAlignment="Left"
-          HorizontalScrollBarVisibility="Disabled"
-          VerticalScrollBarVisibility="Auto"
-          SizeChanged="OnSettingsScrollViewerSizeChanged"
+          RowSpacing="16"
           Visibility="{x:Bind ViewModel.IsSettingsSectionVisible, Mode=OneWay}">
-          <StackPanel
-            x:Name="SettingsContent"
-            Spacing="28"
-            HorizontalAlignment="Left"
-            Margin="0,0,0,24"
-            Padding="0,0,16,0">
-            <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}" />
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
 
-            <StackPanel Spacing="10">
-              <TextBlock Text="外部工具" Style="{StaticResource SubtitleTextBlockStyle}" />
-              <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="14">
-                <StackPanel Spacing="4">
-                  <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="220" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                      <FontIcon Glyph="&#xE896;" FontSize="16" />
-                      <TextBlock Text="yt-dlp 位置" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <TextBox
-                      Grid.Column="1"
-                      Text="{x:Bind ViewModel.Settings.YtDlpPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                      PlaceholderText="留空则从 PATH 调用"
-                      AutomationProperties.Name="yt-dlp 位置" />
-                    <Button
-                      Grid.Column="2"
-                      Content="浏览..."
-                      Command="{x:Bind ViewModel.Settings.BrowseYtDlpCommand}"
-                      AutomationProperties.Name="浏览 yt-dlp 位置" />
-                  </Grid>
-                  <TextBlock
-                    Text="{x:Bind ViewModel.Settings.YtDlpPathError, Mode=OneWay}"
-                    Visibility="{x:Bind ViewModel.Settings.HasYtDlpPathError, Mode=OneWay}"
-                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                </StackPanel>
-              </Border>
+          <TextBlock
+            Text="设置"
+            Style="{StaticResource TitleTextBlockStyle}"
+            VerticalAlignment="Center"
+            AutomationProperties.HeadingLevel="Level1" />
 
-              <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="14">
-                <StackPanel Spacing="4">
-                  <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="220" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                      <FontIcon Glyph="&#xE720;" FontSize="16" />
-                      <TextBlock Text="faster-whisper-xxl 位置" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <TextBox
-                      Grid.Column="1"
-                      Text="{x:Bind ViewModel.Settings.FasterWhisperPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                      PlaceholderText="留空则从 PATH 调用"
-                      AutomationProperties.Name="faster-whisper-xxl 位置" />
-                    <Button
-                      Grid.Column="2"
-                      Content="浏览..."
-                      Command="{x:Bind ViewModel.Settings.BrowseFasterWhisperCommand}"
-                      AutomationProperties.Name="浏览 faster-whisper-xxl 位置" />
-                  </Grid>
-                  <TextBlock
-                    Text="{x:Bind ViewModel.Settings.FasterWhisperPathError, Mode=OneWay}"
-                    Visibility="{x:Bind ViewModel.Settings.HasFasterWhisperPathError, Mode=OneWay}"
-                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                </StackPanel>
-              </Border>
+          <ScrollViewer
+            x:Name="SettingsScrollViewer"
+            Grid.Row="1"
+            HorizontalContentAlignment="Left"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto"
+            SizeChanged="OnSettingsScrollViewerSizeChanged">
+            <StackPanel
+              x:Name="SettingsContent"
+              Spacing="28"
+              HorizontalAlignment="Left"
+              Margin="0,0,0,24"
+              Padding="0,0,16,0">
+              <StackPanel Spacing="12">
+                <TextBlock
+                  Text="外部工具"
+                  Style="{StaticResource SubtitleTextBlockStyle}"
+                  AutomationProperties.HeadingLevel="Level2" />
 
-              <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="14">
-                <StackPanel Spacing="4">
-                  <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="220" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                      <FontIcon Glyph="&#xE8C1;" FontSize="16" />
-                      <TextBlock Text="VideoCaptioner 位置" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <TextBox
-                      Grid.Column="1"
-                      Text="{x:Bind ViewModel.Settings.VideoCaptionerPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                      PlaceholderText="留空则从 PATH 调用"
-                      AutomationProperties.Name="VideoCaptioner 位置" />
-                    <Button
-                      Grid.Column="2"
-                      Content="浏览..."
-                      Command="{x:Bind ViewModel.Settings.BrowseVideoCaptionerCommand}"
-                      AutomationProperties.Name="浏览 VideoCaptioner 位置" />
-                  </Grid>
-                  <TextBlock
-                    Text="{x:Bind ViewModel.Settings.VideoCaptionerPathError, Mode=OneWay}"
-                    Visibility="{x:Bind ViewModel.Settings.HasVideoCaptionerPathError, Mode=OneWay}"
-                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                </StackPanel>
-              </Border>
-            </StackPanel>
-
-            <StackPanel Spacing="10">
-              <TextBlock Text="字幕翻译" Style="{StaticResource SubtitleTextBlockStyle}" />
-              <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="14">
-                <StackPanel Spacing="10">
-                  <TextBlock Text="LLM 配置" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                  <ItemsControl ItemsSource="{x:Bind ViewModel.Settings.LlmProfiles}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:LlmProfileListItemViewModel">
-                        <Border
-                          Padding="0,8"
-                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                          BorderThickness="0,0,0,1">
-                          <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                              <ColumnDefinition Width="*" />
-                              <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="2" VerticalAlignment="Center">
-                              <TextBlock
-                                Text="{x:Bind Name}"
-                                Style="{StaticResource BodyStrongTextBlockStyle}"
-                                TextTrimming="CharacterEllipsis" />
-                              <TextBlock
-                                Text="{x:Bind Summary}"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel
-                              Grid.Column="1"
-                              Orientation="Horizontal"
-                              Spacing="8"
-                              VerticalAlignment="Center">
-                              <Button
-                                Content="编辑"
-                                Tag="{x:Bind}"
-                                Click="OnEditLlmProfileClick"
-                                AutomationProperties.Name="编辑 LLM 配置" />
-                              <Button
-                                Content="删除"
-                                Tag="{x:Bind}"
-                                Click="OnDeleteLlmProfileClick"
-                                AutomationProperties.Name="删除 LLM 配置" />
-                            </StackPanel>
-                          </Grid>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <TextBlock
-                    Text="还没有 LLM 配置。"
-                    Visibility="{x:Bind ViewModel.Settings.HasNoLlmProfiles, Mode=OneWay}"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                  <Button
-                    Content="添加配置"
-                    Click="OnAddLlmProfileClick"
-                    HorizontalAlignment="Left"
-                    AutomationProperties.Name="添加 LLM 配置" />
-                </StackPanel>
-              </Border>
-
-              <controls:SettingsCard
-                Header="批处理大小"
-                Padding="14"
-                MinHeight="0"
-                CornerRadius="6">
-                <controls:SettingsCard.HeaderIcon>
-                  <FontIcon Glyph="&#xE8FD;" />
-                </controls:SettingsCard.HeaderIcon>
-                <StackPanel Spacing="4">
-                  <Grid ColumnSpacing="12" MinWidth="520">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="44" />
-                    </Grid.ColumnDefinitions>
-                    <Slider
-                      Minimum="5"
-                      Maximum="50"
-                      StepFrequency="1"
-                      SnapsTo="StepValues"
-                      Value="{x:Bind ViewModel.Settings.LlmBatchSize, Mode=TwoWay}"
-                      IsThumbToolTipEnabled="False"
-                      AutomationProperties.Name="批处理大小" />
+                <controls:SettingsCard
+                  Header="yt-dlp 位置"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE896;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="320" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <TextBox
+                        Text="{x:Bind ViewModel.Settings.YtDlpPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        PlaceholderText="留空则从 PATH 调用"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.Settings.YtDlpPathToolTip, Mode=OneWay}"
+                        AutomationProperties.Name="yt-dlp 位置" />
+                      <Button
+                        Grid.Column="1"
+                        Content="浏览…"
+                        Command="{x:Bind ViewModel.Settings.BrowseYtDlpCommand}"
+                        AutomationProperties.Name="浏览 yt-dlp 位置" />
+                    </Grid>
                     <TextBlock
-                      Grid.Column="1"
-                      Text="{x:Bind ViewModel.Settings.LlmBatchSizeText, Mode=OneWay}"
-                      VerticalAlignment="Center"
-                      HorizontalAlignment="Right" />
-                  </Grid>
-                  <TextBlock
-                    Text="{x:Bind ViewModel.Settings.LlmBatchSizeError, Mode=OneWay}"
-                    Visibility="{x:Bind ViewModel.Settings.HasLlmBatchSizeError, Mode=OneWay}"
-                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                </StackPanel>
-              </controls:SettingsCard>
-
-              <controls:SettingsCard
-                Header="线程数"
-                Padding="14"
-                MinHeight="0"
-                CornerRadius="6">
-                <controls:SettingsCard.HeaderIcon>
-                  <FontIcon Glyph="&#xE9F5;" />
-                </controls:SettingsCard.HeaderIcon>
-                <StackPanel Spacing="4">
-                  <Grid ColumnSpacing="12" MinWidth="520">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="44" />
-                    </Grid.ColumnDefinitions>
-                    <Slider
-                      Minimum="1"
-                      Maximum="50"
-                      StepFrequency="1"
-                      SnapsTo="StepValues"
-                      Value="{x:Bind ViewModel.Settings.LlmThreadCount, Mode=TwoWay}"
-                      IsThumbToolTipEnabled="False"
-                      AutomationProperties.Name="线程数" />
-                    <TextBlock
-                      Grid.Column="1"
-                      Text="{x:Bind ViewModel.Settings.LlmThreadCountText, Mode=OneWay}"
-                      VerticalAlignment="Center"
-                      HorizontalAlignment="Right" />
-                  </Grid>
-                  <TextBlock
-                    Text="{x:Bind ViewModel.Settings.LlmThreadCountError, Mode=OneWay}"
-                    Visibility="{x:Bind ViewModel.Settings.HasLlmThreadCountError, Mode=OneWay}"
-                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                </StackPanel>
-              </controls:SettingsCard>
-            </StackPanel>
-
-            <StackPanel Spacing="10">
-              <TextBlock Text="个性化" Style="{StaticResource SubtitleTextBlockStyle}" />
-              <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="14">
-                <Grid ColumnSpacing="12">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                  </Grid.ColumnDefinitions>
-                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <FontIcon Glyph="&#xE790;" FontSize="16" />
-                    <TextBlock Text="颜色模式" VerticalAlignment="Center" />
+                      Text="{x:Bind ViewModel.Settings.YtDlpPathError, Mode=OneWay}"
+                      Visibility="{x:Bind ViewModel.Settings.HasYtDlpPathError, Mode=OneWay}"
+                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                      TextWrapping="Wrap"
+                      Style="{StaticResource CaptionTextBlockStyle}" />
                   </StackPanel>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                  Header="faster-whisper-xxl 位置"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE720;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="320" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <TextBox
+                        Text="{x:Bind ViewModel.Settings.FasterWhisperPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        PlaceholderText="留空则从 PATH 调用"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.Settings.FasterWhisperPathToolTip, Mode=OneWay}"
+                        AutomationProperties.Name="faster-whisper-xxl 位置" />
+                      <Button
+                        Grid.Column="1"
+                        Content="浏览…"
+                        Command="{x:Bind ViewModel.Settings.BrowseFasterWhisperCommand}"
+                        AutomationProperties.Name="浏览 faster-whisper-xxl 位置" />
+                    </Grid>
+                    <TextBlock
+                      Text="{x:Bind ViewModel.Settings.FasterWhisperPathError, Mode=OneWay}"
+                      Visibility="{x:Bind ViewModel.Settings.HasFasterWhisperPathError, Mode=OneWay}"
+                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                      TextWrapping="Wrap"
+                      Style="{StaticResource CaptionTextBlockStyle}" />
+                  </StackPanel>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                  Header="VideoCaptioner 位置"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8C1;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="320" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <TextBox
+                        Text="{x:Bind ViewModel.Settings.VideoCaptionerPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        PlaceholderText="留空则从 PATH 调用"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.Settings.VideoCaptionerPathToolTip, Mode=OneWay}"
+                        AutomationProperties.Name="VideoCaptioner 位置" />
+                      <Button
+                        Grid.Column="1"
+                        Content="浏览…"
+                        Command="{x:Bind ViewModel.Settings.BrowseVideoCaptionerCommand}"
+                        AutomationProperties.Name="浏览 VideoCaptioner 位置" />
+                    </Grid>
+                    <TextBlock
+                      Text="{x:Bind ViewModel.Settings.VideoCaptionerPathError, Mode=OneWay}"
+                      Visibility="{x:Bind ViewModel.Settings.HasVideoCaptionerPathError, Mode=OneWay}"
+                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                      TextWrapping="Wrap"
+                      Style="{StaticResource CaptionTextBlockStyle}" />
+                  </StackPanel>
+                </controls:SettingsCard>
+              </StackPanel>
+
+              <StackPanel Spacing="12">
+                <TextBlock
+                  Text="字幕翻译"
+                  Style="{StaticResource SubtitleTextBlockStyle}"
+                  AutomationProperties.HeadingLevel="Level2" />
+
+                <!-- Composite settings card: the LLM profile list lives inside its own card so the
+                     profiles read as children of "LLM 配置" instead of sibling setting rows. -->
+                <Border
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8">
+                  <StackPanel>
+                    <Grid Padding="24,16,16,16" ColumnSpacing="20">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <FontIcon
+                        Glyph="&#xE8BD;"
+                        FontSize="20"
+                        VerticalAlignment="Center" />
+                      <StackPanel
+                        Grid.Column="1"
+                        Spacing="2"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                          Text="LLM 配置"
+                          Style="{StaticResource BodyTextBlockStyle}" />
+                        <TextBlock
+                          Text="{x:Bind ViewModel.Settings.LlmProfilesDescription, Mode=OneWay}"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          Style="{StaticResource CaptionTextBlockStyle}"
+                          TextWrapping="Wrap" />
+                      </StackPanel>
+                      <Button
+                        Grid.Column="2"
+                        Content="添加配置"
+                        Click="OnAddLlmProfileClick"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="添加 LLM 配置" />
+                    </Grid>
+
+                    <ItemsControl
+                      ItemsSource="{x:Bind ViewModel.Settings.LlmProfiles}"
+                      Visibility="{x:Bind ViewModel.Settings.HasLlmProfiles, Mode=OneWay}"
+                      AutomationProperties.Name="LLM 配置列表">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LlmProfileListItemViewModel">
+                          <Grid>
+                            <Border
+                              Height="1"
+                              Margin="20,0,16,0"
+                              VerticalAlignment="Top"
+                              Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Grid Padding="60,10,16,10" ColumnSpacing="12">
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                              </Grid.ColumnDefinitions>
+                              <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock
+                                  Text="{x:Bind Name}"
+                                  Style="{StaticResource BodyTextBlockStyle}"
+                                  TextTrimming="CharacterEllipsis"
+                                  ToolTipService.ToolTip="{x:Bind Name}" />
+                                <TextBlock
+                                  Text="{x:Bind Summary}"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                  Style="{StaticResource CaptionTextBlockStyle}"
+                                  TextWrapping="Wrap" />
+                              </StackPanel>
+                              <StackPanel
+                                Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="4"
+                                VerticalAlignment="Center">
+                                <Button
+                                  Width="32"
+                                  Height="32"
+                                  Padding="0"
+                                  CornerRadius="4"
+                                  Tag="{x:Bind}"
+                                  Click="OnEditLlmProfileClick"
+                                  ToolTipService.ToolTip="编辑 LLM 配置"
+                                  AutomationProperties.Name="{x:Bind EditAutomationName}">
+                                  <FontIcon Glyph="&#xE70F;" FontSize="16" />
+                                </Button>
+                                <Button
+                                  Width="32"
+                                  Height="32"
+                                  Padding="0"
+                                  CornerRadius="4"
+                                  Tag="{x:Bind}"
+                                  Click="OnDeleteLlmProfileClick"
+                                  ToolTipService.ToolTip="删除 LLM 配置"
+                                  AutomationProperties.Name="{x:Bind DeleteAutomationName}">
+                                  <FontIcon Glyph="&#xE74D;" FontSize="16" />
+                                </Button>
+                              </StackPanel>
+                            </Grid>
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+
+                <controls:SettingsCard
+                  Header="翻译批处理大小"
+                  Description="每次请求合并翻译的字幕片段数"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8FD;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="12">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="280" />
+                        <ColumnDefinition Width="44" />
+                      </Grid.ColumnDefinitions>
+                      <Slider
+                        Minimum="5"
+                        Maximum="50"
+                        StepFrequency="1"
+                        SnapsTo="StepValues"
+                        Value="{x:Bind ViewModel.Settings.LlmBatchSize, Mode=TwoWay}"
+                        IsThumbToolTipEnabled="False"
+                        AutomationProperties.Name="翻译批处理大小" />
+                      <TextBlock
+                        Grid.Column="1"
+                        Text="{x:Bind ViewModel.Settings.LlmBatchSizeText, Mode=OneWay}"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Right" />
+                    </Grid>
+                    <TextBlock
+                      Text="{x:Bind ViewModel.Settings.LlmBatchSizeError, Mode=OneWay}"
+                      Visibility="{x:Bind ViewModel.Settings.HasLlmBatchSizeError, Mode=OneWay}"
+                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                      TextWrapping="Wrap"
+                      Style="{StaticResource CaptionTextBlockStyle}" />
+                  </StackPanel>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                  Header="翻译并发数"
+                  Description="同时发送的翻译请求数"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE9F5;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="12">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="280" />
+                        <ColumnDefinition Width="44" />
+                      </Grid.ColumnDefinitions>
+                      <Slider
+                        Minimum="1"
+                        Maximum="50"
+                        StepFrequency="1"
+                        SnapsTo="StepValues"
+                        Value="{x:Bind ViewModel.Settings.LlmThreadCount, Mode=TwoWay}"
+                        IsThumbToolTipEnabled="False"
+                        AutomationProperties.Name="翻译并发数" />
+                      <TextBlock
+                        Grid.Column="1"
+                        Text="{x:Bind ViewModel.Settings.LlmThreadCountText, Mode=OneWay}"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Right" />
+                    </Grid>
+                    <TextBlock
+                      Text="{x:Bind ViewModel.Settings.LlmThreadCountError, Mode=OneWay}"
+                      Visibility="{x:Bind ViewModel.Settings.HasLlmThreadCountError, Mode=OneWay}"
+                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                      TextWrapping="Wrap"
+                      Style="{StaticResource CaptionTextBlockStyle}" />
+                  </StackPanel>
+                </controls:SettingsCard>
+              </StackPanel>
+
+              <StackPanel Spacing="12">
+                <TextBlock
+                  Text="个性化"
+                  Style="{StaticResource SubtitleTextBlockStyle}"
+                  AutomationProperties.HeadingLevel="Level2" />
+                <controls:SettingsCard
+                  Header="颜色模式"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE790;" />
+                  </controls:SettingsCard.HeaderIcon>
                   <ComboBox
-                    Grid.Column="1"
                     MinWidth="180"
                     ItemsSource="{x:Bind ViewModel.Settings.ThemeOptions}"
                     DisplayMemberPath="Label"
                     SelectedIndex="{x:Bind ViewModel.Settings.SelectedThemeIndex, Mode=TwoWay}"
                     AutomationProperties.Name="颜色模式" />
-                </Grid>
-              </Border>
-            </StackPanel>
+                </controls:SettingsCard>
+              </StackPanel>
 
-            <StackPanel Spacing="10">
-              <TextBlock Text="备份与恢复" Style="{StaticResource SubtitleTextBlockStyle}" />
-              <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="14">
-                <Grid ColumnSpacing="12">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                  </Grid.ColumnDefinitions>
-                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <FontIcon Glyph="&#xE8B7;" FontSize="16" />
-                    <TextBlock
-                      Text="导入或导出备份文件"
-                      TextWrapping="Wrap"
-                      VerticalAlignment="Center" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <StackPanel Spacing="12">
+                <TextBlock
+                  Text="备份与恢复"
+                  Style="{StaticResource SubtitleTextBlockStyle}"
+                  AutomationProperties.HeadingLevel="Level2" />
+                <controls:SettingsCard
+                  Header="备份文件"
+                  Description="导出或导入所选播放列表，可选择包含全部日志"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B7;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button
                       Content="导出…"
                       Click="OnExportBackupClick"
@@ -1445,49 +1513,34 @@
                       IsEnabled="{x:Bind ViewModel.CanRunBackup, Mode=OneWay}"
                       AutomationProperties.Name="导入备份" />
                   </StackPanel>
-                </Grid>
-              </Border>
-            </StackPanel>
+                </controls:SettingsCard>
+              </StackPanel>
 
-            <StackPanel Spacing="10">
-              <TextBlock Text="关于" Style="{StaticResource SubtitleTextBlockStyle}" />
-              <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="14">
-                <Grid ColumnSpacing="12">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                  </Grid.ColumnDefinitions>
-                  <Image
-                    Width="28"
-                    Height="28"
-                    Source="ms-appx:///Assets/Square44x44Logo.scale-200.png"
-                    VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock
-                      Text="{x:Bind ViewModel.Settings.AboutVersionText}"
-                      Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    <TextBlock
-                      Text="{x:Bind ViewModel.Settings.AboutCopyrightText}"
-                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                      Style="{StaticResource CaptionTextBlockStyle}" />
-                  </StackPanel>
+              <StackPanel Spacing="12">
+                <TextBlock
+                  Text="关于"
+                  Style="{StaticResource SubtitleTextBlockStyle}"
+                  AutomationProperties.HeadingLevel="Level2" />
+                <controls:SettingsCard
+                  Header="{x:Bind ViewModel.Settings.AboutVersionText, Mode=OneWay}"
+                  Description="{x:Bind ViewModel.Settings.AboutCopyrightText, Mode=OneWay}"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <BitmapIcon
+                      UriSource="ms-appx:///Assets/Square44x44Logo.scale-200.png"
+                      ShowAsMonochrome="False" />
+                  </controls:SettingsCard.HeaderIcon>
                   <Button
-                    Grid.Column="2"
                     Content="打开 GitHub"
                     Command="{x:Bind ViewModel.Settings.OpenGitHubCommand}"
-                    VerticalAlignment="Center"
                     AutomationProperties.Name="打开 GitHub" />
-                </Grid>
-              </Border>
+                </controls:SettingsCard>
+              </StackPanel>
             </StackPanel>
-          </StackPanel>
-        </ScrollViewer>
+          </ScrollViewer>
+        </Grid>
       </Grid>
     </NavigationView>
 

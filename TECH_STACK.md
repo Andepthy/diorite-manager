@@ -34,7 +34,7 @@
 | Windows UI 平台 | Windows App SDK Stable | 提供 WinUI 3；使用稳定通道，不使用 Preview / Experimental API |
 | UI 模式 | MVVM | 分离 View、ViewModel 和业务逻辑 |
 | MVVM 工具 | CommunityToolkit.Mvvm | ObservableProperty、RelayCommand 等 |
-| 设置项卡片 | CommunityToolkit.WinUI.Controls.SettingsControls | 微软 Windows Community Toolkit 的 `SettingsCard`（MIT）；按 Windows 11 设置页的原生布局提供标题、图标、右侧控件、窄宽度换行和无障碍分组；批处理大小与线程数各占一张卡片 |
+| 设置项卡片 | CommunityToolkit.WinUI.Controls.SettingsControls | 微软 Windows Community Toolkit 的 `SettingsCard`（MIT）；按 Windows 11 设置页的原生布局提供标题、描述、图标、右侧控件、窄宽度换行和无障碍分组；设置页所有设置行（外部工具、LLM 配置及其配置行、翻译批处理大小、翻译并发数、颜色模式、备份文件、关于）统一使用该控件，翻译批处理大小与翻译并发数各占一张卡片 |
 | 应用架构 | 分层模块化单体 | 保持模块边界，但以单一桌面进程交付 |
 | 数据库 | SQLite | 播放列表、视频元数据、任务和模板 |
 | ORM | Entity Framework Core SQLite Provider | 数据库对象映射和迁移 |
@@ -49,7 +49,7 @@
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知；业务成功 / 信息提示约 4 秒、错误约 6 秒自动关闭，也可手动关闭；设置自动保存成功静默、“设置已保存”不弹出，仅设置错误提示；不引入系统 Toast 依赖 |
 | 任务状态图标 | WinUI `InfoBar` 同源叠层符号 + `ProgressRing` | 完成 / 失败使用与 `InfoBar` 相同的 16 DIP 原生圆底和勾 / 叉符号及严重性主题色；活动状态使用 16 DIP 不确定进度，避免手绘图标与通知不一致 |
 | 删除确认 | WinUI 原生 `ContentDialog` + `InfoBar`（Error）+ 基于 `AccentButtonStyle` 的 critical 危险按钮 | 所有删除 / 移除确认使用红色警示条和单一的红色主操作；沿用原生模板、圆角、反色前景；对话框取消按钮保持中性原生样式（基于 `DefaultButtonStyle` 的 `DioriteCancelButtonStyle`，仅原生文本，不添加图标）并取得初始焦点，避免两个填充按钮同时竞争注意力 |
-| 设置持久化 | JSON + 450ms 防抖自动保存；LLM API Key 明文保存 | 设置与 LLM 配置（含 API Key）校验后静默写入 `appsettings.json`，仅失败提示；主题立即应用，无保存按钮；LLM 配置通过设置页对话框添加 / 编辑 / 删除，API Key 随配置明文保存且不回显；批处理大小和线程数为全局设置而非配置字段；获取到的模型列表只在对话框内存中存在；关于卡片显示图标、版本、版权和“打开 GitHub”（系统默认浏览器） |
+| 设置持久化 | JSON + 450ms 防抖自动保存；LLM API Key 明文保存 | 设置与 LLM 配置（含 API Key）校验后静默写入 `appsettings.json`，仅失败提示；主题立即应用，无保存按钮；LLM 配置通过设置页对话框添加 / 编辑 / 删除，API Key 随配置明文保存且不回显；翻译批处理大小和翻译并发数为全局设置而非配置字段；获取到的模型列表只在对话框内存中存在；关于卡片显示图标、版本、版权和“打开 GitHub”（系统默认浏览器） |
 | LLM 接入 | VideoCaptioner CLI + `ProcessRunner` + 任务级隔离目录 | 不直接集成供应商 SDK；通过外部 CLI 兼容不同 OpenAI 风格地址与模型，应用负责配置快照、凭据、结构化 JSON 校验、空批次返工 / 英文回退和 SRT 落盘；未来应用内翻译后处理位于结构化片段与 SRT 渲染之间 |
 | 单元测试 | xUnit | 核心逻辑、状态机和任务调度测试 |
 | 开发环境 | VS Code + .NET SDK | 日常开发，不强制使用 Visual Studio IDE |

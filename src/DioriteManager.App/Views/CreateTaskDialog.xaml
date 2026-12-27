@@ -10,13 +10,13 @@
   CloseButtonText="取消"
   CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
   DefaultButton="Primary"
-  CornerRadius="10"
+  CornerRadius="{ThemeResource OverlayCornerRadius}"
   Opened="OnDialogOpened"
   Closed="OnDialogClosed"
   IsPrimaryButtonEnabled="{x:Bind ViewModel.CanCreateTask, Mode=OneWay}"
   PrimaryButtonClick="OnPrimaryButtonClick"
   mc:Ignorable="d">
-  <Grid x:Name="DialogRoot" Width="470" RowSpacing="12">
+  <Grid x:Name="DialogRoot" Width="472" RowSpacing="12">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -89,11 +89,11 @@
       Grid.Row="3"
       VerticalScrollBarVisibility="Auto"
       HorizontalScrollBarVisibility="Disabled"
-      Padding="0,2,8,2">
+      Padding="0,4,8,0">
       <Grid>
         <!-- Download stage -->
         <StackPanel
-          Spacing="10"
+          Spacing="12"
           Visibility="{x:Bind ViewModel.IsDownloadTabSelected, Mode=OneWay}">
           <StackPanel
             Spacing="8"
@@ -123,7 +123,7 @@
               HorizontalAlignment="Left"
               AutomationProperties.Name="重新获取格式">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                <FontIcon Glyph="&#xE72C;" FontSize="16" />
                 <TextBlock Text="重新获取格式" />
               </StackPanel>
             </Button>
@@ -190,8 +190,8 @@
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
-            CornerRadius="6"
-            Padding="14">
+            CornerRadius="8"
+            Padding="16">
             <StackPanel Spacing="8">
               <Grid>
                 <Grid.ColumnDefinitions>
@@ -211,21 +211,21 @@
               </Grid>
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="78" />
+                  <ColumnDefinition Width="80" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="codec" VerticalAlignment="Center" />
+                <TextBlock Text="编码" VerticalAlignment="Center" />
                 <ComboBox
                   Grid.Column="1"
                   HorizontalAlignment="Stretch"
                   ItemsSource="{x:Bind ViewModel.VideoCodecOptions}"
                   SelectedIndex="{x:Bind ViewModel.SelectedVideoCodecIndex, Mode=TwoWay}"
                   IsEnabled="{x:Bind ViewModel.IsVideoOptionsEnabled, Mode=OneWay}"
-                  AutomationProperties.Name="视频 codec" />
+                  AutomationProperties.Name="视频编码" />
               </Grid>
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="78" />
+                  <ColumnDefinition Width="80" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="质量" VerticalAlignment="Center" />
@@ -256,21 +256,21 @@
               </Grid>
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="78" />
+                  <ColumnDefinition Width="80" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="codec" VerticalAlignment="Center" />
+                <TextBlock Text="编码" VerticalAlignment="Center" />
                 <ComboBox
                   Grid.Column="1"
                   HorizontalAlignment="Stretch"
                   ItemsSource="{x:Bind ViewModel.AudioCodecOptions}"
                   SelectedIndex="{x:Bind ViewModel.SelectedAudioCodecIndex, Mode=TwoWay}"
                   IsEnabled="{x:Bind ViewModel.IsAudioOptionsEnabled, Mode=OneWay}"
-                  AutomationProperties.Name="音频 codec" />
+                  AutomationProperties.Name="音频编码" />
               </Grid>
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="78" />
+                  <ColumnDefinition Width="80" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="质量" VerticalAlignment="Center" />
@@ -314,10 +314,10 @@
               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               BorderThickness="1"
               CornerRadius="8"
-              Padding="14">
-              <Grid ColumnSpacing="16" RowSpacing="10">
+              Padding="16">
+              <Grid ColumnSpacing="16" RowSpacing="12">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="110" />
+                  <ColumnDefinition Width="112" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>

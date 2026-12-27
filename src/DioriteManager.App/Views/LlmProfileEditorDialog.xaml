@@ -10,7 +10,7 @@
   CloseButtonText="取消"
   CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
   DefaultButton="Primary"
-  CornerRadius="10"
+  CornerRadius="{ThemeResource OverlayCornerRadius}"
   Opened="OnDialogOpened"
   Closed="OnDialogClosed"
   PrimaryButtonClick="OnPrimaryButtonClick"
@@ -33,7 +33,7 @@
       VerticalScrollBarVisibility="Auto"
       HorizontalContentAlignment="Stretch"
       MaxHeight="560">
-      <StackPanel Spacing="14" MinWidth="440" HorizontalAlignment="Stretch" Padding="0,4,0,0">
+      <StackPanel Spacing="16" MinWidth="440" HorizontalAlignment="Stretch" Padding="0,4,0,0">
         <InfoBar
           IsOpen="{x:Bind ViewModel.HasGeneralError, Mode=OneWay}"
           IsClosable="False"
@@ -97,7 +97,7 @@
             Style="{StaticResource CaptionTextBlockStyle}" />
         </StackPanel>
 
-        <Grid ColumnSpacing="10">
+        <Grid ColumnSpacing="12">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />

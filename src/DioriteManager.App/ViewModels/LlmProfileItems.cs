@@ -8,6 +8,8 @@ public sealed record LlmProfileListItemViewModel(
     bool HasApiKey)
 {
     public string Summary => string.IsNullOrWhiteSpace(Model) ? "未设置模型" : Model;
+    public string EditAutomationName => $"编辑 LLM 配置：{Name}";
+    public string DeleteAutomationName => $"删除 LLM 配置：{Name}";
 }
 
 /// <summary>Selection shown in the task dialog; only profiles with a saved key are included.</summary>

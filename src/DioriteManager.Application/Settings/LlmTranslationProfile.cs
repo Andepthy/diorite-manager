@@ -135,11 +135,11 @@ public static class LlmTranslationSettingsValidation
 
     public static string? ValidateBatchSize(int batchSize) =>
         batchSize is < MinBatchSize or > MaxBatchSize
-            ? $"批处理大小必须在 {MinBatchSize} 到 {MaxBatchSize} 之间。"
+            ? $"翻译批处理大小必须在 {MinBatchSize} 到 {MaxBatchSize} 之间。"
             : null;
 
     public static string? ValidateThreadCount(int threadCount) =>
         threadCount is < MinThreadCount or > MaxThreadCount
-            ? $"线程数必须在 {MinThreadCount} 到 {MaxThreadCount} 之间。"
+            ? $"翻译并发数必须在 {MinThreadCount} 到 {MaxThreadCount} 之间。"
             : null;
 }

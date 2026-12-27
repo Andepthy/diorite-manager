@@ -182,7 +182,29 @@ dotnet build --no-restore
 dotnet test --no-build
 ```
 
-若项目模板或解决方案需要额外的 WinUI 构建命令，应在 README / 开发说明中补充。若某条命令无法运行，必须报告原因，不得声称测试通过。
+若某条命令无法运行，必须报告原因，不得声称测试通过。
+
+### 12.1 本地运行（WinUI 3 打包应用，必须遵守）
+
+本项目是 MSIX 打包（package identity）应用，不是普通桌面 exe。`dotnet build` 只更新程序集，不会让本机已注册的应用运行新代码；验证启动或界面时必须使用 `winapp` CLI 走“开发模式注册包 + 按 AUMID 启动”的流程（完整说明与排障见 `README.md` 的“本地构建与运行”）：
+
+```powershell
+dotnet restore DioriteManager.sln
+dotnet build DioriteManager.sln --no-restore
+dotnet test DioriteManager.sln --no-build
+winapp run src\DioriteManager.App\DioriteManager.App.csproj -p:Platform=x64 --no-restore --devtools off --detach
+```
+
+必须遵守：
+
+- 不要使用 `dotnet run`，也不要直接双击或执行 `bin\...\DioriteManager.App.exe`。裸 exe 没有包标识，无法正常启动。`winapp run` 是该仓库唯一的本地启动入口。
+- 必须显式传 `-p:Platform=x64`；漏掉会生成缺少运行时文件的布局。`winapp` 不在 PATH 时使用 `%LOCALAPPDATA%\Microsoft\WindowsApps\winapp.exe`。
+- 自动化 / 非交互场景必须加 `--devtools off --detach`，否则命令会等待应用退出并一直不返回；只部署不启动加 `--no-launch`。
+- 已注册应用运行的是 `bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\AppX\` 下的 loose 布局副本，而不是 `win-x64\` 根目录的程序集。修改 XAML / 代码后必须重新执行 `winapp run` 才会生效。
+- 应用是单实例的；重新部署 / 启动前先关闭正在运行的 `DioriteManager.App` 进程，否则再次启动只会激活旧窗口，看到的仍是旧构建。
+- 本地调试只使用开发模式 loose 注册：不要生成或签名 MSIX，不需要证书，不要运行 `eng\ci\Build-Release.ps1`。
+- 应用数据位于 `%LOCALAPPDATA%\DioriteManager`，不得删除，也不得给 `winapp run` 加 `--clean`。
+- 自检：`Get-AppxPackage DioriteManager.App | Select-Object Name, Version, Status, IsDevelopmentMode`（期望 `Ok` / `True`）与 `Get-Process DioriteManager.App`（期望存在进程）。
 
 ## 13. Git 和变更范围
 
@@ -204,7 +226,7 @@ dotnet test --no-build
 2. 用简短计划说明将修改哪些模块及测试。
 3. 尽量采用最小可行改动，优先复用已有抽象。
 4. 编写 / 更新测试。
-5. 运行构建和相关测试。
+5. 运行构建和相关测试；涉及界面或运行时行为时，按第 12.1 节用 `winapp run` 重新部署并验证。
 6. 检查 diff，确认没有越层依赖、意外依赖和敏感信息。
 7. 更新相关文档：行为、交互或概念设计有新增 / 变化时同步更新 `README.md`、`ARCHITECTURE.md`，涉及技术选型、依赖、存储或工具约束时同步 `TECH_STACK.md`；尚未实现的设计项必须标明“规划中 / 部分完成”，不能写成已实现。
 8. 总结完成内容、测试结果、未解决事项和可能风险。
@@ -221,7 +243,7 @@ dotnet test --no-build
 - [ ] 异常、取消和超时有明确处理（适用时）。
 - [ ] 数据持久化和文件行为经过检查。
 - [ ] 增加或更新了自动化测试。
-- [ ] 本地构建成功。
+- [ ] 本地构建成功；涉及界面或运行时行为时已按第 12.1 节用 `winapp run` 重新部署并核对。
 - [ ] 相关测试通过；未通过的原因已明确列出。
 - [ ] `git diff` 中没有无关改动、密钥或不应提交的用户文件。
 - [ ] 已检查并更新 `README.md`、`ARCHITECTURE.md`、`TECH_STACK.md`（适用时），与当前实现及最新概念设计一致；未实现项有明确状态标注。

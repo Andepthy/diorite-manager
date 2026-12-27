@@ -10,7 +10,7 @@
   CloseButtonText="取消"
   CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
   DefaultButton="Primary"
-  CornerRadius="10"
+  CornerRadius="{ThemeResource OverlayCornerRadius}"
   PrimaryButtonClick="OnPrimaryButtonClick"
   mc:Ignorable="d">
   <Grid x:Name="DialogRoot">

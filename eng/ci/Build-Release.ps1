@@ -33,8 +33,8 @@ if ($manifestVersion -ne "$Version.0") {
 }
 
 $settingsText = Get-Content -LiteralPath $settingsPath -Raw
-if ($settingsText -notmatch [regex]::Escape("Diorite Manager $Version")) {
-    throw "SettingsViewModel AboutVersionText does not contain 'Diorite Manager $Version'."
+if ($settingsText -notmatch [regex]::Escape('Diorite Manager {FormatVersion()}')) {
+    throw "SettingsViewModel AboutVersionText must render 'Diorite Manager {FormatVersion()}' from the assembly version."
 }
 
 if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) {

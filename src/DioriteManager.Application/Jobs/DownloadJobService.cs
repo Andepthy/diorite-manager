@@ -2220,7 +2220,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         if (job.TranslationBatchSize is not (>= LlmTranslationSettingsValidation.MinBatchSize and <= LlmTranslationSettingsValidation.MaxBatchSize) ||
             job.TranslationThreadCount is not (>= LlmTranslationSettingsValidation.MinThreadCount and <= LlmTranslationSettingsValidation.MaxThreadCount))
         {
-            return "翻译任务的批处理大小或线程数快照无效。";
+            return "翻译任务的批处理大小或并发数快照无效。";
         }
 
         return null;

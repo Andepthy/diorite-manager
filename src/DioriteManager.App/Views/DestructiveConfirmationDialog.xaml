@@ -12,7 +12,7 @@
   DefaultButton="None"
   PrimaryButtonStyle="{StaticResource DioriteDestructiveButtonStyle}"
   Opened="OnDialogOpened"
-  CornerRadius="10"
+  CornerRadius="{ThemeResource OverlayCornerRadius}"
   mc:Ignorable="d">
   <ContentDialog.Resources>
     <!-- Only the destructive primary button inherits AccentButtonStyle. Keep its red

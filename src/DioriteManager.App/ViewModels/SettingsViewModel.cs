@@ -80,7 +80,21 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string LlmThreadCountText => Math.Round(LlmThreadCount).ToString("0");
     public bool HasLlmProfiles => LlmProfiles.Count > 0;
     public bool HasNoLlmProfiles => LlmProfiles.Count == 0;
-    public string AboutVersionText => "Diorite Manager 1.1.0";
+    public string LlmProfilesDescription => HasNoLlmProfiles
+        ? "还没有 LLM 配置"
+        : "字幕翻译使用的 API 配置";
+
+    /// <summary>Shows the full tool path on hover; falls back to the PATH hint when empty.</summary>
+    public string YtDlpPathToolTip => string.IsNullOrEmpty(YtDlpPath) ? "留空则从 PATH 调用" : YtDlpPath;
+
+    public string FasterWhisperPathToolTip =>
+        string.IsNullOrEmpty(FasterWhisperPath) ? "留空则从 PATH 调用" : FasterWhisperPath;
+
+    public string VideoCaptionerPathToolTip =>
+        string.IsNullOrEmpty(VideoCaptionerPath) ? "留空则从 PATH 调用" : VideoCaptionerPath;
+
+    // Read the version the build stamped from the project file instead of keeping a literal in sync.
+    public string AboutVersionText { get; } = $"Diorite Manager {FormatVersion()}";
     public string AboutCopyrightText => "© 2026 Andepthy. 保留所有权利。";
 
     /// <summary>Requests the window's error notification. Routine saves stay silent.</summary>
@@ -100,21 +114,30 @@ public sealed partial class SettingsViewModel : ObservableObject
         _llmConnectionChecker = llmConnectionChecker;
     }
 
+    private static string FormatVersion()
+    {
+        var version = typeof(SettingsViewModel).Assembly.GetName().Version;
+        return version is null ? "1.0.0" : version.Build >= 0 ? version.ToString(3) : version.ToString(2);
+    }
+
     partial void OnYtDlpPathChanged(string value)
     {
         YtDlpPathError = string.Empty;
+        OnPropertyChanged(nameof(YtDlpPathToolTip));
         ScheduleAutoSave();
     }
 
     partial void OnFasterWhisperPathChanged(string value)
     {
         FasterWhisperPathError = string.Empty;
+        OnPropertyChanged(nameof(FasterWhisperPathToolTip));
         ScheduleAutoSave();
     }
 
     partial void OnVideoCaptionerPathChanged(string value)
     {
         VideoCaptionerPathError = string.Empty;
+        OnPropertyChanged(nameof(VideoCaptionerPathToolTip));
         ScheduleAutoSave();
     }
 
@@ -492,6 +515,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasLlmProfiles));
         OnPropertyChanged(nameof(HasNoLlmProfiles));
+        OnPropertyChanged(nameof(LlmProfilesDescription));
     }
 
     private void SetThemeSelection(AppThemePreference theme)

@@ -20,6 +20,8 @@ public sealed partial class MainPage : Page
 {
     private const string NewPlaylistNavigationTag = "NewPlaylist";
     private const int DynamicPlaylistMenuOffset = 2;
+    // Wide windows keep the settings column and the log list readable instead of stretching edge to edge.
+    private const double MaxContentColumnWidth = 1000;
     private readonly List<NavigationViewItem> _playlistNavigationItems = [];
     private bool _isCreatePlaylistDialogOpen;
     private bool _initializationScheduled;
@@ -42,6 +44,7 @@ public sealed partial class MainPage : Page
     private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
         UpdateSettingsContentWidth();
+        UpdateLogsContentWidth();
 
         if (_initializationScheduled)
         {
@@ -96,6 +99,11 @@ public sealed partial class MainPage : Page
         if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) && ViewModel.IsSettingsSectionVisible)
         {
             DispatcherQueue.TryEnqueue(UpdateSettingsContentWidth);
+        }
+
+        if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) && ViewModel.IsLogsSectionVisible)
+        {
+            DispatcherQueue.TryEnqueue(UpdateLogsContentWidth);
         }
     }
 
@@ -161,7 +169,21 @@ public sealed partial class MainPage : Page
 
         if (width > 0)
         {
-            SettingsContent.Width = width;
+            SettingsContent.Width = Math.Min(width, MaxContentColumnWidth);
+        }
+    }
+
+    private void OnLogsSectionSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateLogsContentWidth();
+    }
+
+    private void UpdateLogsContentWidth()
+    {
+        var width = LogsSection.ActualWidth;
+        if (width > 0)
+        {
+            LogsContent.Width = Math.Min(width, MaxContentColumnWidth);
         }
     }
 

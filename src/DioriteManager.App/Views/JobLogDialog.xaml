@@ -13,13 +13,13 @@
   PrimaryButtonClick="OnOpenFileButtonClick"
   Opened="OnDialogOpened"
   Closed="OnDialogClosed"
-  CornerRadius="10"
+  CornerRadius="{ThemeResource OverlayCornerRadius}"
   mc:Ignorable="d">
   <ContentDialog.Resources>
     <x:Double x:Key="ContentDialogMaxWidth">900</x:Double>
   </ContentDialog.Resources>
 
-  <Grid Width="720" RowSpacing="10">
+  <Grid Width="720" RowSpacing="12">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -39,7 +39,7 @@
         BorderThickness="1"
         CornerRadius="8"
         Height="390"
-        Padding="2">
+        Padding="4">
         <Grid>
           <ScrollViewer
             x:Name="LogScrollViewer"
@@ -47,7 +47,7 @@
             HorizontalScrollMode="Auto"
             VerticalScrollBarVisibility="Auto"
             VerticalScrollMode="Auto"
-            Padding="12,10"
+            Padding="12,12"
             AutomationProperties.Name="任务日志内容">
             <Grid
               Background="Transparent"

@@ -10,7 +10,7 @@
   CloseButtonText="取消"
   CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
   DefaultButton="Primary"
-  CornerRadius="10"
+  CornerRadius="{ThemeResource OverlayCornerRadius}"
   Opened="OnDialogOpened"
   Closed="OnDialogClosed"
   PrimaryButtonClick="OnPrimaryButtonClick"
@@ -21,7 +21,7 @@
       VerticalScrollBarVisibility="Auto"
       Padding="0,0,20,0"
       MaxHeight="560">
-    <StackPanel Spacing="14" MinWidth="420" Padding="0,4,0,0">
+    <StackPanel Spacing="16" MinWidth="420" Padding="0,4,0,0">
       <!-- General error banner -->
       <InfoBar
         IsOpen="{x:Bind ViewModel.HasGeneralError, Mode=OneWay}"
@@ -58,7 +58,7 @@
             AutomationProperties.Name="工作文件夹路径" />
           <Button
             Grid.Column="1"
-            Content="浏览..."
+            Content="浏览…"
             Command="{x:Bind ViewModel.BrowseWorkingDirectoryCommand}"
             AutomationProperties.Name="选择工作文件夹" />
         </Grid>
@@ -83,7 +83,7 @@
             AutomationProperties.Name="字幕文件夹路径" />
           <Button
             Grid.Column="1"
-            Content="浏览..."
+            Content="浏览…"
             Command="{x:Bind ViewModel.BrowseSubtitleDirectoryCommand}"
             AutomationProperties.Name="选择字幕文件夹" />
         </Grid>
@@ -122,7 +122,7 @@
         <TextBlock
           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
           Style="{StaticResource CaptionTextBlockStyle}"
-          TextWrapping="Wrap">可用占位符：{title} 视频标题、{url} 视频 URL、{date} 发布日期（yyyy-MM-dd）、{custom} 编辑元数据中为该视频填写的自定义文本（可留空）。</TextBlock>
+          TextWrapping="Wrap">可用占位符：{title} 视频标题、{url} 视频 URL、{date} 发布日期（yyyy-MM-dd）、{custom} 编辑元数据中为该视频填写的自定义文本（可留空）</TextBlock>
       </StackPanel>
 
       <!-- Optional LLM Translation Prompt -->

@@ -95,7 +95,7 @@ public sealed partial class JobListItemViewModel : ObservableObject
         ShowProgress = summary.Status is DownloadJobStatus.Running or DownloadJobStatus.CancelRequested &&
                        summary.ProgressPercent.HasValue &&
                        activeStep?.StepType == JobStepType.Download;
-        EtaText = summary.EtaText is { Length: > 0 } eta ? $"ETA {eta}" : string.Empty;
+        EtaText = summary.EtaText is { Length: > 0 } eta ? $"剩余 {eta}" : string.Empty;
         ErrorSummary = summary.ErrorSummary ?? string.Empty;
         WarningSummary = string.Join(
             " ",

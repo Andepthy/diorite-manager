@@ -9,6 +9,7 @@
     CloseButtonText="取消"
     CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
     DefaultButton="Primary"
+    CornerRadius="{ThemeResource OverlayCornerRadius}"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}">
   <StackPanel Spacing="12" MinWidth="380">
     <TextBlock
@@ -18,7 +19,7 @@
       <ItemsControl ItemsSource="{x:Bind ViewModel.Playlists}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:BackupPlaylistOptionViewModel">
-            <Grid ColumnSpacing="12" Margin="0,2">
+            <Grid ColumnSpacing="12" Margin="0,4">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

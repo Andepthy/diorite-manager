@@ -23,6 +23,27 @@ public sealed partial class PlaylistVideoRowViewModel : ObservableObject
     public partial string StatusText { get; set; } = string.Empty;
 
     [ObservableProperty]
+    public partial PlaylistItemStatus Status { get; set; } = PlaylistItemStatus.NotDownloaded;
+
+    public bool IsStatusSecondary => Status == PlaylistItemStatus.NotDownloaded;
+
+    public bool IsStatusPrimary => Status is PlaylistItemStatus.Queued or PlaylistItemStatus.Downloading or
+        PlaylistItemStatus.Transcribing or PlaylistItemStatus.Translating;
+
+    public bool IsStatusCompleted => Status == PlaylistItemStatus.Completed;
+
+    public bool IsStatusFailure => Status is PlaylistItemStatus.Failed or PlaylistItemStatus.Cancelled or
+        PlaylistItemStatus.Interrupted;
+
+    partial void OnStatusChanged(PlaylistItemStatus value)
+    {
+        OnPropertyChanged(nameof(IsStatusSecondary));
+        OnPropertyChanged(nameof(IsStatusPrimary));
+        OnPropertyChanged(nameof(IsStatusCompleted));
+        OnPropertyChanged(nameof(IsStatusFailure));
+    }
+
+    [ObservableProperty]
     public partial string EtaText { get; set; } = string.Empty;
 
     public string CustomCode { get; private set; } = string.Empty;
@@ -55,6 +76,7 @@ public sealed partial class PlaylistVideoRowViewModel : ObservableObject
         Code = string.IsNullOrWhiteSpace(dto.Code) ? "--" : dto.Code;
         Title = dto.Title;
         DurationText = FormatDuration(dto.Duration);
+        Status = dto.Status;
         StatusText = FormatStatus(dto.Status, dto.DownloadProgressPercent);
         EtaText = string.IsNullOrWhiteSpace(dto.EtaText) ? string.Empty : dto.EtaText;
         CustomCode = dto.IsCodeCustom ? dto.Code : string.Empty;
