@@ -59,7 +59,6 @@ public sealed partial class JobLogViewModel : ObservableObject
     public bool HasError => ErrorMessage.Length > 0;
     public bool HasLogText => LogText.Length > 0;
     public bool ShowEmptyHint => !IsLoading && !HasError && !HasLogText;
-    public bool ShowLiveNotice => IsLive;
 
     partial void OnLogTextChanged(string value)
     {
@@ -68,7 +67,6 @@ public sealed partial class JobLogViewModel : ObservableObject
     }
 
     partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(ShowEmptyHint));
-    partial void OnIsLiveChanged(bool value) => OnPropertyChanged(nameof(ShowLiveNotice));
 
     partial void OnReadErrorMessageChanged(string value) => NotifyErrorProperties();
     partial void OnActionErrorMessageChanged(string value) => NotifyErrorProperties();
