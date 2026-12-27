@@ -158,6 +158,24 @@ public sealed class DownloadJob
 
     public string? TranscriptionOutputPath { get; set; }
 
+    public Guid? TranslationProfileId { get; set; }
+
+    public string? TranslationProfileName { get; set; }
+
+    public string? TranslationApiBase { get; set; }
+
+    public string? TranslationModel { get; set; }
+
+    public int? TranslationBatchSize { get; set; }
+
+    public int? TranslationThreadCount { get; set; }
+
+    public string? TranslationTargetLanguage { get; set; }
+
+    public string? TranslationPrompt { get; set; }
+
+    public string? TranslationOutputPath { get; set; }
+
     public double? ProgressPercent { get; set; }
 
     public string? EtaText { get; set; }
@@ -183,6 +201,11 @@ public sealed class DownloadJob
 
 public sealed record DownloadJobContext(
     DownloadJob Job,
+    Playlist Playlist,
+    PlaylistItem Item,
+    Video Video);
+
+public sealed record PlaylistItemContext(
     Playlist Playlist,
     PlaylistItem Item,
     Video Video);

@@ -98,6 +98,39 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<string>("TranslationApiBase")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TranslationBatchSize")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TranslationModel")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TranslationOutputPath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("TranslationProfileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TranslationProfileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TranslationPrompt")
+                        .HasMaxLength(16000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TranslationTargetLanguage")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TranslationThreadCount")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("VideoId")
                         .HasColumnType("TEXT");
 

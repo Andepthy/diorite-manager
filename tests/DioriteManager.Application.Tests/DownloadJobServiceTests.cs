@@ -5,6 +5,7 @@ using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
 using DioriteManager.Application.Subtitles;
 using DioriteManager.Application.Transcription;
+using DioriteManager.Application.Translation;
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
@@ -788,7 +789,7 @@ public sealed class DownloadJobServiceTests
     }
 
     [Fact]
-    public async Task CreateTaskAsync_RequiresAtLeastOneStageAndRejectsUnsupportedTranslation()
+    public async Task CreateTaskAsync_RequiresAtLeastOneStageAndValidatesTranscriptAndTranslation()
     {
         var repository = new InMemoryJobRepository();
         await using var service = new DownloadJobService(
@@ -814,9 +815,9 @@ public sealed class DownloadJobServiceTests
         var translation = await service.CreateTaskAsync(
             seeded.PlaylistId,
             seeded.ItemId,
-            noStages with { Translate = true });
+            noStages with { Translation = new TranslationJobOptions(Guid.NewGuid()) });
         Assert.False(translation.IsSuccess);
-        Assert.Contains("翻译步骤尚未实现", translation.ErrorMessage);
+        Assert.Contains("未启用", translation.ErrorMessage);
 
         var unsupportedModel = await service.CreateTaskAsync(
             seeded.PlaylistId,
@@ -1108,6 +1109,366 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(PlaylistItemStatus.Cancelled, repository.Items[seeded.ItemId].Status);
     }
 
+    [Fact]
+    public async Task InitializeAsync_RunsTranslationOnlyTaskWithProfileSnapshotAndWarning()
+    {
+        using var workspace = new TranslationJobWorkspace();
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var profile = new LlmTranslationProfile
+        {
+            Id = Guid.NewGuid(),
+            Name = "Test translation",
+            ApiBase = "https://api.example.test/v1",
+            Model = "test-model",
+            BatchSize = 30,
+            ThreadCount = 7
+        };
+        var settings = new StubSettings
+        {
+            VideoCaptionerPath = workspace.ExecutablePath,
+            LlmProfiles = [profile]
+        };
+        var credentials = new StubCredentialStore();
+        credentials.Set(profile.Id, "secret-key");
+        var warning = "1 条字幕在批次返工 1 次后仍无译文，已回退为英文原文。";
+        var translator = new StubTranslationService(request =>
+        {
+            var stagedPath = Path.Combine(request.StagingDirectory, "translated-zh.srt");
+            File.WriteAllText(
+                stagedPath,
+                "1\n00:00:00,000 --> 00:00:01,000\n你好\n\n2\n00:00:02,000 --> 00:00:03,000\n世界\n",
+                Encoding.UTF8);
+            return Task.FromResult(new SubtitleTranslationResult(
+                true,
+                stagedPath,
+                null,
+                warning,
+                1,
+                1,
+                0,
+                0,
+                TimeSpan.FromSeconds(3)));
+        });
+        var seeded = repository.Seed(
+            workspace.WorkingDirectory,
+            workspace.SubtitleDirectory,
+            translationPrompt: "Keep the glossary.");
+        var originalEnglish = await File.ReadAllTextAsync(workspace.EnglishSubtitlePath);
+        await using var service = new DownloadJobService(
+            repository,
+            settings,
+            new StubDownloader(),
+            logs,
+            translationService: translator,
+            credentialStore: credentials);
+        await service.InitializeAsync();
+        var workflow = new TaskWorkflowOptions(
+            new DownloadJobOptions
+            {
+                DownloadVideo = false,
+                DownloadThumbnail = false,
+                DownloadDescription = false
+            },
+            Transcribe: false,
+            TranscriptionJobOptions.Default,
+            new TranslationJobOptions(profile.Id));
+
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, workflow);
+
+        Assert.True(created.IsSuccess, created.ErrorMessage);
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var completedJob) &&
+            completedJob.Status == DownloadJobStatus.Completed));
+        var job = repository.Jobs[created.JobId];
+        Assert.Equal(profile.Id, job.TranslationProfileId);
+        Assert.Equal(profile.Name, job.TranslationProfileName);
+        Assert.Equal(profile.ApiBase, job.TranslationApiBase);
+        Assert.Equal(profile.Model, job.TranslationModel);
+        Assert.Equal(profile.BatchSize, job.TranslationBatchSize);
+        Assert.Equal(profile.ThreadCount, job.TranslationThreadCount);
+        Assert.Equal("zh-Hans", job.TranslationTargetLanguage);
+        Assert.Equal("Keep the glossary.", job.TranslationPrompt);
+        Assert.Equal(workspace.ChineseSubtitlePath, job.TranslationOutputPath);
+        Assert.Equal(originalEnglish, await File.ReadAllTextAsync(workspace.EnglishSubtitlePath));
+        Assert.True(File.Exists(workspace.ChineseSubtitlePath));
+        Assert.Contains("你好", await File.ReadAllTextAsync(workspace.ChineseSubtitlePath));
+        var step = Assert.Single(await repository.GetStepsAsync(created.JobId));
+        Assert.Equal(JobStepType.Translate, step.StepType);
+        Assert.Equal(JobStepStatus.SucceededWithWarning, step.Status);
+        Assert.Equal("VideoCaptioner", step.ToolName);
+        Assert.Contains("回退为英文原文", step.ErrorSummary);
+        Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
+        var request = Assert.Single(translator.Requests);
+        Assert.Equal("secret-key", request.ApiKey);
+        Assert.Equal(profile.ApiBase, request.ApiBase);
+        Assert.Equal(profile.Model, request.Model);
+        Assert.Equal(profile.BatchSize, request.BatchSize);
+        Assert.Equal(profile.ThreadCount, request.ThreadCount);
+        Assert.Equal("Keep the glossary.", request.Prompt);
+        Assert.Equal(workspace.EnglishSubtitlePath, request.SourceSrtPath);
+        Assert.Equal(workspace.ExecutablePath, request.ConfiguredExecutablePath);
+        var log = logs.Get(created.JobId);
+        Assert.Contains("Tool: VideoCaptioner", log);
+        Assert.Contains("Stage: Translate", log);
+        Assert.Contains("Retried batches: 1", log);
+        Assert.Contains("Fallback cues: 1", log);
+        Assert.Contains("Warning: 1 条字幕", log);
+        Assert.Contains("Status: Completed", log);
+        Assert.DoesNotContain("secret-key", log);
+    }
+
+    [Fact]
+    public async Task CreateTaskAsync_TranslationRequiresAbsentTargetSourceAndStoredApiKey()
+    {
+        using var workspace = new TranslationJobWorkspace();
+        var repository = new InMemoryJobRepository();
+        var profile = new LlmTranslationProfile
+        {
+            Id = Guid.NewGuid(),
+            Name = "Test translation",
+            ApiBase = "https://api.example.test/v1",
+            Model = "test-model"
+        };
+        var settings = new StubSettings
+        {
+            VideoCaptionerPath = workspace.ExecutablePath,
+            LlmProfiles = [profile]
+        };
+        var credentials = new StubCredentialStore();
+        credentials.Set(profile.Id, "secret-key");
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            settings,
+            new StubDownloader(),
+            new MemoryLogWriter(),
+            translationService: new StubTranslationService(_ => Task.FromResult(
+                new SubtitleTranslationResult(false, null, "not called", null, 0, 0, 0, null, TimeSpan.Zero))),
+            credentialStore: credentials);
+        var workflow = new TaskWorkflowOptions(
+            new DownloadJobOptions
+            {
+                DownloadVideo = false,
+                DownloadThumbnail = false,
+                DownloadDescription = false
+            },
+            Transcribe: false,
+            TranscriptionJobOptions.Default,
+            new TranslationJobOptions(profile.Id));
+
+        await File.WriteAllTextAsync(workspace.ChineseSubtitlePath, "existing");
+        var existingTarget = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, workflow);
+        Assert.False(existingTarget.IsSuccess);
+        Assert.Contains("已存在中文字幕", existingTarget.ErrorMessage);
+
+        File.Delete(workspace.ChineseSubtitlePath);
+        File.Delete(workspace.EnglishSubtitlePath);
+        var missingSource = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, workflow);
+        Assert.False(missingSource.IsSuccess);
+        Assert.Contains("未找到可翻译的英文字幕", missingSource.ErrorMessage);
+
+        await File.WriteAllTextAsync(workspace.EnglishSubtitlePath, "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+        credentials.Set(profile.Id, null);
+        var missingKey = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, workflow);
+        Assert.False(missingKey.IsSuccess);
+        Assert.Contains("API Key", missingKey.ErrorMessage);
+        Assert.Empty(repository.Jobs);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_RunsDownloadTranscribeAndTranslateAsOneTask()
+    {
+        using var workspace = new TranslationJobWorkspace(createVideo: true);
+        var repository = new InMemoryJobRepository();
+        var logs = new MemoryLogWriter();
+        var order = new List<string>();
+        var downloader = new StubDownloader((request, progress, _, _) =>
+        {
+            order.Add("download");
+            progress?.Invoke(new YtDlpDownloadProgress(100, null));
+            Directory.CreateDirectory(Path.GetDirectoryName(workspace.VideoPath)!);
+            File.WriteAllText(workspace.VideoPath, "downloaded media fixture");
+            return Task.FromResult(new YtDlpDownloadResult(
+                true,
+                0,
+                string.Empty,
+                string.Empty,
+                TimeSpan.FromSeconds(1),
+                null,
+                1));
+        });
+        var transcriber = new StubTranscriber((request, _, _) =>
+        {
+            order.Add("transcribe");
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(outputPath, "1\n00:00:00,000 --> 00:00:01,000\nHello workflow\n");
+            return Task.FromResult(new FasterWhisperTranscriptionResult(
+                true,
+                0,
+                string.Empty,
+                string.Empty,
+                TimeSpan.FromSeconds(2),
+                null,
+                null,
+                outputPath));
+        });
+        var profile = new LlmTranslationProfile
+        {
+            Id = Guid.NewGuid(),
+            Name = "Pipeline translation",
+            ApiBase = "https://api.example.test/v1",
+            Model = "test-model"
+        };
+        var credentials = new StubCredentialStore();
+        credentials.Set(profile.Id, "secret-key");
+        var translator = new StubTranslationService(request =>
+        {
+            order.Add("translate");
+            var stagedPath = Path.Combine(request.StagingDirectory, "translated-zh.srt");
+            File.WriteAllText(stagedPath, "1\n00:00:00,000 --> 00:00:01,000\n你好，流程！\n");
+            return Task.FromResult(new SubtitleTranslationResult(
+                true,
+                stagedPath,
+                null,
+                null,
+                0,
+                0,
+                0,
+                0,
+                TimeSpan.FromSeconds(3)));
+        });
+        var settings = new StubSettings
+        {
+            FasterWhisperPath = workspace.FasterWhisperPath,
+            VideoCaptionerPath = workspace.ExecutablePath,
+            LlmProfiles = [profile]
+        };
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            settings,
+            downloader,
+            logs,
+            transcriber,
+            translationService: translator,
+            credentialStore: credentials);
+        await service.InitializeAsync();
+
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            new TaskWorkflowOptions(
+                ValidOptions(),
+                Transcribe: true,
+                TranscriptionJobOptions.Default,
+                new TranslationJobOptions(profile.Id)));
+
+        Assert.True(created.IsSuccess, created.ErrorMessage);
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var completedJob) &&
+            completedJob.Status == DownloadJobStatus.Completed));
+        Assert.Equal(["download", "transcribe", "translate"], order);
+        var steps = await repository.GetStepsAsync(created.JobId);
+        Assert.Equal(
+            [JobStepType.Download, JobStepType.Transcribe, JobStepType.Translate],
+            steps.Select(step => step.StepType));
+        Assert.All(steps, step => Assert.Equal(JobStepStatus.Succeeded, step.Status));
+        var job = repository.Jobs[created.JobId];
+        Assert.Equal(workspace.EnglishSubtitlePath, job.TranscriptionOutputPath);
+        Assert.Equal(workspace.ChineseSubtitlePath, job.TranslationOutputPath);
+        Assert.True(File.Exists(workspace.ChineseSubtitlePath));
+        var log = logs.Get(created.JobId);
+        Assert.Contains("Stage completed: Download", log);
+        Assert.Contains("Next step: Transcribe", log);
+        Assert.Contains("Stage completed: Transcribe", log);
+        Assert.Contains("Next step: Translate", log);
+        Assert.Contains("Stage: Translate", log);
+    }
+
+    [Fact]
+    public async Task RetryJobAsync_TranslationClonesSnapshotAndRequeuesTranslate()
+    {
+        using var workspace = new TranslationJobWorkspace();
+        var repository = new InMemoryJobRepository();
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        var profile = new LlmTranslationProfile
+        {
+            Id = Guid.NewGuid(),
+            Name = "Snapshot profile",
+            ApiBase = "https://api.example.test/v1",
+            Model = "snapshot-model",
+            BatchSize = 30,
+            ThreadCount = 7
+        };
+        var credentials = new StubCredentialStore();
+        credentials.Set(profile.Id, "secret-key");
+        var originalId = Guid.NewGuid();
+        repository.Jobs[originalId] = new DownloadJob
+        {
+            Id = originalId,
+            PlaylistId = seeded.PlaylistId,
+            PlaylistItemId = seeded.ItemId,
+            VideoId = repository.Items[seeded.ItemId].VideoId,
+            Status = DownloadJobStatus.Failed,
+            ErrorSummary = "failed",
+            AttemptNumber = 1,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+            TranslationProfileId = profile.Id,
+            TranslationProfileName = profile.Name,
+            TranslationApiBase = profile.ApiBase,
+            TranslationModel = profile.Model,
+            TranslationBatchSize = profile.BatchSize,
+            TranslationThreadCount = profile.ThreadCount,
+            TranslationTargetLanguage = "zh-Hans",
+            TranslationPrompt = "snapshot prompt"
+        };
+        var originalStep = new JobStep
+        {
+            Id = Guid.NewGuid(),
+            JobId = originalId,
+            StepType = JobStepType.Translate,
+            Sequence = 0,
+            Status = JobStepStatus.Failed,
+            ToolName = "VideoCaptioner"
+        };
+        repository.Steps[originalStep.Id] = originalStep;
+        repository.Items[seeded.ItemId].Status = PlaylistItemStatus.Failed;
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings
+            {
+                VideoCaptionerPath = workspace.ExecutablePath,
+                LlmProfiles = [profile]
+            },
+            new StubDownloader(),
+            new MemoryLogWriter(),
+            translationService: new StubTranslationService(_ => Task.FromResult(
+                new SubtitleTranslationResult(false, null, "not called", null, 0, 0, 0, null, TimeSpan.Zero))),
+            credentialStore: credentials);
+
+        var result = await service.RetryJobAsync(originalId);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var retry = repository.Jobs[result.JobId];
+        Assert.NotEqual(originalId, retry.Id);
+        Assert.Equal(2, retry.AttemptNumber);
+        Assert.Equal(originalId, retry.RetryOfJobId);
+        Assert.Equal(originalId, repository.Jobs[originalId].Id);
+        Assert.Equal(profile.Id, retry.TranslationProfileId);
+        Assert.Equal(profile.ApiBase, retry.TranslationApiBase);
+        Assert.Equal(profile.Model, retry.TranslationModel);
+        Assert.Equal(profile.BatchSize, retry.TranslationBatchSize);
+        Assert.Equal(profile.ThreadCount, retry.TranslationThreadCount);
+        Assert.Equal("snapshot prompt", retry.TranslationPrompt);
+        Assert.Null(retry.TranslationOutputPath);
+        var retryStep = Assert.Single(await repository.GetStepsAsync(retry.Id));
+        Assert.Equal(JobStepType.Translate, retryStep.StepType);
+        Assert.Equal(JobStepStatus.Queued, retryStep.Status);
+    }
+
     private static TaskWorkflowOptions DownloadWorkflow(DownloadJobOptions options) =>
         new(options, Transcribe: false, TranscriptionJobOptions.Default);
 
@@ -1158,7 +1519,10 @@ public sealed class DownloadJobServiceTests
         public Dictionary<Guid, PlaylistItem> Items { get; } = [];
         public Dictionary<Guid, JobStep> Steps { get; } = [];
 
-        public SeedData Seed(string? workingDirectory = null, string? subtitleDirectory = null)
+        public SeedData Seed(
+            string? workingDirectory = null,
+            string? subtitleDirectory = null,
+            string? translationPrompt = null)
         {
             var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
             var playlist = new Playlist
@@ -1167,6 +1531,7 @@ public sealed class DownloadJobServiceTests
                 Name = "Jobs",
                 WorkingDirectory = workingDirectory ?? Path.GetTempPath(),
                 SubtitleDirectory = subtitleDirectory,
+                TranslationPromptTemplate = translationPrompt,
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now
             };
@@ -1254,6 +1619,20 @@ public sealed class DownloadJobServiceTests
             return Task.FromResult<DownloadJobContext?>(playlist is null || item.Video is null
                 ? null
                 : new DownloadJobContext(Clone(job), playlist, item, item.Video));
+        }
+
+        public Task<PlaylistItemContext?> GetItemContextAsync(
+            Guid playlistItemId,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Items.TryGetValue(playlistItemId, out var item) ||
+                item.Video is null ||
+                !_playlists.TryGetValue(item.PlaylistId, out var playlist))
+            {
+                return Task.FromResult<PlaylistItemContext?>(null);
+            }
+
+            return Task.FromResult<PlaylistItemContext?>(new PlaylistItemContext(playlist, item, item.Video));
         }
 
         public Task<IReadOnlyList<DownloadJob>> GetQueuedAsync(CancellationToken cancellationToken = default) =>
@@ -1470,6 +1849,15 @@ public sealed class DownloadJobServiceTests
             TranscriptionModel = source.TranscriptionModel,
             TranscriptionLanguage = source.TranscriptionLanguage,
             TranscriptionOutputPath = source.TranscriptionOutputPath,
+            TranslationProfileId = source.TranslationProfileId,
+            TranslationProfileName = source.TranslationProfileName,
+            TranslationApiBase = source.TranslationApiBase,
+            TranslationModel = source.TranslationModel,
+            TranslationBatchSize = source.TranslationBatchSize,
+            TranslationThreadCount = source.TranslationThreadCount,
+            TranslationTargetLanguage = source.TranslationTargetLanguage,
+            TranslationPrompt = source.TranslationPrompt,
+            TranslationOutputPath = source.TranslationOutputPath,
             CreatedAtUtc = source.CreatedAtUtc,
             StartedAtUtc = source.StartedAtUtc,
             FinishedAtUtc = source.FinishedAtUtc,
@@ -1617,13 +2005,115 @@ public sealed class DownloadJobServiceTests
         }
     }
 
+    private sealed class TranslationJobWorkspace : IDisposable
+    {
+        public TranslationJobWorkspace(bool createVideo = false)
+        {
+            Root = Path.Combine(Path.GetTempPath(), $"diorite-translation-job-tests-{Guid.NewGuid():N}");
+            WorkingDirectory = Path.Combine(Root, "work");
+            SubtitleDirectory = Path.Combine(Root, "subtitles");
+            Directory.CreateDirectory(WorkingDirectory);
+            Directory.CreateDirectory(SubtitleDirectory);
+            ExecutablePath = Path.Combine(Root, "VideoCaptioner.exe");
+            File.WriteAllText(ExecutablePath, string.Empty);
+            FasterWhisperPath = Path.Combine(Root, "faster-whisper-xxl.exe");
+            File.WriteAllText(FasterWhisperPath, string.Empty);
+            VideoPath = Path.Combine(WorkingDirectory, "video-job", "Job video.mp4");
+            if (createVideo)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(VideoPath)!);
+                File.WriteAllText(VideoPath, "video fixture");
+            }
+            EnglishSubtitlePath = Path.Combine(SubtitleDirectory, "01.srt");
+            ChineseSubtitlePath = Path.Combine(SubtitleDirectory, "01-zh.srt");
+            if (!createVideo)
+            {
+                File.WriteAllText(
+                    EnglishSubtitlePath,
+                    "1\n00:00:00,000 --> 00:00:01,000\nHello\n\n2\n00:00:02,000 --> 00:00:03,000\nWorld\n",
+                    Encoding.UTF8);
+            }
+        }
+
+        public string Root { get; }
+        public string WorkingDirectory { get; }
+        public string SubtitleDirectory { get; }
+        public string ExecutablePath { get; }
+        public string FasterWhisperPath { get; }
+        public string VideoPath { get; }
+        public string EnglishSubtitlePath { get; }
+        public string ChineseSubtitlePath { get; }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Root))
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+        }
+    }
+
+    private sealed class StubCredentialStore : ILlmCredentialStore
+    {
+        private readonly Dictionary<Guid, string> _keys = [];
+
+        public void Set(Guid profileId, string? apiKey)
+        {
+            if (apiKey is null)
+            {
+                _keys.Remove(profileId);
+            }
+            else
+            {
+                _keys[profileId] = apiKey;
+            }
+        }
+
+        public Task<string?> GetApiKeyAsync(Guid profileId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_keys.GetValueOrDefault(profileId));
+
+        public Task SaveApiKeyAsync(Guid profileId, string apiKey, CancellationToken cancellationToken = default)
+        {
+            _keys[profileId] = apiKey;
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteApiKeyAsync(Guid profileId, CancellationToken cancellationToken = default)
+        {
+            _keys.Remove(profileId);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StubTranslationService(
+        Func<SubtitleTranslationRequest, Task<SubtitleTranslationResult>> handler) : ISubtitleTranslationService
+    {
+        public List<SubtitleTranslationRequest> Requests { get; } = [];
+
+        public Task<SubtitleTranslationResult> TranslateAsync(
+            SubtitleTranslationRequest request,
+            Action<ProcessOutputLine>? onOutputLine = null,
+            CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            return handler(request);
+        }
+    }
+
     private sealed class StubSettings : IAppSettingsService
     {
         public string? FasterWhisperPath { get; init; }
+        public string? VideoCaptionerPath { get; init; }
+        public LlmTranslationProfile[] LlmProfiles { get; init; } = [];
 
         public string SettingsFilePath => "mem://settings";
         public Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(AppSettings.Default with { FasterWhisperPath = FasterWhisperPath });
+            Task.FromResult(AppSettings.Default with
+            {
+                FasterWhisperPath = FasterWhisperPath,
+                VideoCaptionerPath = VideoCaptionerPath,
+                LlmProfiles = LlmProfiles
+            });
         public Task SaveAsync(AppSettings value, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 

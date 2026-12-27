@@ -363,9 +363,9 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- Translation stage: deliberately unavailable until its provider is implemented -->
+        <!-- Translation stage -->
         <StackPanel
-          Spacing="14"
+          Spacing="12"
           Visibility="{x:Bind ViewModel.IsTranslationTabSelected, Mode=OneWay}">
           <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
@@ -376,16 +376,24 @@
             <ToggleSwitch
               Grid.Column="1"
               Style="{StaticResource DioriteToggleSwitchStyle}"
-              IsOn="False"
-              IsEnabled="False"
+              IsEnabled="{x:Bind ViewModel.CanEnableTranslation, Mode=OneWay}"
+              IsOn="{x:Bind ViewModel.EnableTranslation, Mode=TwoWay}"
               AutomationProperties.Name="翻译字幕（LLM）" />
           </Grid>
+          <ComboBox
+            Header="LLM 配置"
+            HorizontalAlignment="Stretch"
+            ItemsSource="{x:Bind ViewModel.TranslationProfiles}"
+            DisplayMemberPath="DisplayName"
+            SelectedIndex="{x:Bind ViewModel.SelectedTranslationProfileIndex, Mode=TwoWay}"
+            IsEnabled="{x:Bind ViewModel.EnableTranslation, Mode=OneWay}"
+            AutomationProperties.Name="LLM 配置" />
           <InfoBar
-            IsOpen="True"
+            IsOpen="{x:Bind ViewModel.HasTranslationPrerequisiteError, Mode=OneWay}"
+            Visibility="{x:Bind ViewModel.HasTranslationPrerequisiteError, Mode=OneWay}"
             IsClosable="False"
             Severity="Warning"
-            Title="翻译步骤尚未实现"
-            Message="LLM Provider、凭据与翻译提示词执行尚未接入；当前可创建下载、转录或下载后自动转录的任务。" />
+            Message="{x:Bind ViewModel.TranslationPrerequisiteMessage, Mode=OneWay}" />
         </StackPanel>
       </Grid>
     </ScrollViewer>

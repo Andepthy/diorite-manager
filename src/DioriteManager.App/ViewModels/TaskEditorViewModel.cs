@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Transcription;
+using DioriteManager.Application.Translation;
 using DioriteManager.Core.Jobs;
 
 namespace DioriteManager.App.ViewModels;
@@ -28,6 +29,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     private readonly string? _existingSourcePath;
     private readonly string? _existingSourceError;
     private readonly string? _subtitlePathError;
+    private bool _hasExistingEnglishSubtitle;
+    private bool _hasExistingChineseSubtitle;
     private YtDlpFormatCatalog? _catalog;
     private bool _suppressSelectionUpdates;
 
@@ -42,6 +45,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     public ObservableCollection<string> AudioCodecOptions { get; } = [];
 
     public ObservableCollection<string> AudioQualityOptions { get; } = [];
+
+    public ObservableCollection<LlmTranslationProfileOption> TranslationProfiles { get; } = [];
 
     public IReadOnlyList<string> TranscriptionModelOptions { get; } = TranscriptionJobOptions.SupportedModels;
 
@@ -94,6 +99,12 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     public partial string TranscriptionLanguage { get; set; } = TranscriptionJobOptions.DefaultLanguage;
 
     [ObservableProperty]
+    public partial bool EnableTranslation { get; set; }
+
+    [ObservableProperty]
+    public partial int SelectedTranslationProfileIndex { get; set; } = -1;
+
+    [ObservableProperty]
     public partial bool IsLoadingFormats { get; set; }
 
     [ObservableProperty]
@@ -137,7 +148,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     public bool HasDownloadStep => DownloadVideo || DownloadThumbnail || DownloadDescription;
 
-    public bool HasAnySelectedStep => HasDownloadStep || EnableTranscription;
+    public bool HasAnySelectedStep => HasDownloadStep || EnableTranscription || EnableTranslation;
 
     public bool WillDownloadMedia =>
         DownloadVideo && (IncludeVideoStream || IncludeAudioStream);
@@ -179,6 +190,46 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         }
     }
 
+    public bool CanEnableTranslation =>
+        !_hasExistingChineseSubtitle && TranslationProfiles.Count > 0;
+
+    public string TranslationPrerequisiteMessage
+    {
+        get
+        {
+            if (_hasExistingChineseSubtitle)
+            {
+                return "字幕文件夹中已存在中文字幕，不能创建翻译步骤，也不会覆盖已有字幕。";
+            }
+
+            if (TranslationProfiles.Count == 0)
+            {
+                return "请先在“设置 → LLM 配置”中添加并保存可用的配置。";
+            }
+
+            if (!EnableTranslation)
+            {
+                return string.Empty;
+            }
+
+            if (SelectedTranslationProfileIndex < 0 ||
+                SelectedTranslationProfileIndex >= TranslationProfiles.Count)
+            {
+                return "请选择用于字幕翻译的 LLM 配置。";
+            }
+
+            if (!EnableTranscription && !_hasExistingEnglishSubtitle)
+            {
+                return "未找到可翻译的英文字幕，请同时开启转录，或先在字幕文件夹中准备对应字幕。";
+            }
+
+            return string.Empty;
+        }
+    }
+
+    public bool HasTranslationPrerequisiteError =>
+        !string.IsNullOrWhiteSpace(TranslationPrerequisiteMessage);
+
     public string TaskPlanText
     {
         get
@@ -192,6 +243,11 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             if (EnableTranscription)
             {
                 steps.Add("转录");
+            }
+
+            if (EnableTranslation)
+            {
+                steps.Add("翻译");
             }
 
             return steps.Count == 0
@@ -209,7 +265,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
           (IncludeVideoStream || IncludeAudioStream) &&
           (!IncludeVideoStream || GetSelectedVideoFormat() is not null) &&
           (!IncludeAudioStream || GetSelectedAudioFormat() is not null))) &&
-        (!EnableTranscription || !HasTranscriptionPrerequisiteError);
+        (!EnableTranscription || !HasTranscriptionPrerequisiteError) &&
+        (!EnableTranslation || !HasTranslationPrerequisiteError);
 
     public Guid? CreatedJobId { get; private set; }
 
@@ -223,7 +280,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         string? workingDirectory,
         string? subtitleDirectory,
         string? code,
-        string? externalId)
+        string? externalId,
+        IReadOnlyList<LlmTranslationProfileOption> translationProfiles)
     {
         _downloadJobService = downloadJobService;
         _formatService = formatService;
@@ -231,6 +289,12 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         _playlistItemId = playlistItemId;
         VideoTitle = videoTitle;
         VideoUrl = videoUrl;
+        foreach (var profile in translationProfiles)
+        {
+            TranslationProfiles.Add(profile);
+        }
+
+        SelectedTranslationProfileIndex = TranslationProfiles.Count > 0 ? 0 : -1;
 
         try
         {
@@ -247,7 +311,10 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
         try
         {
-            _ = TranscriptionFiles.GetEnglishSubtitlePath(subtitleDirectory, code);
+            var englishSubtitlePath = TranscriptionFiles.GetEnglishSubtitlePath(subtitleDirectory, code);
+            var chineseSubtitlePath = TranslationFiles.GetChineseSubtitlePath(subtitleDirectory, code);
+            _hasExistingEnglishSubtitle = File.Exists(englishSubtitlePath);
+            _hasExistingChineseSubtitle = File.Exists(chineseSubtitlePath);
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
@@ -365,6 +432,18 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         RaiseEditorStateChanged();
     }
 
+    partial void OnEnableTranslationChanged(bool value)
+    {
+        ClearError();
+        RaiseEditorStateChanged();
+    }
+
+    partial void OnSelectedTranslationProfileIndexChanged(int value)
+    {
+        ClearError();
+        RaiseEditorStateChanged();
+    }
+
     partial void OnVadFilterChanged(bool value) => ClearError();
 
     partial void OnUseBatchedChanged(bool value) => ClearError();
@@ -458,10 +537,17 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             return false;
         }
 
+        if (EnableTranslation && HasTranslationPrerequisiteError)
+        {
+            ErrorMessage = TranslationPrerequisiteMessage;
+            return false;
+        }
+
         var workflow = new TaskWorkflowOptions(
             BuildDownloadOptions(),
             EnableTranscription,
-            BuildTranscriptionOptions());
+            BuildTranscriptionOptions(),
+            BuildTranslationOptions());
         var validationError = TaskWorkflowValidation.ValidateForCreation(workflow);
         if (validationError is not null)
         {
@@ -516,6 +602,22 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             ? TranscriptionModelOptions[SelectedTranscriptionModelIndex]
             : TranscriptionJobOptions.DefaultModel;
         return new TranscriptionJobOptions(VadFilter, UseBatched, model, TranscriptionLanguage);
+    }
+
+    private TranslationJobOptions? BuildTranslationOptions()
+    {
+        if (!EnableTranslation)
+        {
+            return null;
+        }
+
+        if (SelectedTranslationProfileIndex < 0 ||
+            SelectedTranslationProfileIndex >= TranslationProfiles.Count)
+        {
+            throw new InvalidOperationException("请选择用于字幕翻译的 LLM 配置。");
+        }
+
+        return new TranslationJobOptions(TranslationProfiles[SelectedTranslationProfileIndex].Id);
     }
 
     private void PopulateFormatOptions()
@@ -665,6 +767,9 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(TranscriptionPrerequisiteMessage));
         OnPropertyChanged(nameof(HasTranscriptionPrerequisiteError));
         OnPropertyChanged(nameof(ShowTranscriptionPrerequisiteError));
+        OnPropertyChanged(nameof(CanEnableTranslation));
+        OnPropertyChanged(nameof(TranslationPrerequisiteMessage));
+        OnPropertyChanged(nameof(HasTranslationPrerequisiteError));
         OnPropertyChanged(nameof(TaskPlanText));
         OnPropertyChanged(nameof(IsTaskPlanWarning));
         OnPropertyChanged(nameof(CanCreateTask));

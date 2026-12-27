@@ -26,6 +26,10 @@ public interface IJobRepository
 
     Task<DownloadJobContext?> GetContextAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<PlaylistItemContext?> GetItemContextAsync(
+        Guid playlistItemId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DownloadJob>> GetQueuedAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DownloadJob>> GetRecentAsync(int take, CancellationToken cancellationToken = default);

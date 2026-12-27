@@ -39,6 +39,9 @@ public sealed partial class JobListItemViewModel : ObservableObject
     public partial string ErrorSummary { get; set; }
 
     [ObservableProperty]
+    public partial string WarningSummary { get; set; } = string.Empty;
+
+    [ObservableProperty]
     public partial string? LogPath { get; set; }
 
     [ObservableProperty]
@@ -71,6 +74,7 @@ public sealed partial class JobListItemViewModel : ObservableObject
 
     public bool HasEta => !string.IsNullOrWhiteSpace(EtaText);
     public bool HasErrorSummary => !string.IsNullOrWhiteSpace(ErrorSummary);
+    public bool HasWarningSummary => !string.IsNullOrWhiteSpace(WarningSummary);
 
     public void Apply(DownloadJobSummary summary, IReadOnlyList<JobStepSummary> steps)
     {
@@ -93,6 +97,13 @@ public sealed partial class JobListItemViewModel : ObservableObject
                        activeStep?.StepType == JobStepType.Download;
         EtaText = summary.EtaText is { Length: > 0 } eta ? $"ETA {eta}" : string.Empty;
         ErrorSummary = summary.ErrorSummary ?? string.Empty;
+        WarningSummary = string.Join(
+            " ",
+            orderedSteps
+                .Where(step => step.Status == JobStepStatus.SucceededWithWarning &&
+                               !string.IsNullOrWhiteSpace(step.ErrorSummary))
+                .Select(step => step.ErrorSummary!.Trim())
+                .Distinct());
         LogPath = summary.LogPath;
         CanCancel = summary.Status is DownloadJobStatus.Pending or DownloadJobStatus.Queued or DownloadJobStatus.Running;
         CanRetry = summary.Status is DownloadJobStatus.Failed or DownloadJobStatus.Cancelled or DownloadJobStatus.Interrupted;
@@ -113,6 +124,7 @@ public sealed partial class JobListItemViewModel : ObservableObject
         OnPropertyChanged(nameof(StatusAutomationText));
         OnPropertyChanged(nameof(HasEta));
         OnPropertyChanged(nameof(HasErrorSummary));
+        OnPropertyChanged(nameof(HasWarningSummary));
     }
 
     public override string ToString() => $"{VideoTitle}，{StatusText}";

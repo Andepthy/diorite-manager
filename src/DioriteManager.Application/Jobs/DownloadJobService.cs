@@ -7,6 +7,7 @@ using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
 using DioriteManager.Application.Subtitles;
 using DioriteManager.Application.Transcription;
+using DioriteManager.Application.Translation;
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Core.Jobs;
 
@@ -63,6 +64,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     private const int DownloadWorkerCount = 2;
     private const int QueueCapacity = 64;
     private const int TranscriptionQueueCapacity = 16;
+    private const int TranslationQueueCapacity = 16;
     public const int MaxStreamedOutputCharacters = 2_000_000;
     private static readonly TimeSpan ProgressWriteInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan ProgressLogWriteInterval = TimeSpan.FromMilliseconds(500);
@@ -71,6 +73,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     private readonly IAppSettingsService _settingsService;
     private readonly IYtDlpDownloader _downloader;
     private readonly IFasterWhisperTranscriber? _transcriber;
+    private readonly ISubtitleTranslationService? _translationService;
+    private readonly ILlmCredentialStore? _credentialStore;
     private readonly IJobLogWriter _logWriter;
     private readonly TimeProvider _timeProvider;
     private readonly Channel<Guid> _queue = Channel.CreateBounded<Guid>(new BoundedChannelOptions(QueueCapacity)
@@ -82,6 +86,14 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     });
     private readonly Channel<Guid> _transcriptionQueue = Channel.CreateBounded<Guid>(
         new BoundedChannelOptions(TranscriptionQueueCapacity)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait,
+            AllowSynchronousContinuations = false
+        });
+    private readonly Channel<Guid> _translationQueue = Channel.CreateBounded<Guid>(
+        new BoundedChannelOptions(TranslationQueueCapacity)
         {
             SingleReader = true,
             SingleWriter = false,
@@ -102,12 +114,16 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         IYtDlpDownloader downloader,
         IJobLogWriter logWriter,
         IFasterWhisperTranscriber? transcriber = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ISubtitleTranslationService? translationService = null,
+        ILlmCredentialStore? credentialStore = null)
     {
         _jobRepository = jobRepository;
         _settingsService = settingsService;
         _downloader = downloader;
         _transcriber = transcriber;
+        _translationService = translationService;
+        _credentialStore = credentialStore;
         _logWriter = logWriter;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -139,6 +155,14 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 _transcriptionQueue.Reader,
                 ProcessTranscriptionJobAsync,
                 "Transcription",
+                _shutdown.Token)));
+        }
+        if (_translationService is not null)
+        {
+            workers.Add(Task.Run(() => WorkerLoopAsync(
+                _translationQueue.Reader,
+                ProcessTranslationJobAsync,
+                "Translation",
                 _shutdown.Token)));
         }
 
@@ -193,6 +217,94 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             }
         }
 
+        Guid? translationProfileId = null;
+        string? translationProfileName = null;
+        string? translationApiBase = null;
+        string? translationModel = null;
+        int? translationBatchSize = null;
+        int? translationThreadCount = null;
+        string? translationTargetLanguage = null;
+        string? translationPrompt = null;
+        if (options.Translation is { } translation)
+        {
+            if (_translationService is null || _credentialStore is null)
+            {
+                return DownloadJobCreateResult.Failure("当前未启用 LLM 字幕翻译。");
+            }
+
+            try
+            {
+                var settings = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
+                var profile = settings.LlmProfiles.FirstOrDefault(candidate => candidate.Id == translation.ProfileId);
+                if (profile is null)
+                {
+                    return DownloadJobCreateResult.Failure("所选 LLM 配置不存在，请重新选择。");
+                }
+
+                var normalizedProfile = LlmProfileValidation.Normalize(profile);
+                var profileErrors = LlmProfileValidation.Validate(normalizedProfile);
+                if (profileErrors.Count > 0)
+                {
+                    return DownloadJobCreateResult.Failure(
+                        $"所选 LLM 配置无效：{profileErrors.Values.First()}");
+                }
+
+                _ = VideoCaptionerExecutable.Resolve(settings.VideoCaptionerPath);
+                var apiKey = await _credentialStore.GetApiKeyAsync(normalizedProfile.Id, cancellationToken)
+                    .ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(apiKey))
+                {
+                    return DownloadJobCreateResult.Failure("所选 LLM 配置缺少 API Key，请先在“设置”中保存。");
+                }
+
+                var itemContext = await _jobRepository.GetItemContextAsync(playlistItemId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (itemContext is null || itemContext.Item.PlaylistId != playlistId)
+                {
+                    return DownloadJobCreateResult.Failure("无法创建任务：播放列表或视频不存在。");
+                }
+
+                var targetPath = TranslationFiles.GetChineseSubtitlePath(
+                    itemContext.Playlist.SubtitleDirectory,
+                    itemContext.Item.Code);
+                if (File.Exists(targetPath))
+                {
+                    return DownloadJobCreateResult.Failure("已存在中文字幕文件，不能创建翻译步骤，也不会覆盖已有字幕。");
+                }
+
+                if (!options.Transcribe)
+                {
+                    var sourcePath = TranscriptionFiles.GetEnglishSubtitlePath(
+                        itemContext.Playlist.SubtitleDirectory,
+                        itemContext.Item.Code);
+                    if (!File.Exists(sourcePath))
+                    {
+                        return DownloadJobCreateResult.Failure(
+                            $"未找到可翻译的英文字幕：{sourcePath}。请同时选择转录，或先准备该文件。");
+                    }
+                }
+
+                translationProfileId = normalizedProfile.Id;
+                translationProfileName = normalizedProfile.Name;
+                translationApiBase = normalizedProfile.ApiBase;
+                translationModel = normalizedProfile.Model;
+                translationBatchSize = normalizedProfile.BatchSize;
+                translationThreadCount = normalizedProfile.ThreadCount;
+                translationTargetLanguage = TranslationJobValidation.DefaultTargetLanguage;
+                translationPrompt = string.IsNullOrWhiteSpace(itemContext.Playlist.TranslationPromptTemplate)
+                    ? null
+                    : itemContext.Playlist.TranslationPromptTemplate;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                return DownloadJobCreateResult.Failure($"无法创建翻译任务：{exception.Message}");
+            }
+        }
+
         if (await _jobRepository.HasActiveJobAsync(playlistItemId, cancellationToken).ConfigureAwait(false))
         {
             return DownloadJobCreateResult.Failure("该视频已有排队中或进行中的任务。");
@@ -208,6 +320,14 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             TranscriptionUseBatched = options.Transcription.UseBatched,
             TranscriptionModel = options.Transcription.Model.Trim(),
             TranscriptionLanguage = options.Transcription.Language.Trim(),
+            TranslationProfileId = translationProfileId,
+            TranslationProfileName = translationProfileName,
+            TranslationApiBase = translationApiBase,
+            TranslationModel = translationModel,
+            TranslationBatchSize = translationBatchSize,
+            TranslationThreadCount = translationThreadCount,
+            TranslationTargetLanguage = translationTargetLanguage,
+            TranslationPrompt = translationPrompt,
             Status = DownloadJobStatus.Queued,
             CreatedAtUtc = _timeProvider.GetUtcNow()
         };
@@ -347,14 +467,44 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 return DownloadJobOperationResult.Failure("原任务没有可重试的步骤。");
             }
 
-            if (retryStages.Contains(JobStepType.Translate))
-            {
-                return DownloadJobOperationResult.Failure("LLM 翻译步骤尚未实现，无法重试该任务。");
-            }
-
             if (retryStages.Contains(JobStepType.Transcribe) && _transcriber is null)
             {
                 return DownloadJobOperationResult.Failure("当前未启用 faster-whisper 转录。");
+            }
+
+            if (retryStages.Contains(JobStepType.Translate))
+            {
+                if (_translationService is null || _credentialStore is null)
+                {
+                    return DownloadJobOperationResult.Failure("当前未启用 LLM 字幕翻译。");
+                }
+
+                try
+                {
+                    if (ValidateTranslationSnapshot(original) is { } snapshotError)
+                    {
+                        return DownloadJobOperationResult.Failure(snapshotError);
+                    }
+
+                    var settings = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
+                    _ = VideoCaptionerExecutable.Resolve(settings.VideoCaptionerPath);
+                    var apiKey = await _credentialStore.GetApiKeyAsync(
+                        original.TranslationProfileId!.Value,
+                        cancellationToken).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        return DownloadJobOperationResult.Failure(
+                            "原翻译任务使用的 API Key 已不存在，请重新配置后再创建任务。");
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    return DownloadJobOperationResult.Failure($"无法重试翻译任务：{exception.Message}");
+                }
             }
 
             var nextAttempt = Math.Max(
@@ -371,6 +521,14 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 TranscriptionUseBatched = original.TranscriptionUseBatched,
                 TranscriptionModel = original.TranscriptionModel,
                 TranscriptionLanguage = original.TranscriptionLanguage,
+                TranslationProfileId = original.TranslationProfileId,
+                TranslationProfileName = original.TranslationProfileName,
+                TranslationApiBase = original.TranslationApiBase,
+                TranslationModel = original.TranslationModel,
+                TranslationBatchSize = original.TranslationBatchSize,
+                TranslationThreadCount = original.TranslationThreadCount,
+                TranslationTargetLanguage = original.TranslationTargetLanguage,
+                TranslationPrompt = original.TranslationPrompt,
                 Status = DownloadJobStatus.Queued,
                 AttemptNumber = nextAttempt,
                 RetryOfJobId = original.Id,
@@ -460,6 +618,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     {
         _queue.Writer.TryComplete();
         _transcriptionQueue.Writer.TryComplete();
+        _translationQueue.Writer.TryComplete();
         _shutdown.Cancel();
         var workers = _workers;
         if (workers is not null)
@@ -491,13 +650,10 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 JobStepStatus.Interrupted or JobStepStatus.Skipped or JobStepStatus.Running);
             if (unfinishedStep?.StepType is JobStepType.Transcribe or JobStepType.Translate)
             {
-                var downloadCompleted = steps.Any(step =>
-                    step.StepType == JobStepType.Download && step.Status is JobStepStatus.Succeeded or JobStepStatus.SucceededWithWarning);
-                note = downloadCompleted
-                    ? unfinishedStep?.Status == JobStepStatus.Skipped
-                        ? "应用在任务完成前退出，下载步骤已完成，转录步骤尚未开始，任务已标记为中断。请重试。"
-                        : "应用在任务完成前退出，下载步骤已完成，但转录步骤已标记为中断。未确认字幕是否完整，请检查目标字幕或重试。"
-                    : "应用在任务完成前退出，转录任务已标记为中断。未确认字幕是否完整，请检查目标字幕或重试。";
+                var stageName = unfinishedStep.StepType == JobStepType.Translate ? "翻译" : "转录";
+                note = unfinishedStep.Status == JobStepStatus.Skipped
+                    ? $"应用在任务完成前退出，{stageName}步骤尚未开始，任务已标记为中断。请重试。"
+                    : $"应用在任务完成前退出，{stageName}步骤已标记为中断。未确认字幕是否完整，请检查目标字幕或重试。";
                 await _jobRepository.SetRecoveryNoteAsync(job.Id, note, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -806,8 +962,9 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 {
                     var following = allSteps.FirstOrDefault(step =>
                         step.Sequence > downloadStep.Sequence && step.Status == JobStepStatus.Queued);
-                    if (following?.StepType == JobStepType.Transcribe)
+                    if (following?.StepType is JobStepType.Transcribe or JobStepType.Translate)
                     {
+                        var nextStageName = following.StepType.ToString();
                         try
                         {
                             await _logWriter.AppendAsync(
@@ -816,7 +973,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                                 $"Completed: {finishedAt:O}{Environment.NewLine}" +
                                 $"Status: Succeeded{Environment.NewLine}" +
                                 $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
-                                $"Next step: Transcribe{Environment.NewLine}",
+                                $"Next step: {nextStageName}{Environment.NewLine}",
                                 CancellationToken.None).ConfigureAwait(false);
                         }
                         catch (Exception exception)
@@ -838,7 +995,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                             downloadStep.Complete(JobStepStatus.Succeeded, finishedAt, latest.ExitCode, null);
                             await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
                             NotifyPlaylistChanged(latest.PlaylistId);
-                            nextStage = JobStepType.Transcribe;
+                            nextStage = following.StepType;
                             advanced = true;
                         }
                     }
@@ -935,6 +1092,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             return;
         }
 
+        JobStepType? nextStage = null;
         try
         {
             var startedAt = _timeProvider.GetUtcNow();
@@ -1202,6 +1360,413 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     DownloadJobStatus.Cancelled => JobStepStatus.Cancelled,
                     _ => JobStepStatus.Failed
                 };
+                var following = transcriptionStep is null
+                    ? null
+                    : allSteps.FirstOrDefault(step =>
+                        step.Sequence > transcriptionStep.Sequence && step.Status == JobStepStatus.Queued);
+                var advanced = false;
+                if (latest.Status == DownloadJobStatus.Completed &&
+                    following?.StepType == JobStepType.Translate &&
+                    transcriptionStep is not null)
+                {
+                    try
+                    {
+                        await _logWriter.AppendAsync(
+                            logPath,
+                            $"Stage completed: Transcribe{Environment.NewLine}" +
+                            $"Completed: {finishedAt:O}{Environment.NewLine}" +
+                            $"Status: Succeeded{Environment.NewLine}" +
+                            $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
+                            $"Next step: Translate{Environment.NewLine}",
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.WriteLine($"Unable to append transcription stage footer: {exception}");
+                        latest.Status = DownloadJobStatus.Failed;
+                        latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
+                        finalStepStatus = JobStepStatus.Failed;
+                    }
+
+                    if (latest.Status == DownloadJobStatus.Completed)
+                    {
+                        latest.Status = DownloadJobStatus.Running;
+                        latest.FinishedAtUtc = null;
+                        latest.ErrorSummary = null;
+                        transcriptionStep.Complete(
+                            finalStepStatus,
+                            finishedAt,
+                            latest.ExitCode,
+                            warning);
+                        await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
+                        NotifyPlaylistChanged(latest.PlaylistId);
+                        nextStage = JobStepType.Translate;
+                        advanced = true;
+                    }
+                }
+
+                if (!advanced)
+                {
+                    try
+                    {
+                        await _logWriter.AppendAsync(
+                            logPath,
+                            $"Finished: {latest.FinishedAtUtc:O}{Environment.NewLine}" +
+                            $"Status: {latest.Status}{Environment.NewLine}" +
+                            $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
+                            (latest.TranscriptionOutputPath is null ? string.Empty : $"Subtitle: {latest.TranscriptionOutputPath}{Environment.NewLine}") +
+                            (warning is null ? string.Empty : $"Warning: {warning}{Environment.NewLine}") +
+                            (latest.ErrorSummary is null ? string.Empty : $"Error: {latest.ErrorSummary}{Environment.NewLine}"),
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.WriteLine($"Unable to append transcription footer: {exception}");
+                        if (latest.Status == DownloadJobStatus.Completed)
+                        {
+                            latest.Status = DownloadJobStatus.Failed;
+                            latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
+                            finalStepStatus = JobStepStatus.Failed;
+                        }
+                    }
+
+                    if (transcriptionStep is not null)
+                    {
+                        transcriptionStep.Complete(
+                            finalStepStatus,
+                            finishedAt,
+                            latest.ExitCode,
+                            failure ?? latest.ErrorSummary ?? warning);
+                    }
+
+                    foreach (var remaining in allSteps.Where(step =>
+                                 step.Id != transcriptionStep?.Id && step.Status == JobStepStatus.Queued))
+                    {
+                        remaining.Skip(
+                            finishedAt,
+                            latest.Status == DownloadJobStatus.Cancelled
+                                ? "任务已取消，未执行。"
+                                : "前序转录步骤未成功，未执行。");
+                    }
+
+                    await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
+                    NotifyPlaylistChanged(latest.PlaylistId);
+                }
+            }
+            finally
+            {
+                _transitionGate.Release();
+            }
+        }
+        finally
+        {
+            if (_runningJobs.TryGetValue(jobId, out var registered) &&
+                ReferenceEquals(registered, jobCancellation))
+            {
+                _runningJobs.TryRemove(jobId, out _);
+            }
+
+            jobCancellation.Dispose();
+        }
+
+        if (nextStage is { } stage)
+        {
+            await EnqueueStageAsync(jobId, stage, workerToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ProcessTranslationJobAsync(Guid jobId, CancellationToken workerToken)
+    {
+        var translationService = _translationService;
+        var credentialStore = _credentialStore;
+        var initial = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
+        if (initial is null || translationService is null || credentialStore is null ||
+            initial.Status is not (DownloadJobStatus.Queued or DownloadJobStatus.Running or DownloadJobStatus.CancelRequested))
+        {
+            return;
+        }
+
+        var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(workerToken);
+        if (!_runningJobs.TryAdd(jobId, jobCancellation))
+        {
+            jobCancellation.Dispose();
+            return;
+        }
+
+        try
+        {
+            var startedAt = _timeProvider.GetUtcNow();
+            DownloadJob? job;
+            JobStep? translationStep = null;
+            await _transitionGate.WaitAsync(workerToken).ConfigureAwait(false);
+            try
+            {
+                job = await _jobRepository.GetAsync(jobId, workerToken).ConfigureAwait(false);
+                if (job is null)
+                {
+                    return;
+                }
+
+                if (job.Status == DownloadJobStatus.CancelRequested)
+                {
+                    await CancelWaitingWorkflowAsync(job, workerToken).ConfigureAwait(false);
+                    return;
+                }
+
+                var steps = (await _jobRepository.GetStepsAsync(jobId, workerToken).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                if (job.Status is not (DownloadJobStatus.Queued or DownloadJobStatus.Running) ||
+                    steps.Any(step => step.Status == JobStepStatus.Running))
+                {
+                    return;
+                }
+
+                translationStep = steps.FirstOrDefault(step => step.Status == JobStepStatus.Queued);
+                if (translationStep?.StepType != JobStepType.Translate)
+                {
+                    return;
+                }
+
+                job.Status = DownloadJobStatus.Running;
+                if (job.StartedAtUtc is null)
+                {
+                    job.StartedAtUtc = startedAt;
+                }
+
+                job.FinishedAtUtc = null;
+                job.ProgressPercent = null;
+                job.EtaText = null;
+                job.ErrorSummary = null;
+                job.ExitCode = null;
+                job.TranslationOutputPath = null;
+                job.LogPath ??= _logWriter.GetLogPath(jobId);
+                translationStep.Begin(startedAt);
+                if (!await _jobRepository.UpdateAsync(job, steps, workerToken).ConfigureAwait(false))
+                {
+                    return;
+                }
+            }
+            finally
+            {
+                _transitionGate.Release();
+            }
+
+            NotifyPlaylistChanged(job.PlaylistId);
+            var logPath = job.LogPath!;
+            var jobToken = jobCancellation.Token;
+            SubtitleTranslationResult? result = null;
+            string? failure = null;
+            string? warning = null;
+            string? targetPath = null;
+            string? apiKey = null;
+            var skippedExistingSubtitle = false;
+            Exception? outputLogFailure = null;
+
+            try
+            {
+                await _logWriter.AppendAsync(
+                    logPath,
+                    $"Job ID: {job.Id}{Environment.NewLine}" +
+                    $"Attempt: {job.AttemptNumber}{Environment.NewLine}" +
+                    $"Tool: VideoCaptioner{Environment.NewLine}" +
+                    $"Started: {startedAt:O}{Environment.NewLine}" +
+                    $"Stage: Translate{Environment.NewLine}",
+                    jobToken).ConfigureAwait(false);
+
+                var context = await _jobRepository.GetContextAsync(jobId, jobToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("任务关联的播放列表或视频已不存在。");
+                var sourcePath = TranscriptionFiles.GetEnglishSubtitlePath(
+                    context.Playlist.SubtitleDirectory,
+                    context.Item.Code);
+                targetPath = TranslationFiles.GetChineseSubtitlePath(
+                    context.Playlist.SubtitleDirectory,
+                    context.Item.Code);
+                await _logWriter.AppendAsync(
+                    logPath,
+                    $"Video ID: {context.Video.ExternalId}{Environment.NewLine}" +
+                    $"Source subtitle: {sourcePath}{Environment.NewLine}" +
+                    $"Subtitle output: {targetPath}{Environment.NewLine}" +
+                    $"Options: {DescribeTranslationOptions(job)}{Environment.NewLine}",
+                    jobToken).ConfigureAwait(false);
+
+                if (File.Exists(targetPath))
+                {
+                    skippedExistingSubtitle = true;
+                    warning = "已存在中文字幕，未执行翻译。";
+                    await _logWriter.AppendAsync(
+                        logPath,
+                        $"Existing subtitle found: {targetPath}{Environment.NewLine}" +
+                        "Translation skipped; existing subtitle was not overwritten." + Environment.NewLine,
+                        jobToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    if (ValidateTranslationSnapshot(job) is { } snapshotError)
+                    {
+                        throw new InvalidOperationException(snapshotError);
+                    }
+
+                    if (!File.Exists(sourcePath))
+                    {
+                        throw new FileNotFoundException($"未找到待翻译的英文字幕：{sourcePath}", sourcePath);
+                    }
+
+                    var settings = await _settingsService.LoadAsync(jobToken).ConfigureAwait(false);
+                    var configuredExecutablePath = VideoCaptionerExecutable.Resolve(settings.VideoCaptionerPath);
+                    apiKey = await credentialStore.GetApiKeyAsync(
+                        job.TranslationProfileId!.Value,
+                        jobToken).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        throw new InvalidOperationException(
+                            "原翻译任务使用的 LLM API Key 不存在，请在“设置”中重新保存该配置的 API Key。");
+                    }
+
+                    var stagingDirectory = TranslationFiles.CreateStagingDirectory(job.Id);
+                    try
+                    {
+                        var request = new SubtitleTranslationRequest(
+                            job.Id,
+                            sourcePath,
+                            stagingDirectory,
+                            configuredExecutablePath,
+                            job.TranslationApiBase!,
+                            apiKey,
+                            job.TranslationModel!,
+                            job.TranslationBatchSize!.Value,
+                            job.TranslationThreadCount!.Value,
+                            job.TranslationPrompt,
+                            job.TranslationTargetLanguage ?? TranslationJobValidation.DefaultTargetLanguage);
+                        var outputChannel = Channel.CreateUnbounded<ProcessOutputLine>(
+                            new UnboundedChannelOptions
+                            {
+                                SingleReader = true,
+                                SingleWriter = false,
+                                AllowSynchronousContinuations = false
+                            });
+                        var outputPumpTask = PumpOutputToLogsAsync(outputChannel.Reader, logPath);
+                        try
+                        {
+                            result = await translationService.TranslateAsync(
+                                request,
+                                line => outputChannel.Writer.TryWrite(line),
+                                jobToken).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            outputChannel.Writer.TryComplete();
+                            outputLogFailure = await outputPumpTask.ConfigureAwait(false);
+                        }
+
+                        warning = result.WarningMessage;
+                        if (!result.IsSuccess)
+                        {
+                            failure = result.ErrorMessage ?? "VideoCaptioner 字幕翻译失败。";
+                        }
+                        else if (string.IsNullOrWhiteSpace(result.StagedOutputPath) ||
+                                 !File.Exists(result.StagedOutputPath))
+                        {
+                            failure = "VideoCaptioner 翻译报告成功，但没有找到可用的结果字幕。";
+                        }
+                        else if (File.Exists(targetPath))
+                        {
+                            skippedExistingSubtitle = true;
+                            warning = CombineMessages(
+                                warning,
+                                "中文字幕在翻译期间出现，未覆盖已有文件。");
+                        }
+                        else
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                            File.Move(result.StagedOutputPath, targetPath, overwrite: false);
+                        }
+                    }
+                    finally
+                    {
+                        TranslationFiles.TryDeleteStagingDirectory(job.Id);
+                    }
+                }
+
+                if (result is not null)
+                {
+                    await AppendTranslationSummaryAsync(logPath, result).ConfigureAwait(false);
+                }
+
+                if (outputLogFailure is not null && failure is null)
+                {
+                    failure = $"写入运行日志失败：{outputLogFailure.Message}";
+                }
+            }
+            catch (OperationCanceledException) when (workerToken.IsCancellationRequested)
+            {
+                // Application shutdown: leave Running / CancelRequested for startup recovery.
+                throw;
+            }
+            catch (OperationCanceledException) when (jobCancellation.IsCancellationRequested)
+            {
+                // User cancellation is finalized below.
+            }
+            catch (Exception exception)
+            {
+                failure = exception.Message;
+            }
+
+            if (!string.IsNullOrWhiteSpace(apiKey))
+            {
+                failure = failure is null ? null : SensitiveTextRedactor.Redact(failure, apiKey);
+                warning = warning is null ? null : SensitiveTextRedactor.Redact(warning, apiKey);
+            }
+
+            await _transitionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                var latest = await _jobRepository.GetAsync(jobId, CancellationToken.None).ConfigureAwait(false) ?? job;
+                var canceled = jobCancellation.IsCancellationRequested ||
+                               latest.Status == DownloadJobStatus.CancelRequested;
+                var finishedAt = _timeProvider.GetUtcNow();
+                var allSteps = (await _jobRepository.GetStepsAsync(jobId, CancellationToken.None).ConfigureAwait(false))
+                    .OrderBy(step => step.Sequence)
+                    .ToList();
+                translationStep = allSteps.FirstOrDefault(step => step.Id == translationStep!.Id) ?? translationStep;
+                if (translationStep is not null && !allSteps.Contains(translationStep))
+                {
+                    allSteps.Add(translationStep);
+                }
+
+                latest.FinishedAtUtc = finishedAt;
+                latest.EtaText = null;
+                latest.ProgressPercent = null;
+                latest.LogPath = logPath;
+                latest.ExitCode = skippedExistingSubtitle ? 0 : result?.ExitCode;
+                latest.TranslationOutputPath = failure is null && targetPath is not null ? targetPath : null;
+
+                if (canceled)
+                {
+                    latest.Status = DownloadJobStatus.Cancelled;
+                    latest.ErrorSummary = "用户已取消任务。";
+                }
+                else if (failure is not null || (!skippedExistingSubtitle && result is not { IsSuccess: true }))
+                {
+                    latest.Status = DownloadJobStatus.Failed;
+                    latest.ErrorSummary = Truncate(
+                        failure ?? result?.ErrorMessage ?? "VideoCaptioner 字幕翻译失败。",
+                        1800);
+                }
+                else
+                {
+                    latest.Status = DownloadJobStatus.Completed;
+                    latest.ErrorSummary = null;
+                }
+
+                var finalWarning = latest.Status == DownloadJobStatus.Completed ? warning : null;
+                var finalStepStatus = latest.Status switch
+                {
+                    DownloadJobStatus.Completed when finalWarning is not null => JobStepStatus.SucceededWithWarning,
+                    DownloadJobStatus.Completed => JobStepStatus.Succeeded,
+                    DownloadJobStatus.Cancelled => JobStepStatus.Cancelled,
+                    _ => JobStepStatus.Failed
+                };
                 try
                 {
                     await _logWriter.AppendAsync(
@@ -1209,39 +1774,40 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                         $"Finished: {latest.FinishedAtUtc:O}{Environment.NewLine}" +
                         $"Status: {latest.Status}{Environment.NewLine}" +
                         $"Exit code: {latest.ExitCode?.ToString() ?? "none"}{Environment.NewLine}" +
-                        (latest.TranscriptionOutputPath is null ? string.Empty : $"Subtitle: {latest.TranscriptionOutputPath}{Environment.NewLine}") +
-                        (warning is null ? string.Empty : $"Warning: {warning}{Environment.NewLine}") +
+                        (latest.TranslationOutputPath is null ? string.Empty : $"Subtitle: {latest.TranslationOutputPath}{Environment.NewLine}") +
+                        (finalWarning is null ? string.Empty : $"Warning: {finalWarning}{Environment.NewLine}") +
                         (latest.ErrorSummary is null ? string.Empty : $"Error: {latest.ErrorSummary}{Environment.NewLine}"),
                         CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception exception)
                 {
-                    Debug.WriteLine($"Unable to append transcription footer: {exception}");
+                    Debug.WriteLine($"Unable to append translation footer: {exception}");
                     if (latest.Status == DownloadJobStatus.Completed)
                     {
                         latest.Status = DownloadJobStatus.Failed;
                         latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
                         finalStepStatus = JobStepStatus.Failed;
+                        finalWarning = null;
                     }
                 }
 
-                if (transcriptionStep is not null)
+                if (translationStep is not null)
                 {
-                    transcriptionStep.Complete(
+                    translationStep.Complete(
                         finalStepStatus,
-                        latest.FinishedAtUtc.Value,
+                        finishedAt,
                         latest.ExitCode,
-                        failure ?? latest.ErrorSummary ?? warning);
+                        failure ?? latest.ErrorSummary ?? finalWarning);
                 }
 
                 foreach (var remaining in allSteps.Where(step =>
-                             step.Id != transcriptionStep?.Id && step.Status == JobStepStatus.Queued))
+                             step.Id != translationStep?.Id && step.Status == JobStepStatus.Queued))
                 {
                     remaining.Skip(
                         finishedAt,
                         latest.Status == DownloadJobStatus.Cancelled
                             ? "任务已取消，未执行。"
-                            : "前序转录步骤未成功，未执行。");
+                            : "前序翻译步骤未成功，未执行。");
                 }
 
                 await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
@@ -1465,6 +2031,24 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         }
     }
 
+    private async Task AppendTranslationSummaryAsync(string logPath, SubtitleTranslationResult result)
+    {
+        try
+        {
+            await _logWriter.AppendAsync(
+                logPath,
+                $"Duration: {result.Duration}{Environment.NewLine}" +
+                $"Retried batches: {result.RetriedBatchCount}{Environment.NewLine}" +
+                $"Fallback cues: {result.FallbackCueCount}{Environment.NewLine}" +
+                $"Repaired timecodes: {result.RepairedTimecodeCount}{Environment.NewLine}",
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Unable to append translation summary to job log {logPath}: {exception}");
+        }
+    }
+
     private void NotifyPlaylistChanged(Guid playlistId)
     {
         var handlers = PlaylistChanged;
@@ -1516,6 +2100,11 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 await _transcriptionQueue.Writer.WriteAsync(jobId, cancellationToken).ConfigureAwait(false);
                 break;
             case JobStepType.Transcribe:
+                break;
+            case JobStepType.Translate when _translationService is not null:
+                await _translationQueue.Writer.WriteAsync(jobId, cancellationToken).ConfigureAwait(false);
+                break;
+            case JobStepType.Translate:
                 break;
             default:
                 throw new NotSupportedException($"任务步骤 {stage} 尚未实现，无法加入执行队列。");
@@ -1581,7 +2170,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         {
             JobStepType.Download => "yt-dlp",
             JobStepType.Transcribe => "faster-whisper-xxl",
-            JobStepType.Translate => "llm",
+            JobStepType.Translate => "VideoCaptioner",
             _ => stepType.ToString()
         }
     };
@@ -1599,6 +2188,46 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         $"sentence=true, vad_filter={job.TranscriptionVadFilter}, vad_method=silero_v5_fw, " +
         $"batched={job.TranscriptionUseBatched}, beam_size=5, best_of=5, temperature=0, " +
         $"condition_on_previous_text=true";
+
+    private static string DescribeTranslationOptions(DownloadJob job) =>
+        $"profile={job.TranslationProfileName ?? "unknown"}, model={job.TranslationModel ?? "unknown"}, " +
+        $"targetLanguage={job.TranslationTargetLanguage ?? TranslationJobValidation.DefaultTargetLanguage}, " +
+        $"batchSize={job.TranslationBatchSize?.ToString() ?? "unknown"}, " +
+        $"threadCount={job.TranslationThreadCount?.ToString() ?? "unknown"}, " +
+        $"customPrompt={(string.IsNullOrWhiteSpace(job.TranslationPrompt) ? "false" : "true")}";
+
+    private static string? ValidateTranslationSnapshot(DownloadJob job)
+    {
+        if (job.TranslationProfileId is not { } profileId || profileId == Guid.Empty)
+        {
+            return "翻译任务缺少有效的 LLM 配置快照。";
+        }
+
+        if (string.IsNullOrWhiteSpace(job.TranslationApiBase) ||
+            string.IsNullOrWhiteSpace(job.TranslationModel))
+        {
+            return "翻译任务缺少 LLM API 地址或模型快照。";
+        }
+
+        if (LlmProfileValidation.ValidateApiBase(job.TranslationApiBase) is { } apiBaseError)
+        {
+            return $"翻译任务的 API 地址快照无效：{apiBaseError}";
+        }
+
+        if (job.TranslationBatchSize is not (>= LlmProfileValidation.MinBatchSize and <= LlmProfileValidation.MaxBatchSize) ||
+            job.TranslationThreadCount is not (>= LlmProfileValidation.MinThreadCount and <= LlmProfileValidation.MaxThreadCount))
+        {
+            return "翻译任务的批处理大小或线程数快照无效。";
+        }
+
+        return null;
+    }
+
+    private static string? CombineMessages(params string?[] messages)
+    {
+        var parts = messages.Where(message => !string.IsNullOrWhiteSpace(message)).Select(message => message!.Trim()).ToList();
+        return parts.Count == 0 ? null : string.Join(" ", parts);
+    }
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength] + "…";

@@ -8,7 +8,9 @@ using DioriteManager.Application.Settings;
 using DioriteManager.Application.Synchronization;
 using DioriteManager.Application.Thumbnails;
 using DioriteManager.Application.Transcription;
+using DioriteManager.Application.Translation;
 using DioriteManager.Infrastructure.Processes;
+using DioriteManager.Infrastructure.Security;
 using DioriteManager.Infrastructure.Backups;
 using DioriteManager.Infrastructure.Downloads;
 using DioriteManager.Infrastructure.Logging;
@@ -17,6 +19,7 @@ using DioriteManager.Infrastructure.Settings;
 using DioriteManager.Infrastructure.Thumbnails;
 using DioriteManager.Infrastructure.Tools;
 using DioriteManager.Infrastructure.Transcription;
+using DioriteManager.Infrastructure.Translation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,6 +72,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IYtDlpVideoMetadataProbe>(provider => provider.GetRequiredService<YtDlpAdapter>());
         services.AddSingleton<IYtDlpDownloader, YtDlpDownloader>();
         services.AddSingleton<IFasterWhisperTranscriber, FasterWhisperAdapter>();
+        services.AddSingleton<ILlmCredentialStore, WindowsLlmCredentialStore>();
+        services.AddSingleton<IVideoCaptionerExecutor, VideoCaptionerExecutor>();
+        services.AddSingleton<ISubtitleTranslationService, SubtitleTranslationService>();
         services.AddSingleton<IJobLogWriter>(_ => new FileJobLogWriter(appDataDirectory));
         services.AddSingleton<IJobLogReader, FileJobLogReader>();
         services.AddSingleton<IThumbnailDownloader>(_ =>

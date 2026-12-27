@@ -457,7 +457,8 @@ public sealed partial class MainPageViewModel : ObservableObject
             playlist.WorkingDirectory,
             playlist.SubtitleDirectory,
             item.Code,
-            item.ExternalId);
+            item.ExternalId,
+            Settings.GetTranslationProfileOptions());
     }
 
     public EditVideoMetadataViewModel CreateVideoMetadataEditor(PlaylistVideoRowViewModel item)

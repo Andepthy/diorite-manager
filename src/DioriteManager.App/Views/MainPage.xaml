@@ -1010,6 +1010,16 @@
                         TextTrimming="CharacterEllipsis"
                         ToolTipService.ToolTip="{x:Bind ErrorSummary, Mode=OneWay}" />
 
+                      <TextBlock
+                        Text="{x:Bind WarningSummary, Mode=OneWay}"
+                        Visibility="{x:Bind HasWarningSummary, Mode=OneWay}"
+                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        TextWrapping="Wrap"
+                        MaxLines="2"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind WarningSummary, Mode=OneWay}" />
+
                       <StackPanel
                         Spacing="4"
                         Visibility="{x:Bind ShowProgress, Mode=OneWay}">
@@ -1190,6 +1200,118 @@
                     Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                     TextWrapping="Wrap"
                     Style="{StaticResource CaptionTextBlockStyle}" />
+                </StackPanel>
+              </Border>
+
+              <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="14">
+                <StackPanel Spacing="4">
+                  <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="220" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <FontIcon Glyph="&#xE8C1;" FontSize="16" />
+                      <TextBlock Text="VideoCaptioner 位置" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBox
+                      Grid.Column="1"
+                      Text="{x:Bind ViewModel.Settings.VideoCaptionerPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                      PlaceholderText="留空则从 PATH 调用"
+                      AutomationProperties.Name="VideoCaptioner 位置" />
+                    <Button
+                      Grid.Column="2"
+                      Content="浏览..."
+                      Command="{x:Bind ViewModel.Settings.BrowseVideoCaptionerCommand}"
+                      AutomationProperties.Name="浏览 VideoCaptioner 位置" />
+                  </Grid>
+                  <TextBlock
+                    Text="{x:Bind ViewModel.Settings.VideoCaptionerPathError, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.Settings.HasVideoCaptionerPathError, Mode=OneWay}"
+                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                    TextWrapping="Wrap"
+                    Style="{StaticResource CaptionTextBlockStyle}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel Spacing="10">
+              <TextBlock Text="字幕翻译" Style="{StaticResource SubtitleTextBlockStyle}" />
+              <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="14">
+                <StackPanel Spacing="10">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="LLM 配置" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock
+                      Text="配置会保存 API 地址、模型、批处理大小、线程数和 API Key；创建翻译任务时从中选择。"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                      Style="{StaticResource CaptionTextBlockStyle}"
+                      TextWrapping="Wrap" />
+                  </StackPanel>
+                  <ItemsControl ItemsSource="{x:Bind ViewModel.Settings.LlmProfiles}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:LlmProfileListItemViewModel">
+                        <Border
+                          Padding="0,8"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                          BorderThickness="0,0,0,1">
+                          <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                              <TextBlock
+                                Text="{x:Bind Name}"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                TextTrimming="CharacterEllipsis" />
+                              <TextBlock
+                                Text="{x:Bind Summary}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel
+                              Grid.Column="1"
+                              Orientation="Horizontal"
+                              Spacing="8"
+                              VerticalAlignment="Center">
+                              <Button
+                                Content="编辑"
+                                Tag="{x:Bind}"
+                                Click="OnEditLlmProfileClick"
+                                AutomationProperties.Name="编辑 LLM 配置" />
+                              <Button
+                                Content="删除"
+                                Tag="{x:Bind}"
+                                Click="OnDeleteLlmProfileClick"
+                                AutomationProperties.Name="删除 LLM 配置" />
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock
+                    Text="还没有 LLM 配置。"
+                    Visibility="{x:Bind ViewModel.Settings.HasNoLlmProfiles, Mode=OneWay}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}" />
+                  <Button
+                    Content="添加配置"
+                    Click="OnAddLlmProfileClick"
+                    HorizontalAlignment="Left"
+                    AutomationProperties.Name="添加 LLM 配置" />
                 </StackPanel>
               </Border>
             </StackPanel>

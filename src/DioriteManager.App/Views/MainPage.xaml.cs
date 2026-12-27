@@ -855,6 +855,52 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnAddLlmProfileClick(object sender, RoutedEventArgs e) =>
+        await ShowLlmProfileEditorAsync(null);
+
+    private async void OnEditLlmProfileClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: LlmProfileListItemViewModel profile })
+        {
+            await ShowLlmProfileEditorAsync(profile.Id);
+        }
+    }
+
+    private async Task ShowLlmProfileEditorAsync(Guid? profileId)
+    {
+        var editor = ViewModel.Settings.CreateLlmProfileEditor(profileId);
+        var dialog = new LlmProfileEditorDialog(editor)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+        await dialog.ShowAsync();
+    }
+
+    private async void OnDeleteLlmProfileClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: LlmProfileListItemViewModel profile })
+        {
+            return;
+        }
+
+        var confirmed = await ConfirmDestructiveActionAsync(
+            "删除 LLM 配置",
+            "此操作不可撤销，将删除该配置和 Windows 凭据管理器中保存的 API Key。",
+            $"确定删除 LLM 配置“{profile.Name}”吗？\n已创建或重试中的任务如果仍引用该配置，会因缺少 API Key 而失败。",
+            "删除");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        var result = await ViewModel.Settings.DeleteLlmProfileAsync(profile.Id);
+        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.GeneralError))
+        {
+            ViewModel.ShowError(result.GeneralError);
+        }
+    }
+
     private async void OnImportBackupClick(object sender, RoutedEventArgs e)
     {
         await ViewModel.ImportBackupAsync();

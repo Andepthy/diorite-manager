@@ -16,6 +16,10 @@ public sealed record AppSettings
 
     public string? FasterWhisperPath { get; init; }
 
+    public string? VideoCaptionerPath { get; init; }
+
+    public LlmTranslationProfile[] LlmProfiles { get; init; } = [];
+
     public AppThemePreference Theme { get; init; } = AppThemePreference.System;
 
     public static AppSettings Default { get; } = new();
@@ -39,6 +43,7 @@ public static class SettingsValidation
 {
     public const string YtDlpPathField = "YtDlpPath";
     public const string FasterWhisperPathField = "FasterWhisperPath";
+    public const string VideoCaptionerPathField = "VideoCaptionerPath";
     public const int MaxPathLength = 1024;
 
     public static AppSettings Normalize(AppSettings settings)
@@ -47,7 +52,13 @@ public static class SettingsValidation
         return settings with
         {
             YtDlpPath = NormalizeOptionalPath(settings.YtDlpPath),
-            FasterWhisperPath = NormalizeOptionalPath(settings.FasterWhisperPath)
+            FasterWhisperPath = NormalizeOptionalPath(settings.FasterWhisperPath),
+            VideoCaptionerPath = NormalizeOptionalPath(settings.VideoCaptionerPath),
+            LlmProfiles = settings.LlmProfiles is null
+                ? []
+                : settings.LlmProfiles
+                    .Select(LlmProfileValidation.Normalize)
+                    .ToArray()
         };
     }
 
@@ -64,6 +75,11 @@ public static class SettingsValidation
         if (ValidateToolPath(settings.FasterWhisperPath, "faster-whisper-xxl") is { } whisperError)
         {
             errors[FasterWhisperPathField] = whisperError;
+        }
+
+        if (ValidateToolPath(settings.VideoCaptionerPath, "VideoCaptioner") is { } captionerError)
+        {
+            errors[VideoCaptionerPathField] = captionerError;
         }
 
         return errors;

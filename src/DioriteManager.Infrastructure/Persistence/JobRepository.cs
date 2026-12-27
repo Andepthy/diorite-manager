@@ -131,6 +131,28 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         return new DownloadJobContext(job, playlist, item, item.Video);
     }
 
+    public async Task<PlaylistItemContext?> GetItemContextAsync(
+        Guid playlistItemId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var item = await dbContext.PlaylistItems
+            .AsNoTracking()
+            .Include(candidate => candidate.Video)
+            .FirstOrDefaultAsync(candidate => candidate.Id == playlistItemId, cancellationToken)
+            .ConfigureAwait(false);
+        if (item?.Video is null)
+        {
+            return null;
+        }
+
+        var playlist = await dbContext.Playlists
+            .AsNoTracking()
+            .FirstOrDefaultAsync(candidate => candidate.Id == item.PlaylistId, cancellationToken)
+            .ConfigureAwait(false);
+        return playlist is null ? null : new PlaylistItemContext(playlist, item, item.Video);
+    }
+
     public async Task<IReadOnlyList<DownloadJob>> GetQueuedAsync(CancellationToken cancellationToken = default)
     {
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -247,6 +269,15 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         existing.TranscriptionModel = job.TranscriptionModel;
         existing.TranscriptionLanguage = job.TranscriptionLanguage;
         existing.TranscriptionOutputPath = job.TranscriptionOutputPath;
+        existing.TranslationProfileId = job.TranslationProfileId;
+        existing.TranslationProfileName = job.TranslationProfileName;
+        existing.TranslationApiBase = job.TranslationApiBase;
+        existing.TranslationModel = job.TranslationModel;
+        existing.TranslationBatchSize = job.TranslationBatchSize;
+        existing.TranslationThreadCount = job.TranslationThreadCount;
+        existing.TranslationTargetLanguage = job.TranslationTargetLanguage;
+        existing.TranslationPrompt = job.TranslationPrompt;
+        existing.TranslationOutputPath = job.TranslationOutputPath;
         existing.ProgressPercent = job.ProgressPercent;
         existing.EtaText = job.EtaText;
         existing.ErrorSummary = job.ErrorSummary;

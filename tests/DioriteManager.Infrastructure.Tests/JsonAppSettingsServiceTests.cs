@@ -28,19 +28,40 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
         {
             YtDlpPath = "C:\\Tools\\yt-dlp.exe",
             FasterWhisperPath = null,
+            VideoCaptionerPath = "C:\\Tools\\VideoCaptioner.exe",
+            LlmProfiles =
+            [
+                new LlmTranslationProfile
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "DeepSeek",
+                    ApiBase = "https://api.deepseek.com/v1",
+                    Model = "deepseek-chat",
+                    BatchSize = 30,
+                    ThreadCount = 7
+                }
+            ],
             Theme = AppThemePreference.Dark
         };
 
         await service.SaveAsync(first);
         var loaded = await service.LoadAsync();
 
-        Assert.Equal(first, loaded);
+        Assert.Equal(first.YtDlpPath, loaded.YtDlpPath);
+        Assert.Equal(first.FasterWhisperPath, loaded.FasterWhisperPath);
+        Assert.Equal(first.VideoCaptionerPath, loaded.VideoCaptionerPath);
+        Assert.Equal(first.Theme, loaded.Theme);
+        Assert.Equal(first.LlmProfiles, loaded.LlmProfiles);
+        var savedJson = await File.ReadAllTextAsync(settingsPath);
+        Assert.DoesNotContain("apiKey", savedJson, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(Directory.GetFiles(_tempDirectory, "*.tmp"));
 
         var second = first with { Theme = AppThemePreference.Light, FasterWhisperPath = null };
         await service.SaveAsync(second);
 
-        Assert.Equal(second, await service.LoadAsync());
+        var reloaded = await service.LoadAsync();
+        Assert.Equal(second.Theme, reloaded.Theme);
+        Assert.Equal(second.LlmProfiles, reloaded.LlmProfiles);
         Assert.Empty(Directory.GetFiles(_tempDirectory, "*.tmp"));
     }
 

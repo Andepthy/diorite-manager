@@ -1,0 +1,83 @@
+using System.Text.Json;
+using DioriteManager.Application.Processes;
+using DioriteManager.Application.Translation;
+
+namespace DioriteManager.Application.Tests;
+
+public sealed class SubtitleTranslationServiceTests : IDisposable
+{
+    private readonly string _root =
+        Path.Combine(Path.GetTempPath(), $"diorite-translation-service-tests-{Guid.NewGuid():N}");
+
+    [Fact]
+    public async Task TranslateAsync_WritesValidatedStagedSrtAndRedactsApiKeyFromLogs()
+    {
+        Directory.CreateDirectory(_root);
+        var sourcePath = Path.Combine(_root, "source.srt");
+        File.WriteAllText(sourcePath, "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+        const string secret = "test-secret-key";
+        var executor = new FakeExecutor(request =>
+        {
+            var json = JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["1"] = new
+                {
+                    start_time = 0,
+                    end_time = 1000,
+                    original_subtitle = "Hello",
+                    translated_subtitle = "你好"
+                }
+            });
+            File.WriteAllText(request.OutputJsonPath, json);
+            return new VideoCaptionerExecutionResult(true, 0, string.Empty, string.Empty, TimeSpan.Zero, null);
+        }, $"Authorization: Bearer {secret}");
+        var service = new SubtitleTranslationService(executor);
+        var lines = new List<ProcessOutputLine>();
+
+        var result = await service.TranslateAsync(
+            new SubtitleTranslationRequest(
+                Guid.NewGuid(),
+                sourcePath,
+                Path.Combine(_root, "stage"),
+                "VideoCaptioner.exe",
+                "https://api.example.test/v1",
+                secret,
+                "test-model",
+                20,
+                4,
+                null,
+                "zh-Hans"),
+            lines.Add);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.NotNull(result.StagedOutputPath);
+        var output = await File.ReadAllTextAsync(result.StagedOutputPath!);
+        Assert.Contains("你好", output);
+        Assert.Contains("00:00:00,000 --> 00:00:01,000", output);
+        Assert.DoesNotContain(secret, output);
+        Assert.Contains(lines, line => line.Text.Contains("Authorization: Bearer ***", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Text.Contains(secret, StringComparison.Ordinal));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+    }
+
+    private sealed class FakeExecutor(
+        Func<VideoCaptionerExecutionRequest, VideoCaptionerExecutionResult> handler,
+        string logLine) : IVideoCaptionerExecutor
+    {
+        public Task<VideoCaptionerExecutionResult> ExecuteAsync(
+            VideoCaptionerExecutionRequest request,
+            Action<ProcessOutputLine>? onOutputLine = null,
+            CancellationToken cancellationToken = default)
+        {
+            onOutputLine?.Invoke(new ProcessOutputLine(ProcessOutputChannel.StandardError, logLine));
+            return Task.FromResult(handler(request));
+        }
+    }
+}

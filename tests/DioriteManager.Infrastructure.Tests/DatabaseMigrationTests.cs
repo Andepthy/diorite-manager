@@ -152,13 +152,42 @@ public sealed class DatabaseMigrationTests : IDisposable
                 FinishedAtUtc = now.AddSeconds(5)
             });
             // The test seeds with the current EF model while the physical schema is at an
-            // older migration. Temporarily provide the newest owned-option column so the
+            // older migration. Temporarily provide the newest mapped columns so the
             // insert succeeds, then remove it to restore the pre-migration schema.
-            await context.Database.ExecuteSqlRawAsync(
-                "ALTER TABLE DownloadJobs ADD COLUMN Options_KeepIntermediateFiles INTEGER NOT NULL DEFAULT 0;");
+            var newerColumns = new[]
+            {
+                "ALTER TABLE DownloadJobs ADD COLUMN Options_KeepIntermediateFiles INTEGER NOT NULL DEFAULT 0;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationProfileId TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationProfileName TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationApiBase TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationModel TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationBatchSize INTEGER NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationThreadCount INTEGER NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationTargetLanguage TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationPrompt TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationOutputPath TEXT NULL;"
+            };
+            foreach (var statement in newerColumns)
+            {
+                await context.Database.ExecuteSqlRawAsync(statement);
+            }
             await context.SaveChangesAsync();
-            await context.Database.ExecuteSqlRawAsync(
-                "ALTER TABLE DownloadJobs DROP COLUMN Options_KeepIntermediateFiles;");
+            foreach (var statement in new[]
+                     {
+                         "ALTER TABLE DownloadJobs DROP COLUMN Options_KeepIntermediateFiles;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationProfileId;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationProfileName;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationApiBase;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationModel;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationBatchSize;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationThreadCount;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationTargetLanguage;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationPrompt;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationOutputPath;"
+                     })
+            {
+                await context.Database.ExecuteSqlRawAsync(statement);
+            }
         }
 
         await using (var context = await factory.CreateDbContextAsync())
