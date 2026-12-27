@@ -80,7 +80,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string LlmThreadCountText => Math.Round(LlmThreadCount).ToString("0");
     public bool HasLlmProfiles => LlmProfiles.Count > 0;
     public bool HasNoLlmProfiles => LlmProfiles.Count == 0;
-    public string AboutVersionText => "Diorite Manager 1.0.9";
+    public string AboutVersionText => "Diorite Manager 1.1.0";
     public string AboutCopyrightText => "© 2026 Andepthy. 保留所有权利。";
 
     /// <summary>Requests the window's error notification. Routine saves stay silent.</summary>
