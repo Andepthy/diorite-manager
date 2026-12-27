@@ -3,6 +3,7 @@ using DioriteManager.Application.Downloads;
 using DioriteManager.Application.Jobs;
 using DioriteManager.Application.Processes;
 using DioriteManager.Application.Settings;
+using DioriteManager.Application.Subtitles;
 using DioriteManager.Application.Transcription;
 using DioriteManager.Core.Abstractions;
 using DioriteManager.Core.Jobs;
@@ -578,6 +579,50 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
         Assert.False(Directory.Exists(Path.Combine(
             Path.GetTempPath(), "DioriteManager", "transcription", created.JobId.ToString("N"))));
+    }
+
+    [Fact]
+    public async Task InitializeAsync_RepairsZeroDurationCueBeforePublishingSrt()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var transcriber = new StubTranscriber((request, _, _) =>
+        {
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(
+                outputPath,
+                "1\n00:00:00,000 --> 00:00:01,000\nOne\n\n" +
+                "2\n00:00:02,000 --> 00:00:02,000\nZero\n\n" +
+                "3\n00:00:03,000 --> 00:00:04,000\nThree\n");
+            return Task.FromResult(new FasterWhisperTranscriptionResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, null, outputPath));
+        });
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader(),
+            new MemoryLogWriter(),
+            transcriber);
+        await service.InitializeAsync();
+
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            TranscriptionOnly(new TranscriptionJobOptions()));
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed));
+        var saved = SrtParser.Parse(await File.ReadAllTextAsync(workspace.TargetSubtitlePath));
+        var zero = saved.Cues[1];
+        Assert.Equal(TimeSpan.FromMilliseconds(1900), zero.Start);
+        Assert.Equal(TimeSpan.FromMilliseconds(2100), zero.End);
+        Assert.Equal("Zero", zero.Text);
+        var step = Assert.Single(await repository.GetStepsAsync(created.JobId));
+        Assert.Equal(JobStepStatus.Succeeded, step.Status);
     }
 
     [Fact]

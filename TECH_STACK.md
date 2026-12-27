@@ -148,7 +148,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 
 每个 Adapter 负责把具体工具的参数、输出格式、进度格式和退出代码转换成应用内部统一的事件和结果；UI 不应直接解析 yt-dlp 或 faster-whisper 的原始输出。
 
-当前已落地 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON、可用格式探测、单个视频完整元数据探测）、`YtDlpDownloader`（下载参数、进度行、输出类别检查）、`DownloadOutputInspector`、`FasterWhisperAdapter`（转录参数、输出 SRT 校验、已知崩溃退出容错）与 `SrtParser`（转录结果的内部结构校验，不提供应用内字幕预览）；其余 Adapter 是预留。`VideoMetadataService` 按需调用元数据探测，保存原始说明、发布日期、章节，并支持视频简介模板渲染。创建任务时先解析真实 `formats` 的 codec 家族、分辨率 / fps、码率、容器及 `filesize` / `filesize_approx` 下载大小，质量下拉仅展示分辨率 / 码率 / 下载大小（不显示容器扩展名与 format_id）；再由用户选择并持久化精确 `format_id`，下载用这些 id 组装 `-f <videoId>+<audioId>`，可选 `-k` 保留合并前中间文件。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；faster-whisper-xxl 自带的运行依赖也由该工具负责。未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
+当前已落地 yt-dlp 相关的 `YtDlpAdapter`（播放列表 JSON、可用格式探测、单个视频完整元数据探测）、`YtDlpDownloader`（下载参数、进度行、输出类别检查）、`DownloadOutputInspector`、`FasterWhisperAdapter`（转录参数、输出 SRT 校验、已知崩溃退出容错）与 `SrtParser`（转录结果的零时长字幕规范化与内部结构校验，不提供应用内字幕预览）；其余 Adapter 是预留。`VideoMetadataService` 按需调用元数据探测，保存原始说明、发布日期、章节，并支持视频简介模板渲染。创建任务时先解析真实 `formats` 的 codec 家族、分辨率 / fps、码率、容器及 `filesize` / `filesize_approx` 下载大小，质量下拉仅展示分辨率 / 码率 / 下载大小（不显示容器扩展名与 format_id）；再由用户选择并持久化精确 `format_id`，下载用这些 id 组装 `-f <videoId>+<audioId>`，可选 `-k` 保留合并前中间文件。yt-dlp 的音视频合并、缩略图转 PNG 等后处理由 yt-dlp 自身完成，Diorite Manager 不直接调用或配置 FFmpeg；faster-whisper-xxl 自带的运行依赖也由该工具负责。未来仅在应用自身需要直接处理媒体时再引入 `FfmpegAdapter` 与路径设置。
 
 进程执行必须遵循：
 
