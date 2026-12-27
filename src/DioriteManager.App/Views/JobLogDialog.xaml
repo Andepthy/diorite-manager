@@ -33,22 +33,6 @@
       Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}" />
 
     <StackPanel Grid.Row="1" Spacing="8">
-      <StackPanel
-        Orientation="Horizontal"
-        Spacing="8"
-        Visibility="{x:Bind ViewModel.ShowLiveNotice, Mode=OneWay}">
-        <ProgressRing
-          Width="14"
-          Height="14"
-          IsActive="{x:Bind ViewModel.IsLive, Mode=OneWay}"
-          VerticalAlignment="Center" />
-        <TextBlock
-          Text="任务运行中，日志会自动更新"
-          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-          Style="{StaticResource CaptionTextBlockStyle}"
-          VerticalAlignment="Center" />
-      </StackPanel>
-
       <Border
         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
