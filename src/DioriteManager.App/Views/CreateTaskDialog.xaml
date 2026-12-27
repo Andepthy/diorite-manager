@@ -8,6 +8,7 @@
   Title="创建任务"
   PrimaryButtonText="创建"
   CloseButtonText="取消"
+  CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
   DefaultButton="Primary"
   CornerRadius="10"
   Opened="OnDialogOpened"
@@ -117,10 +118,15 @@
               Severity="Error"
               Message="{x:Bind ViewModel.FormatLoadError, Mode=OneWay}" />
             <Button
-              Content="重新获取格式"
               Command="{x:Bind ViewModel.RetryFormatsCommand}"
               Visibility="{x:Bind ViewModel.HasFormatLoadError, Mode=OneWay}"
-              HorizontalAlignment="Left" />
+              HorizontalAlignment="Left"
+              AutomationProperties.Name="重新获取格式">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                <TextBlock Text="重新获取格式" />
+              </StackPanel>
+            </Button>
             <InfoBar
               IsOpen="{x:Bind ViewModel.HasFormatNotice, Mode=OneWay}"
               Visibility="{x:Bind ViewModel.HasFormatNotice, Mode=OneWay}"

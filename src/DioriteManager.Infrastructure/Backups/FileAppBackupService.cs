@@ -23,6 +23,9 @@ public sealed class FileAppBackupService(
 {
     private const string ManifestEntryName = "backup.json";
     private const string LogsEntryPrefix = "logs/";
+    private const string ThumbnailsEntryPrefix = "thumbnails/";
+    private static readonly HashSet<string> AllowedThumbnailExtensions =
+        new([".jpg", ".jpeg", ".png", ".webp", ".gif"], StringComparer.OrdinalIgnoreCase);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -32,6 +35,10 @@ public sealed class FileAppBackupService(
     };
 
     private readonly string _logsDirectory = Path.Combine(ResolveAppDataDirectory(options.DatabasePath), "logs");
+    private readonly string _thumbnailDirectory = Path.Combine(
+        ResolveAppDataDirectory(options.DatabasePath),
+        "cache",
+        "thumbnails");
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async Task<BackupOperationResult> ExportAsync(
@@ -94,6 +101,22 @@ public sealed class FileAppBackupService(
             var logFiles = selection.IncludeLogs
                 ? EnumerateLogs(fullPath, temporaryPath)
                 : [];
+            var thumbnailFiles = new List<ThumbnailFile>();
+            var thumbnailEntriesByPlaylistId = new Dictionary<Guid, string>();
+            foreach (var playlist in playlists)
+            {
+                var thumbnailPath = ResolveThumbnailSource(playlist);
+                if (thumbnailPath is null)
+                {
+                    continue;
+                }
+
+                var entryName = ThumbnailsEntryPrefix + playlist.Id.ToString("N") +
+                    Path.GetExtension(thumbnailPath).ToLowerInvariant();
+                thumbnailEntriesByPlaylistId[playlist.Id] = entryName;
+                thumbnailFiles.Add(new ThumbnailFile(thumbnailPath, entryName));
+            }
+
             var manifest = new BackupManifest
             {
                 FormatVersion = AppDataVersion.BackupFormatVersion,
@@ -104,7 +127,8 @@ public sealed class FileAppBackupService(
                     MapPlaylist(
                         playlist,
                         jobs.Where(job => job.PlaylistId == playlist.Id).ToList(),
-                        steps.GroupBy(step => step.JobId).ToDictionary(group => group.Key, group => group.ToList())))
+                        steps.GroupBy(step => step.JobId).ToDictionary(group => group.Key, group => group.ToList()),
+                        thumbnailEntriesByPlaylistId.GetValueOrDefault(playlist.Id)))
                     .ToList()
             };
 
@@ -127,20 +151,22 @@ public sealed class FileAppBackupService(
                         cancellationToken).ConfigureAwait(false);
                 }
 
+                foreach (var thumbnailFile in thumbnailFiles)
+                {
+                    await AddFileEntryAsync(
+                        archive,
+                        thumbnailFile.EntryName,
+                        thumbnailFile.FullPath,
+                        cancellationToken).ConfigureAwait(false);
+                }
+
                 foreach (var logFile in logFiles)
                 {
-                    var entry = archive.CreateEntry(
+                    await AddFileEntryAsync(
+                        archive,
                         LogsEntryPrefix + logFile.RelativePath.Replace('\\', '/'),
-                        CompressionLevel.Optimal);
-                    await using var input = new FileStream(
                         logFile.FullPath,
-                        FileMode.Open,
-                        FileAccess.Read,
-                        FileShare.ReadWrite | FileShare.Delete,
-                        bufferSize: 81920,
-                        useAsync: true);
-                    await using var output = entry.Open();
-                    await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                        cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -179,6 +205,7 @@ public sealed class FileAppBackupService(
 
             BackupManifest manifest;
             List<StagedLog> stagedLogs;
+            List<StagedThumbnail> stagedThumbnails;
             await using (var stream = new FileStream(
                              filePath,
                              FileMode.Open,
@@ -242,12 +269,55 @@ public sealed class FileAppBackupService(
                     }
                 }
 
+                var thumbnailOwners = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+                foreach (var playlist in manifest.Playlists)
+                {
+                    if (string.IsNullOrWhiteSpace(playlist.ThumbnailFile))
+                    {
+                        playlist.ThumbnailFile = null;
+                        continue;
+                    }
+
+                    if (!TryGetThumbnailExtension(playlist.ThumbnailFile, playlist.Id, out var extension) ||
+                        !string.Equals(
+                            playlist.ThumbnailFile,
+                            ThumbnailsEntryPrefix + playlist.Id.ToString("N") + extension,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new BackupOperationResult(
+                            false,
+                            $"备份包含无效的播放列表缩略图路径：{playlist.ThumbnailFile}");
+                    }
+
+                    if (!thumbnailOwners.TryAdd(playlist.ThumbnailFile, playlist.Id))
+                    {
+                        return new BackupOperationResult(
+                            false,
+                            $"备份包含重复的播放列表缩略图路径：{playlist.ThumbnailFile}");
+                    }
+                }
+
                 var logEntries = new List<ZipArchiveEntry>();
                 var logNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var thumbnailEntries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
                 foreach (var entry in archive.Entries)
                 {
                     if (string.Equals(entry.FullName, ManifestEntryName, StringComparison.Ordinal))
                     {
+                        continue;
+                    }
+
+                    if (entry.FullName.StartsWith(ThumbnailsEntryPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (entry.FullName.EndsWith('/') ||
+                            !thumbnailOwners.ContainsKey(entry.FullName) ||
+                            !thumbnailEntries.TryAdd(entry.FullName, entry))
+                        {
+                            return new BackupOperationResult(
+                                false,
+                                $"备份包含无效或重复的缩略图条目：{entry.FullName}");
+                        }
+
                         continue;
                     }
 
@@ -283,19 +353,35 @@ public sealed class FileAppBackupService(
                     var stagedPath = Path.Combine(stagingDirectory, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
                     EnsureChildPath(stagingDirectory, stagedPath);
                     Directory.CreateDirectory(Path.GetDirectoryName(stagedPath)!);
-                    await using (var input = entry.Open())
-                    await using (var output = new FileStream(
-                                     stagedPath,
-                                     FileMode.CreateNew,
-                                     FileAccess.Write,
-                                     FileShare.None,
-                                     bufferSize: 81920,
-                                     useAsync: true))
+                    await CopyArchiveEntryAsync(entry, stagedPath, cancellationToken).ConfigureAwait(false);
+                    stagedLogs.Add(new StagedLog(stagedPath, targetPath));
+                }
+
+                stagedThumbnails = [];
+                foreach (var (entryName, playlistId) in thumbnailOwners)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!thumbnailEntries.TryGetValue(entryName, out var entry))
                     {
-                        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                        return new BackupOperationResult(
+                            false,
+                            $"备份缺少播放列表缩略图文件：{entryName}");
                     }
 
-                    stagedLogs.Add(new StagedLog(stagedPath, targetPath));
+                    TryGetThumbnailExtension(entryName, playlistId, out var extension);
+                    var targetPath = Path.Combine(_thumbnailDirectory, $"{playlistId:N}{extension}");
+                    if (!EnsureChildPath(_thumbnailDirectory, targetPath))
+                    {
+                        return new BackupOperationResult(false, $"缩略图目标路径无效：{entryName}");
+                    }
+
+                    var stagedPath = Path.Combine(
+                        stagingDirectory,
+                        entryName.Replace('/', Path.DirectorySeparatorChar));
+                    EnsureChildPath(stagingDirectory, stagedPath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(stagedPath)!);
+                    await CopyArchiveEntryAsync(entry, stagedPath, cancellationToken).ConfigureAwait(false);
+                    stagedThumbnails.Add(new StagedThumbnail(playlistId, stagedPath, targetPath));
                 }
             }
 
@@ -317,15 +403,26 @@ public sealed class FileAppBackupService(
             }
 
             var movedLogs = new List<string>();
+            var movedThumbnails = new List<string>();
+            var thumbnailTargets = stagedThumbnails.ToDictionary(
+                thumbnail => thumbnail.PlaylistId,
+                thumbnail => thumbnail.TargetPath);
             try
             {
-                AddImportedData(dbContext, manifest);
+                AddImportedData(dbContext, manifest, thumbnailTargets);
                 await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 foreach (var log in stagedLogs)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(log.TargetPath)!);
                     File.Move(log.StagedPath, log.TargetPath);
                     movedLogs.Add(log.TargetPath);
+                }
+
+                foreach (var thumbnail in stagedThumbnails)
+                {
+                    Directory.CreateDirectory(_thumbnailDirectory);
+                    File.Move(thumbnail.StagedPath, thumbnail.TargetPath, overwrite: true);
+                    movedThumbnails.Add(thumbnail.TargetPath);
                 }
 
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -335,6 +432,11 @@ public sealed class FileAppBackupService(
                 foreach (var movedLog in movedLogs)
                 {
                     TryDeleteFile(movedLog);
+                }
+
+                foreach (var movedThumbnail in movedThumbnails)
+                {
+                    TryDeleteFile(movedThumbnail);
                 }
 
                 throw;
@@ -379,7 +481,8 @@ public sealed class FileAppBackupService(
     private static BackupPlaylist MapPlaylist(
         Playlist playlist,
         IReadOnlyList<DownloadJob> jobs,
-        IReadOnlyDictionary<Guid, List<JobStep>> stepsByJob) => new()
+        IReadOnlyDictionary<Guid, List<JobStep>> stepsByJob,
+        string? thumbnailFile) => new()
     {
         Id = playlist.Id,
         Name = playlist.Name,
@@ -388,6 +491,7 @@ public sealed class FileAppBackupService(
         SubtitleDirectory = playlist.SubtitleDirectory,
         DescriptionTemplate = playlist.DescriptionTemplate,
         TranslationPromptTemplate = playlist.TranslationPromptTemplate,
+        ThumbnailFile = thumbnailFile,
         CreatedAtUtc = playlist.CreatedAtUtc,
         UpdatedAtUtc = playlist.UpdatedAtUtc,
         LastSyncedAtUtc = playlist.LastSyncedAtUtc,
@@ -675,7 +779,10 @@ public sealed class FileAppBackupService(
         return null;
     }
 
-    private static void AddImportedData(DioriteDbContext dbContext, BackupManifest manifest)
+    private void AddImportedData(
+        DioriteDbContext dbContext,
+        BackupManifest manifest,
+        IReadOnlyDictionary<Guid, string> thumbnailTargets)
     {
         var addedVideoIds = new HashSet<Guid>();
         foreach (var sourcePlaylist in manifest.Playlists)
@@ -689,6 +796,7 @@ public sealed class FileAppBackupService(
                 SubtitleDirectory = sourcePlaylist.SubtitleDirectory,
                 DescriptionTemplate = sourcePlaylist.DescriptionTemplate,
                 TranslationPromptTemplate = sourcePlaylist.TranslationPromptTemplate,
+                ThumbnailPath = thumbnailTargets.GetValueOrDefault(sourcePlaylist.Id),
                 CreatedAtUtc = sourcePlaylist.CreatedAtUtc,
                 UpdatedAtUtc = sourcePlaylist.UpdatedAtUtc,
                 LastSyncedAtUtc = sourcePlaylist.LastSyncedAtUtc
@@ -745,10 +853,97 @@ public sealed class FileAppBackupService(
 
             foreach (var sourceJob in sourcePlaylist.Jobs)
             {
+                // Paths from the exporting machine are not portable (the packaged app
+                // also redirects LocalAppData). Point every restored job at this
+                // machine's deterministic per-job log path instead.
+                sourceJob.Job.LogPath = GetJobLogPath(sourceJob.Job.Id);
                 dbContext.DownloadJobs.Add(sourceJob.Job);
                 dbContext.JobSteps.AddRange(sourceJob.Steps);
             }
         }
+    }
+
+    private string GetJobLogPath(Guid jobId) =>
+        Path.Combine(_logsDirectory, "jobs", jobId.ToString("N") + ".log");
+
+    private static bool TryGetThumbnailExtension(string entryName, Guid playlistId, out string extension)
+    {
+        extension = string.Empty;
+        if (!entryName.StartsWith(ThumbnailsEntryPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var stem = playlistId.ToString("N");
+        var remainder = entryName[ThumbnailsEntryPrefix.Length..];
+        if (!remainder.StartsWith(stem, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var candidate = remainder[stem.Length..].ToLowerInvariant();
+        if (!AllowedThumbnailExtensions.Contains(candidate))
+        {
+            return false;
+        }
+
+        extension = candidate;
+        return true;
+    }
+
+    private static async Task AddFileEntryAsync(
+        ZipArchive archive,
+        string entryName,
+        string sourcePath,
+        CancellationToken cancellationToken)
+    {
+        var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
+        await using var input = new FileStream(
+            sourcePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 81920,
+            useAsync: true);
+        await using var output = entry.Open();
+        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task CopyArchiveEntryAsync(
+        ZipArchiveEntry entry,
+        string destinationPath,
+        CancellationToken cancellationToken)
+    {
+        await using var input = entry.Open();
+        await using var output = new FileStream(
+            destinationPath,
+            FileMode.CreateNew,
+            FileAccess.Write,
+            FileShare.None,
+            bufferSize: 81920,
+            useAsync: true);
+        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+    }
+
+    private string? ResolveThumbnailSource(Playlist playlist)
+    {
+        if (!string.IsNullOrWhiteSpace(playlist.ThumbnailPath) &&
+            Path.IsPathFullyQualified(playlist.ThumbnailPath) &&
+            File.Exists(playlist.ThumbnailPath) &&
+            AllowedThumbnailExtensions.Contains(Path.GetExtension(playlist.ThumbnailPath)))
+        {
+            return playlist.ThumbnailPath;
+        }
+
+        if (!Directory.Exists(_thumbnailDirectory))
+        {
+            return null;
+        }
+
+        return Directory.EnumerateFiles(_thumbnailDirectory, $"{playlist.Id:N}.*", SearchOption.TopDirectoryOnly)
+            .Where(path => AllowedThumbnailExtensions.Contains(Path.GetExtension(path)))
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
     }
 
     private bool TryResolveLogTarget(string entryName, out string targetPath)
@@ -832,4 +1027,8 @@ public sealed class FileAppBackupService(
     private sealed record LogFile(string FullPath, string RelativePath);
 
     private sealed record StagedLog(string StagedPath, string TargetPath);
+
+    private sealed record ThumbnailFile(string FullPath, string EntryName);
+
+    private sealed record StagedThumbnail(Guid PlaylistId, string StagedPath, string TargetPath);
 }
