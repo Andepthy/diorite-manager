@@ -20,6 +20,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IFilePickerService _filePickerService;
     private readonly IThemeApplier _themeApplier;
     private readonly IExternalUriLauncher _externalUriLauncher;
+    private readonly ILlmConnectionChecker _llmConnectionChecker;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _autoSaveCancellation;
     private AppSettings _settings = AppSettings.Default;
@@ -42,6 +43,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     public partial string VideoCaptionerPath { get; set; } = string.Empty;
 
     [ObservableProperty]
+    public partial double LlmBatchSize { get; set; } = LlmTranslationSettingsValidation.DefaultBatchSize;
+
+    [ObservableProperty]
+    public partial double LlmThreadCount { get; set; } = LlmTranslationSettingsValidation.DefaultThreadCount;
+
+    [ObservableProperty]
     public partial AppThemePreference SelectedTheme { get; set; } = AppThemePreference.System;
 
     [ObservableProperty]
@@ -56,11 +63,21 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial string VideoCaptionerPathError { get; set; } = string.Empty;
 
+    [ObservableProperty]
+    public partial string LlmBatchSizeError { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LlmThreadCountError { get; set; } = string.Empty;
+
     public ObservableCollection<LlmProfileListItemViewModel> LlmProfiles { get; } = [];
 
     public bool HasYtDlpPathError => !string.IsNullOrEmpty(YtDlpPathError);
     public bool HasFasterWhisperPathError => !string.IsNullOrEmpty(FasterWhisperPathError);
     public bool HasVideoCaptionerPathError => !string.IsNullOrEmpty(VideoCaptionerPathError);
+    public bool HasLlmBatchSizeError => !string.IsNullOrEmpty(LlmBatchSizeError);
+    public bool HasLlmThreadCountError => !string.IsNullOrEmpty(LlmThreadCountError);
+    public string LlmBatchSizeText => Math.Round(LlmBatchSize).ToString("0");
+    public string LlmThreadCountText => Math.Round(LlmThreadCount).ToString("0");
     public bool HasLlmProfiles => LlmProfiles.Count > 0;
     public bool HasNoLlmProfiles => LlmProfiles.Count == 0;
     public string AboutVersionText => "Diorite Manager 1.0.9";
@@ -73,12 +90,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         IAppSettingsService settingsService,
         IFilePickerService filePickerService,
         IThemeApplier themeApplier,
-        IExternalUriLauncher externalUriLauncher)
+        IExternalUriLauncher externalUriLauncher,
+        ILlmConnectionChecker llmConnectionChecker)
     {
         _settingsService = settingsService;
         _filePickerService = filePickerService;
         _themeApplier = themeApplier;
         _externalUriLauncher = externalUriLauncher;
+        _llmConnectionChecker = llmConnectionChecker;
     }
 
     partial void OnYtDlpPathChanged(string value)
@@ -99,9 +118,25 @@ public sealed partial class SettingsViewModel : ObservableObject
         ScheduleAutoSave();
     }
 
+    partial void OnLlmBatchSizeChanged(double value)
+    {
+        LlmBatchSizeError = string.Empty;
+        OnPropertyChanged(nameof(LlmBatchSizeText));
+        ScheduleAutoSave();
+    }
+
+    partial void OnLlmThreadCountChanged(double value)
+    {
+        LlmThreadCountError = string.Empty;
+        OnPropertyChanged(nameof(LlmThreadCountText));
+        ScheduleAutoSave();
+    }
+
     partial void OnYtDlpPathErrorChanged(string value) => OnPropertyChanged(nameof(HasYtDlpPathError));
     partial void OnFasterWhisperPathErrorChanged(string value) => OnPropertyChanged(nameof(HasFasterWhisperPathError));
     partial void OnVideoCaptionerPathErrorChanged(string value) => OnPropertyChanged(nameof(HasVideoCaptionerPathError));
+    partial void OnLlmBatchSizeErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmBatchSizeError));
+    partial void OnLlmThreadCountErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmThreadCountError));
 
     partial void OnSelectedThemeIndexChanged(int value)
     {
@@ -260,12 +295,16 @@ public sealed partial class SettingsViewModel : ObservableObject
                 FasterWhisperPath = FasterWhisperPath,
                 VideoCaptionerPath = VideoCaptionerPath,
                 LlmProfiles = _settings.LlmProfiles,
+                LlmBatchSize = (int)Math.Round(LlmBatchSize),
+                LlmThreadCount = (int)Math.Round(LlmThreadCount),
                 Theme = SelectedTheme
             });
             var errors = SettingsValidation.Validate(settings);
             YtDlpPathError = errors.GetValueOrDefault(SettingsValidation.YtDlpPathField, string.Empty);
             FasterWhisperPathError = errors.GetValueOrDefault(SettingsValidation.FasterWhisperPathField, string.Empty);
             VideoCaptionerPathError = errors.GetValueOrDefault(SettingsValidation.VideoCaptionerPathField, string.Empty);
+            LlmBatchSizeError = errors.GetValueOrDefault(LlmTranslationSettingsValidation.BatchSizeField, string.Empty);
+            LlmThreadCountError = errors.GetValueOrDefault(LlmTranslationSettingsValidation.ThreadCountField, string.Empty);
             if (errors.Count > 0)
             {
                 return;
@@ -296,6 +335,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         YtDlpPath = settings.YtDlpPath ?? string.Empty;
         FasterWhisperPath = settings.FasterWhisperPath ?? string.Empty;
         VideoCaptionerPath = settings.VideoCaptionerPath ?? string.Empty;
+        LlmBatchSize = settings.LlmBatchSize;
+        LlmThreadCount = settings.LlmThreadCount;
         SetThemeSelection(settings.Theme);
     }
 
@@ -305,9 +346,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             .Select(profile => new LlmTranslationProfileOption(
                 profile.Id,
                 profile.Name,
-                profile.Model,
-                profile.BatchSize,
-                profile.ThreadCount))
+                profile.Model))
             .ToList();
 
     public LlmProfileEditorViewModel CreateLlmProfileEditor(Guid? profileId = null)
@@ -317,7 +356,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             : null;
         var hasApiKey = existing is not null &&
                         LlmProfiles.Any(profile => profile.Id == existing.Id && profile.HasApiKey);
-        return new LlmProfileEditorViewModel(this, existing, hasApiKey);
+        return new LlmProfileEditorViewModel(this, _llmConnectionChecker, existing, hasApiKey);
     }
 
     public async Task<LlmProfileSaveResult> SaveLlmProfileAsync(
@@ -341,8 +380,6 @@ public sealed partial class SettingsViewModel : ObservableObject
                 Name = request.Name,
                 ApiBase = request.ApiBase,
                 Model = request.Model,
-                BatchSize = request.BatchSize,
-                ThreadCount = request.ThreadCount,
                 ApiKey = string.IsNullOrWhiteSpace(request.ApiKey)
                     ? existing?.ApiKey ?? string.Empty
                     : request.ApiKey
@@ -444,8 +481,6 @@ public sealed partial class SettingsViewModel : ObservableObject
                 profile.Name,
                 profile.ApiBase,
                 profile.Model,
-                profile.BatchSize,
-                profile.ThreadCount,
                 !string.IsNullOrWhiteSpace(profile.ApiKey)))
             .ToList();
 

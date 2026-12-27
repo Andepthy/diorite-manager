@@ -9,61 +9,50 @@ public sealed class LlmProfileValidationTests
         Id = Guid.NewGuid(),
         Name = "Default",
         ApiBase = "https://api.openai.com/v1",
-        Model = "gpt-4o-mini",
-        BatchSize = 20,
-        ThreadCount = 4
+        Model = "gpt-4o-mini"
     };
 
     [Fact]
-    public void Normalize_TrimsTextAndKeepsNumericSettings()
+    public void Normalize_TrimsTextAndKeepsApiKey()
     {
         var normalized = LlmProfileValidation.Normalize(ValidProfile() with
         {
             Name = "  翻译  ",
             ApiBase = "  https://example.test/v1  ",
             Model = "  model-name  ",
-            ApiKey = "  test-plain-key  ",
-            BatchSize = 5,
-            ThreadCount = 50
+            ApiKey = "  test-plain-key  "
         });
 
         Assert.Equal("翻译", normalized.Name);
         Assert.Equal("https://example.test/v1", normalized.ApiBase);
         Assert.Equal("model-name", normalized.Model);
         Assert.Equal("test-plain-key", normalized.ApiKey);
-        Assert.Equal(5, normalized.BatchSize);
-        Assert.Equal(50, normalized.ThreadCount);
     }
 
     [Theory]
     [InlineData(5, 1)]
     [InlineData(10, 25)]
     [InlineData(50, 50)]
-    public void Validate_AcceptsBatchAndThreadBoundaries(int batchSize, int threadCount)
+    public void GlobalTranslationSettings_AcceptBatchAndThreadBoundaries(int batchSize, int threadCount)
     {
-        var errors = LlmProfileValidation.Validate(ValidProfile() with
-        {
-            BatchSize = batchSize,
-            ThreadCount = threadCount
-        });
-
-        Assert.Empty(errors);
+        Assert.Null(LlmTranslationSettingsValidation.ValidateBatchSize(batchSize));
+        Assert.Null(LlmTranslationSettingsValidation.ValidateThreadCount(threadCount));
     }
 
     [Theory]
-    [InlineData(4, 1, "BatchSize")]
-    [InlineData(51, 1, "BatchSize")]
-    [InlineData(5, 0, "ThreadCount")]
-    [InlineData(5, 51, "ThreadCount")]
-    public void Validate_RejectsOutOfRangeBatchOrThreadSettings(
+    [InlineData(4, 1, "LlmBatchSize")]
+    [InlineData(51, 1, "LlmBatchSize")]
+    [InlineData(5, 0, "LlmThreadCount")]
+    [InlineData(5, 51, "LlmThreadCount")]
+    public void SettingsValidation_RejectsOutOfRangeGlobalTranslationSettings(
         int batchSize,
         int threadCount,
         string field)
     {
-        var errors = LlmProfileValidation.Validate(ValidProfile() with
+        var errors = SettingsValidation.Validate(new AppSettings
         {
-            BatchSize = batchSize,
-            ThreadCount = threadCount
+            LlmBatchSize = batchSize,
+            LlmThreadCount = threadCount
         });
 
         Assert.Contains(field, errors.Keys);

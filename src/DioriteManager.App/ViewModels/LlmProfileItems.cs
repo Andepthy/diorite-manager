@@ -5,22 +5,17 @@ public sealed record LlmProfileListItemViewModel(
     string Name,
     string ApiBase,
     string Model,
-    int BatchSize,
-    int ThreadCount,
     bool HasApiKey)
 {
     public string Summary =>
-        $"{(string.IsNullOrWhiteSpace(Model) ? "未设置模型" : Model)} · 批处理 {BatchSize} · 线程 {ThreadCount} · " +
-        $"API Key {(HasApiKey ? "已保存" : "未保存")}";
+        $"{(string.IsNullOrWhiteSpace(Model) ? "未设置模型" : Model)} · API Key {(HasApiKey ? "已保存" : "未保存")}";
 }
 
 /// <summary>Selection shown in the task dialog; only profiles with a saved key are included.</summary>
 public sealed record LlmTranslationProfileOption(
     Guid Id,
     string Name,
-    string Model,
-    int BatchSize,
-    int ThreadCount)
+    string Model)
 {
     public string DisplayName =>
         $"{Name} · {(string.IsNullOrWhiteSpace(Model) ? "未设置模型" : Model)}";
@@ -31,9 +26,7 @@ public sealed record LlmProfileEditRequest(
     string Name,
     string ApiBase,
     string Model,
-    string? ApiKey,
-    int BatchSize,
-    int ThreadCount);
+    string? ApiKey);
 
 public sealed record LlmProfileSaveResult(
     bool IsSuccess,

@@ -21,6 +21,10 @@ public sealed record AppSettings
 
     public LlmTranslationProfile[] LlmProfiles { get; init; } = [];
 
+    public int LlmBatchSize { get; init; } = LlmTranslationSettingsValidation.DefaultBatchSize;
+
+    public int LlmThreadCount { get; init; } = LlmTranslationSettingsValidation.DefaultThreadCount;
+
     public AppThemePreference Theme { get; init; } = AppThemePreference.System;
 
     public static AppSettings Default { get; } = new();
@@ -81,6 +85,16 @@ public static class SettingsValidation
         if (ValidateToolPath(settings.VideoCaptionerPath, "VideoCaptioner") is { } captionerError)
         {
             errors[VideoCaptionerPathField] = captionerError;
+        }
+
+        if (LlmTranslationSettingsValidation.ValidateBatchSize(settings.LlmBatchSize) is { } batchSizeError)
+        {
+            errors[LlmTranslationSettingsValidation.BatchSizeField] = batchSizeError;
+        }
+
+        if (LlmTranslationSettingsValidation.ValidateThreadCount(settings.LlmThreadCount) is { } threadCountError)
+        {
+            errors[LlmTranslationSettingsValidation.ThreadCountField] = threadCountError;
         }
 
         return errors;

@@ -246,6 +246,16 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                         $"所选 LLM 配置无效：{profileErrors.Values.First()}");
                 }
 
+                if (LlmTranslationSettingsValidation.ValidateBatchSize(settings.LlmBatchSize) is { } batchSizeError)
+                {
+                    return DownloadJobCreateResult.Failure($"翻译设置无效：{batchSizeError}");
+                }
+
+                if (LlmTranslationSettingsValidation.ValidateThreadCount(settings.LlmThreadCount) is { } threadCountError)
+                {
+                    return DownloadJobCreateResult.Failure($"翻译设置无效：{threadCountError}");
+                }
+
                 _ = VideoCaptionerExecutable.Resolve(settings.VideoCaptionerPath);
                 if (string.IsNullOrWhiteSpace(normalizedProfile.ApiKey))
                 {
@@ -283,8 +293,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 translationProfileName = normalizedProfile.Name;
                 translationApiBase = normalizedProfile.ApiBase;
                 translationModel = normalizedProfile.Model;
-                translationBatchSize = normalizedProfile.BatchSize;
-                translationThreadCount = normalizedProfile.ThreadCount;
+                translationBatchSize = settings.LlmBatchSize;
+                translationThreadCount = settings.LlmThreadCount;
                 translationTargetLanguage = TranslationJobValidation.DefaultTargetLanguage;
                 translationPrompt = string.IsNullOrWhiteSpace(itemContext.Playlist.TranslationPromptTemplate)
                     ? null
@@ -2207,8 +2217,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             return $"翻译任务的 API 地址快照无效：{apiBaseError}";
         }
 
-        if (job.TranslationBatchSize is not (>= LlmProfileValidation.MinBatchSize and <= LlmProfileValidation.MaxBatchSize) ||
-            job.TranslationThreadCount is not (>= LlmProfileValidation.MinThreadCount and <= LlmProfileValidation.MaxThreadCount))
+        if (job.TranslationBatchSize is not (>= LlmTranslationSettingsValidation.MinBatchSize and <= LlmTranslationSettingsValidation.MaxBatchSize) ||
+            job.TranslationThreadCount is not (>= LlmTranslationSettingsValidation.MinThreadCount and <= LlmTranslationSettingsValidation.MaxThreadCount))
         {
             return "翻译任务的批处理大小或线程数快照无效。";
         }

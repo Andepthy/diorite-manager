@@ -29,6 +29,8 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
             YtDlpPath = "C:\\Tools\\yt-dlp.exe",
             FasterWhisperPath = null,
             VideoCaptionerPath = "C:\\Tools\\VideoCaptioner.exe",
+            LlmBatchSize = 30,
+            LlmThreadCount = 7,
             LlmProfiles =
             [
                 new LlmTranslationProfile
@@ -37,8 +39,6 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
                     Name = "DeepSeek",
                     ApiBase = "https://api.deepseek.com/v1",
                     Model = "deepseek-chat",
-                    BatchSize = 30,
-                    ThreadCount = 7,
                     ApiKey = "test-plain-api-key"
                 }
             ],
@@ -51,6 +51,8 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
         Assert.Equal(first.YtDlpPath, loaded.YtDlpPath);
         Assert.Equal(first.FasterWhisperPath, loaded.FasterWhisperPath);
         Assert.Equal(first.VideoCaptionerPath, loaded.VideoCaptionerPath);
+        Assert.Equal(first.LlmBatchSize, loaded.LlmBatchSize);
+        Assert.Equal(first.LlmThreadCount, loaded.LlmThreadCount);
         Assert.Equal(first.Theme, loaded.Theme);
         Assert.Equal(first.LlmProfiles, loaded.LlmProfiles);
         Assert.Equal("test-plain-api-key", Assert.Single(loaded.LlmProfiles).ApiKey);

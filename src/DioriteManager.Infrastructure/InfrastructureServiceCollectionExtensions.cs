@@ -12,6 +12,7 @@ using DioriteManager.Application.Translation;
 using DioriteManager.Infrastructure.Processes;
 using DioriteManager.Infrastructure.Backups;
 using DioriteManager.Infrastructure.Downloads;
+using DioriteManager.Infrastructure.Llm;
 using DioriteManager.Infrastructure.Logging;
 using DioriteManager.Infrastructure.Persistence;
 using DioriteManager.Infrastructure.Settings;
@@ -73,6 +74,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IFasterWhisperTranscriber, FasterWhisperAdapter>();
         services.AddSingleton<IVideoCaptionerExecutor, VideoCaptionerExecutor>();
         services.AddSingleton<ISubtitleTranslationService, SubtitleTranslationService>();
+        services.AddSingleton<ILlmConnectionChecker>(_ =>
+            new OpenAiCompatibleLlmConnectionChecker(
+                new HttpClient { Timeout = TimeSpan.FromSeconds(20) }));
         services.AddSingleton<IJobLogWriter>(_ => new FileJobLogWriter(appDataDirectory));
         services.AddSingleton<IJobLogReader, FileJobLogReader>();
         services.AddSingleton<IThumbnailDownloader>(_ =>

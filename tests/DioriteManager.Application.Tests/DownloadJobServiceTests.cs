@@ -1121,13 +1121,13 @@ public sealed class DownloadJobServiceTests
             Name = "Test translation",
             ApiBase = "https://api.example.test/v1",
             Model = "test-model",
-            BatchSize = 30,
-            ThreadCount = 7,
             ApiKey = "secret-key"
         };
         var settings = new StubSettings
         {
             VideoCaptionerPath = workspace.ExecutablePath,
+            LlmBatchSize = 30,
+            LlmThreadCount = 7,
             LlmProfiles = [profile]
         };
         var warning = "1 条字幕在批次返工 1 次后仍无译文，已回退为英文原文。";
@@ -1183,8 +1183,8 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(profile.Name, job.TranslationProfileName);
         Assert.Equal(profile.ApiBase, job.TranslationApiBase);
         Assert.Equal(profile.Model, job.TranslationModel);
-        Assert.Equal(profile.BatchSize, job.TranslationBatchSize);
-        Assert.Equal(profile.ThreadCount, job.TranslationThreadCount);
+        Assert.Equal(settings.LlmBatchSize, job.TranslationBatchSize);
+        Assert.Equal(settings.LlmThreadCount, job.TranslationThreadCount);
         Assert.Equal("zh-Hans", job.TranslationTargetLanguage);
         Assert.Equal("Keep the glossary.", job.TranslationPrompt);
         Assert.Equal(workspace.ChineseSubtitlePath, job.TranslationOutputPath);
@@ -1201,8 +1201,8 @@ public sealed class DownloadJobServiceTests
         Assert.Equal("secret-key", request.ApiKey);
         Assert.Equal(profile.ApiBase, request.ApiBase);
         Assert.Equal(profile.Model, request.Model);
-        Assert.Equal(profile.BatchSize, request.BatchSize);
-        Assert.Equal(profile.ThreadCount, request.ThreadCount);
+        Assert.Equal(settings.LlmBatchSize, request.BatchSize);
+        Assert.Equal(settings.LlmThreadCount, request.ThreadCount);
         Assert.Equal("Keep the glossary.", request.Prompt);
         Assert.Equal(workspace.EnglishSubtitlePath, request.SourceSrtPath);
         Assert.Equal(workspace.ExecutablePath, request.ConfiguredExecutablePath);
@@ -1394,8 +1394,6 @@ public sealed class DownloadJobServiceTests
             Name = "Snapshot profile",
             ApiBase = "https://api.example.test/v1",
             Model = "snapshot-model",
-            BatchSize = 30,
-            ThreadCount = 7,
             ApiKey = "secret-key"
         };
         var originalId = Guid.NewGuid();
@@ -1413,8 +1411,8 @@ public sealed class DownloadJobServiceTests
             TranslationProfileName = profile.Name,
             TranslationApiBase = profile.ApiBase,
             TranslationModel = profile.Model,
-            TranslationBatchSize = profile.BatchSize,
-            TranslationThreadCount = profile.ThreadCount,
+            TranslationBatchSize = 30,
+            TranslationThreadCount = 7,
             TranslationTargetLanguage = "zh-Hans",
             TranslationPrompt = "snapshot prompt"
         };
@@ -1452,8 +1450,8 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(profile.Id, retry.TranslationProfileId);
         Assert.Equal(profile.ApiBase, retry.TranslationApiBase);
         Assert.Equal(profile.Model, retry.TranslationModel);
-        Assert.Equal(profile.BatchSize, retry.TranslationBatchSize);
-        Assert.Equal(profile.ThreadCount, retry.TranslationThreadCount);
+        Assert.Equal(30, retry.TranslationBatchSize);
+        Assert.Equal(7, retry.TranslationThreadCount);
         Assert.Equal("snapshot prompt", retry.TranslationPrompt);
         Assert.Null(retry.TranslationOutputPath);
         var retryStep = Assert.Single(await repository.GetStepsAsync(retry.Id));
@@ -2064,6 +2062,8 @@ public sealed class DownloadJobServiceTests
     {
         public string? FasterWhisperPath { get; init; }
         public string? VideoCaptionerPath { get; init; }
+        public int LlmBatchSize { get; init; } = LlmTranslationSettingsValidation.DefaultBatchSize;
+        public int LlmThreadCount { get; init; } = LlmTranslationSettingsValidation.DefaultThreadCount;
         public LlmTranslationProfile[] LlmProfiles { get; set; } = [];
 
         public string SettingsFilePath => "mem://settings";
@@ -2072,6 +2072,8 @@ public sealed class DownloadJobServiceTests
             {
                 FasterWhisperPath = FasterWhisperPath,
                 VideoCaptionerPath = VideoCaptionerPath,
+                LlmBatchSize = LlmBatchSize,
+                LlmThreadCount = LlmThreadCount,
                 LlmProfiles = LlmProfiles
             });
         public Task SaveAsync(AppSettings value, CancellationToken cancellationToken = default) => Task.CompletedTask;

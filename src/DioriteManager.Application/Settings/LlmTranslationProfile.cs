@@ -15,10 +15,6 @@ public sealed record LlmTranslationProfile
     public string Model { get; init; } = string.Empty;
 
     public string ApiKey { get; init; } = string.Empty;
-
-    public int BatchSize { get; init; } = LlmProfileValidation.DefaultBatchSize;
-
-    public int ThreadCount { get; init; } = LlmProfileValidation.DefaultThreadCount;
 }
 
 public static class LlmProfileValidation
@@ -26,20 +22,12 @@ public static class LlmProfileValidation
     public const string NameField = "Name";
     public const string ApiBaseField = "ApiBase";
     public const string ModelField = "Model";
-    public const string BatchSizeField = "BatchSize";
-    public const string ThreadCountField = "ThreadCount";
     public const string ApiKeyField = "ApiKey";
 
     public const int MaxNameLength = 100;
     public const int MaxApiBaseLength = 2048;
     public const int MaxModelLength = 256;
     public const int MaxApiKeyLength = 1024;
-    public const int MinBatchSize = 5;
-    public const int MaxBatchSize = 50;
-    public const int MinThreadCount = 1;
-    public const int MaxThreadCount = 50;
-    public const int DefaultBatchSize = 20;
-    public const int DefaultThreadCount = 4;
 
     public static LlmTranslationProfile Normalize(LlmTranslationProfile profile)
     {
@@ -86,16 +74,6 @@ public static class LlmProfileValidation
             errors[ApiKeyField] = $"API Key 不能超过 {MaxApiKeyLength} 个字符。";
         }
 
-        if (profile.BatchSize is < MinBatchSize or > MaxBatchSize)
-        {
-            errors[BatchSizeField] = $"批处理大小必须在 {MinBatchSize} 到 {MaxBatchSize} 之间。";
-        }
-
-        if (profile.ThreadCount is < MinThreadCount or > MaxThreadCount)
-        {
-            errors[ThreadCountField] = $"线程数必须在 {MinThreadCount} 到 {MaxThreadCount} 之间。";
-        }
-
         return errors;
     }
 
@@ -139,4 +117,29 @@ public static class LlmProfileValidation
             ? $"API Key 不能超过 {MaxApiKeyLength} 个字符。"
             : null;
     }
+}
+
+/// <summary>
+/// Global subtitle-translation tuning, independent of any LLM profile.
+/// </summary>
+public static class LlmTranslationSettingsValidation
+{
+    public const string BatchSizeField = "LlmBatchSize";
+    public const string ThreadCountField = "LlmThreadCount";
+    public const int MinBatchSize = 5;
+    public const int MaxBatchSize = 50;
+    public const int MinThreadCount = 1;
+    public const int MaxThreadCount = 50;
+    public const int DefaultBatchSize = 20;
+    public const int DefaultThreadCount = 4;
+
+    public static string? ValidateBatchSize(int batchSize) =>
+        batchSize is < MinBatchSize or > MaxBatchSize
+            ? $"批处理大小必须在 {MinBatchSize} 到 {MaxBatchSize} 之间。"
+            : null;
+
+    public static string? ValidateThreadCount(int threadCount) =>
+        threadCount is < MinThreadCount or > MaxThreadCount
+            ? $"线程数必须在 {MinThreadCount} 到 {MaxThreadCount} 之间。"
+            : null;
 }

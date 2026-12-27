@@ -102,75 +102,53 @@
             TextWrapping="Wrap" />
         </StackPanel>
 
-        <Grid ColumnSpacing="12">
+        <Grid ColumnSpacing="10">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="200" />
+            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="44" />
           </Grid.ColumnDefinitions>
-          <StackPanel Spacing="2">
-            <TextBlock Text="批处理大小" />
-            <TextBlock
-              Text="每批处理字幕的数量，建议为 10 的倍数"
-              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-              Style="{StaticResource CaptionTextBlockStyle}"
-              TextWrapping="Wrap" />
-          </StackPanel>
-          <Slider
+          <Button
+            Content="检查 LLM 连接"
+            Command="{x:Bind ViewModel.CheckConnectionCommand}"
+            AutomationProperties.Name="检查 LLM 连接" />
+          <ProgressRing
             Grid.Column="1"
-            Minimum="5"
-            Maximum="50"
-            StepFrequency="1"
-            SnapsTo="StepValues"
-            Value="{x:Bind ViewModel.BatchSize, Mode=TwoWay}"
-            IsThumbToolTipEnabled="False"
-            AutomationProperties.Name="批处理大小" />
-          <TextBlock
-            Grid.Column="2"
-            Text="{x:Bind ViewModel.BatchSizeText, Mode=OneWay}"
+            Width="20"
+            Height="20"
+            HorizontalAlignment="Left"
             VerticalAlignment="Center"
-            HorizontalAlignment="Right" />
+            IsActive="{x:Bind ViewModel.IsCheckingConnection, Mode=OneWay}"
+            Visibility="{x:Bind ViewModel.IsCheckingConnection, Mode=OneWay}"
+            AutomationProperties.Name="正在检查 LLM 连接" />
         </Grid>
-        <TextBlock
-          Text="{x:Bind ViewModel.BatchSizeError, Mode=OneWay}"
-          Visibility="{x:Bind ViewModel.HasBatchSizeError, Mode=OneWay}"
-          Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-          Style="{StaticResource CaptionTextBlockStyle}" />
 
-        <Grid ColumnSpacing="12">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="200" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="44" />
-          </Grid.ColumnDefinitions>
-          <StackPanel Spacing="2">
-            <TextBlock Text="线程数" />
-            <TextBlock
-              Text="请求并行处理的数量；模型服务商允许时越大越快"
-              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-              Style="{StaticResource CaptionTextBlockStyle}"
-              TextWrapping="Wrap" />
-          </StackPanel>
-          <Slider
-            Grid.Column="1"
-            Minimum="1"
-            Maximum="50"
-            StepFrequency="1"
-            SnapsTo="StepValues"
-            Value="{x:Bind ViewModel.ThreadCount, Mode=TwoWay}"
-            IsThumbToolTipEnabled="False"
-            AutomationProperties.Name="线程数" />
+        <InfoBar
+          IsOpen="{x:Bind ViewModel.HasConnectionError, Mode=OneWay}"
+          Visibility="{x:Bind ViewModel.HasConnectionError, Mode=OneWay}"
+          IsClosable="False"
+          Severity="Error"
+          Message="{x:Bind ViewModel.ConnectionErrorMessage, Mode=OneWay}" />
+        <InfoBar
+          IsOpen="{x:Bind ViewModel.HasConnectionSuccess, Mode=OneWay}"
+          Visibility="{x:Bind ViewModel.HasConnectionSuccess, Mode=OneWay}"
+          IsClosable="False"
+          Severity="Success"
+          Message="{x:Bind ViewModel.ConnectionSuccessMessage, Mode=OneWay}" />
+
+        <StackPanel
+          Spacing="4"
+          Visibility="{x:Bind ViewModel.HasFetchedModels, Mode=OneWay}">
           <TextBlock
-            Grid.Column="2"
-            Text="{x:Bind ViewModel.ThreadCountText, Mode=OneWay}"
-            VerticalAlignment="Center"
-            HorizontalAlignment="Right" />
-        </Grid>
-        <TextBlock
-          Text="{x:Bind ViewModel.ThreadCountError, Mode=OneWay}"
-          Visibility="{x:Bind ViewModel.HasThreadCountError, Mode=OneWay}"
-          Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-          Style="{StaticResource CaptionTextBlockStyle}" />
+            Text="模型列表（仅本次使用，不会保存列表）"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Style="{StaticResource CaptionTextBlockStyle}" />
+          <ComboBox
+            HorizontalAlignment="Stretch"
+            ItemsSource="{x:Bind ViewModel.FetchedModels}"
+            SelectedItem="{x:Bind ViewModel.SelectedFetchedModel, Mode=TwoWay}"
+            PlaceholderText="选择一个模型"
+            AutomationProperties.Name="获取到的模型列表" />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
   </Grid>
