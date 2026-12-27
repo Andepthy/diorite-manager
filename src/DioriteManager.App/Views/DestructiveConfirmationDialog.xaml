@@ -8,6 +8,7 @@
   Title="{x:Bind DialogTitle}"
   PrimaryButtonText="{x:Bind ConfirmButtonText}"
   CloseButtonText="取消"
+  CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
   DefaultButton="None"
   PrimaryButtonStyle="{StaticResource DioriteDestructiveButtonStyle}"
   Opened="OnDialogOpened"

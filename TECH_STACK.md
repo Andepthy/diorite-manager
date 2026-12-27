@@ -45,7 +45,7 @@
 | 统一任务编排 | WinUI 原生 `SelectorBar` + 有序 `JobSteps` 工作流 | “创建任务”用一个对话框的下载 / 转录 / 翻译步骤页一次性设置；“将执行：下载 → 转录”摘要与“创建”按钮共享。创建时原子写入全部所选步骤，下载成功自动转交转录 worker，全部所选步骤成功才完成任务，失败 / 取消 / 中断后的后续步骤明确标记未执行。翻译页目前仅 WIP 占位并被创建校验拒绝 |
 | 应用内通知 | WinUI 原生 `InfoBar` + 顶层覆盖层 | 右上角临时通知；业务成功 / 信息提示约 4 秒、错误约 6 秒自动关闭，也可手动关闭；设置自动保存成功静默、“设置已保存”不弹出，仅设置错误提示；不引入系统 Toast 依赖 |
 | 任务状态图标 | WinUI `InfoBar` 同源叠层符号 + `ProgressRing` | 完成 / 失败使用与 `InfoBar` 相同的 16 DIP 原生圆底和勾 / 叉符号及严重性主题色；活动状态使用 16 DIP 不确定进度，避免手绘图标与通知不一致 |
-| 删除确认 | WinUI 原生 `ContentDialog` + `InfoBar`（Error）+ 基于 `AccentButtonStyle` 的 critical 危险按钮 | 所有删除 / 移除确认使用红色警示条和单一的红色主操作；沿用原生模板、圆角、反色前景；取消按钮保持中性原生样式并取得初始焦点，避免两个填充按钮同时竞争注意力 |
+| 删除确认 | WinUI 原生 `ContentDialog` + `InfoBar`（Error）+ 基于 `AccentButtonStyle` 的 critical 危险按钮 | 所有删除 / 移除确认使用红色警示条和单一的红色主操作；沿用原生模板、圆角、反色前景；取消按钮保持中性原生样式（基于 `DefaultButtonStyle` 的 `DioriteCancelButtonStyle` 在文字前加 `E711` X 图标）并取得初始焦点，避免两个填充按钮同时竞争注意力 |
 | 设置持久化 | JSON + 450ms 防抖自动保存 | 修改校验后静默写入 `appsettings.json`，仅失败提示；主题立即应用，无保存按钮；关于卡片显示图标、版本、版权和“打开 GitHub”（系统默认浏览器） |
 | LLM 接入 | `HttpClient` + Provider 接口 | 隔离不同模型服务的 API 差异 |
 | 单元测试 | xUnit | 核心逻辑、状态机和任务调度测试 |
@@ -112,7 +112,7 @@ SQLite 负责具有关系、查询和事务需求的结构化数据。JSON 只�
 | 模板文本 | SQLite（仅播放列表字段） | 简介文本模板与 LLM 翻译提示词直接保存在 `Playlist.DescriptionTemplate` / `TranslationPromptTemplate`；不设独立模板库、套用关系或 `Templates` 表。迁移会删除遗留表，保留播放列表文本与占位符渲染 |
 | 普通应用偏好设置 | JSON | 位于用户 LocalAppData 下的应用配置目录；修改后自动校验并保存 |
 | 数据版本 | SQLite | `AppDataStates.DataVersion` 记录本地数据格式版本；`AppDataUpgradeService` 在 EF 迁移后逐版本升级，高于当前应用版本时拒绝加载 |
-| 备份文件 | ZIP 单文件 | `.dioritebackup` 内包含 `backup.json` 与可选的全部 `logs/` 文件；清单记录格式 / 数据版本，导入前完整预检真实冲突，无引用的孤立视频记录可被备份记录替换 |
+| 备份文件 | ZIP 单文件 | `.dioritebackup` 内包含 `backup.json`、可选的播放列表缩略图 `thumbnails/` 与可选的全部 `logs/` 文件；清单记录格式 / 数据版本与缩略图条目，导入前完整预检真实冲突，无引用的孤立视频记录可被备份记录替换；导入后缩略图路径和任务日志路径重新映射到当前应用数据目录 |
 | API 密钥 / 凭据 | Windows 安全凭据存储 | 不得明文写入 JSON、SQLite、日志或 Git |
 | 视频、音频、字幕 | 文件系统 | 用户可配置工作目录 |
 | 完整任务日志 | 文件系统 | 每个任务只有一份完整日志文件；数据库只存路径和摘要。日志页删除终态任务时删除任务日志并清理旧版本同名目录；查看器通过共享读取获取末尾片段，运行中按约 0.7 秒刷新 |

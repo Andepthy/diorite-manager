@@ -47,6 +47,13 @@ public sealed class BackupPlaylist
     public string? SubtitleDirectory { get; set; }
     public string? DescriptionTemplate { get; set; }
     public string? TranslationPromptTemplate { get; set; }
+
+    /// <summary>
+    /// Archive entry name holding the cached playlist thumbnail, or null when the
+    /// playlist had no local thumbnail at export time.
+    /// </summary>
+    public string? ThumbnailFile { get; set; }
+
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public DateTimeOffset? LastSyncedAtUtc { get; set; }

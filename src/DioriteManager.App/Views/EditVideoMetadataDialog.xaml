@@ -8,6 +8,7 @@
   Title="编辑元数据"
   PrimaryButtonText="确定"
   CloseButtonText="取消"
+  CloseButtonStyle="{StaticResource DioriteCancelButtonStyle}"
   DefaultButton="Primary"
   CornerRadius="10"
   PrimaryButtonClick="OnPrimaryButtonClick"

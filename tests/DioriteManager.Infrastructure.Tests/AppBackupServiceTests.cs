@@ -16,6 +16,9 @@ public sealed class AppBackupServiceTests
     private static readonly DateTimeOffset Now =
         new(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
 
+    private static readonly byte[] SeededThumbnailBytes =
+        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03];
+
     [Fact]
     public async Task ExportImport_RestoresSelectedPlaylistsMetadataJobsAndAllLogs()
     {
@@ -38,6 +41,7 @@ public sealed class AppBackupServiceTests
         using (var archive = ZipFile.OpenRead(backupPath))
         {
             Assert.Contains(archive.Entries, entry => entry.FullName == "backup.json");
+            Assert.Contains(archive.Entries, entry => entry.FullName == $"thumbnails/{seeded.FirstPlaylistId:N}.jpg");
             Assert.Contains(archive.Entries, entry => entry.FullName == "logs/app-error.log");
             Assert.Contains(archive.Entries, entry => entry.FullName == $"logs/jobs/{seeded.JobId:N}.log");
             Assert.Contains(archive.Entries, entry => entry.FullName == "logs/nested/old.log");
@@ -57,6 +61,8 @@ public sealed class AppBackupServiceTests
             .SingleAsync(playlist => playlist.Id == seeded.FirstPlaylistId);
         Assert.Equal("Alpha", first.Name);
         Assert.Equal("https://www.youtube.com/playlist?list=PLALPHA", first.SourceUrl);
+        Assert.Equal(target.ThumbnailPath(seeded.FirstPlaylistId), first.ThumbnailPath);
+        Assert.Equal(SeededThumbnailBytes, await File.ReadAllBytesAsync(first.ThumbnailPath!));
         var item = Assert.Single(first.Items);
         Assert.Equal("01", item.Code);
         Assert.Equal(PlaylistItemStatus.Completed, item.Status);
@@ -67,12 +73,68 @@ public sealed class AppBackupServiceTests
         var job = await db.DownloadJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == seeded.JobId);
         Assert.Equal(first.Id, job.PlaylistId);
         Assert.Equal(DownloadJobStatus.Completed, job.Status);
+        Assert.Equal(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log")), job.LogPath);
         var step = Assert.Single(await db.JobSteps.Where(candidate => candidate.JobId == job.Id).ToListAsync());
         Assert.Equal(JobStepType.Download, step.StepType);
         Assert.Equal(JobStepStatus.Succeeded, step.Status);
         Assert.Equal("app error", File.ReadAllText(target.LogPath("app-error.log")));
         Assert.Equal("job log", File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
         Assert.Equal("nested log", File.ReadAllText(target.LogPath(Path.Combine("nested", "old.log"))));
+    }
+
+    [Fact]
+    public async Task Import_WhenReferencedThumbnailIsMissing_LeavesDatabaseUntouched()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var backupPath = Path.Combine(source.Root, "exports", "missing-thumbnail.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Update))
+        {
+            var thumbnailEntry = archive.GetEntry($"thumbnails/{seeded.FirstPlaylistId:N}.jpg");
+            Assert.NotNull(thumbnailEntry);
+            thumbnailEntry.Delete();
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.False(import.IsSuccess);
+        Assert.Contains("缺少播放列表缩略图文件", import.ErrorMessage);
+        await using var db = await target.Factory.CreateDbContextAsync();
+        Assert.Empty(await db.Playlists.ToListAsync());
+        Assert.False(File.Exists(target.ThumbnailPath(seeded.FirstPlaylistId)));
+    }
+
+    [Fact]
+    public async Task Import_WhenThumbnailEntryIsUnreferenced_IsRejected()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var backupPath = Path.Combine(source.Root, "exports", "extra-thumbnail.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Update))
+        {
+            var extra = archive.CreateEntry($"thumbnails/{Guid.NewGuid():N}.jpg");
+            await using var writer = new StreamWriter(extra.Open());
+            await writer.WriteAsync("unexpected");
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.False(import.IsSuccess);
+        Assert.Contains("无效或重复的缩略图条目", import.ErrorMessage);
+        await using var db = await target.Factory.CreateDbContextAsync();
+        Assert.Empty(await db.Playlists.ToListAsync());
     }
 
     [Fact]
@@ -320,6 +382,9 @@ public sealed class AppBackupServiceTests
             var videoId = Guid.NewGuid();
             var itemId = Guid.NewGuid();
             var jobId = Guid.NewGuid();
+            var thumbnailPath = ThumbnailPath(firstPlaylistId);
+            Directory.CreateDirectory(Path.GetDirectoryName(thumbnailPath)!);
+            await File.WriteAllBytesAsync(thumbnailPath, SeededThumbnailBytes);
             await using var db = await Factory.CreateDbContextAsync();
             db.Playlists.AddRange(
                 new Playlist
@@ -328,6 +393,7 @@ public sealed class AppBackupServiceTests
                     Name = "Alpha",
                     SourceUrl = "https://www.youtube.com/playlist?list=PLALPHA",
                     DescriptionTemplate = "{title}",
+                    ThumbnailPath = thumbnailPath,
                     CreatedAtUtc = Now.AddDays(-2),
                     UpdatedAtUtc = Now.AddDays(-1),
                     LastSyncedAtUtc = Now.AddHours(-2)
@@ -408,6 +474,9 @@ public sealed class AppBackupServiceTests
         }
 
         public string LogPath(string relativePath) => Path.Combine(Root, "logs", relativePath);
+
+        public string ThumbnailPath(Guid playlistId) =>
+            Path.Combine(Root, "cache", "thumbnails", $"{playlistId:N}.jpg");
 
         public async ValueTask DisposeAsync()
         {
