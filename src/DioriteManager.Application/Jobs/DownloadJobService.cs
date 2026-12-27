@@ -1095,7 +1095,17 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                         else
                         {
                             var srtText = await File.ReadAllTextAsync(result.OutputPath, jobToken).ConfigureAwait(false);
-                            _ = SrtParser.Parse(srtText);
+                            var normalized = SrtParser.NormalizeZeroDurationCues(srtText);
+                            if (!string.Equals(normalized.Content, srtText, StringComparison.Ordinal))
+                            {
+                                await File.WriteAllTextAsync(
+                                    result.OutputPath,
+                                    normalized.Content,
+                                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                                    jobToken).ConfigureAwait(false);
+                            }
+
+                            _ = SrtParser.Parse(normalized.Content);
                             if (File.Exists(targetPath))
                             {
                                 failure = "目标英文字幕文件在转录期间出现，未覆盖已有文件。";

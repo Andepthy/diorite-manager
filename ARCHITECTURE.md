@@ -217,7 +217,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 **转录步骤**：使用 faster-whisper-xxl，默认启用 VAD 过滤与 batched 批量模式（关闭批处理后为 sequential）；模型默认 `large-v3-turbo` 并可选择 `TranscriptionJobOptions.SupportedModels` 的 16 项，语言默认 `en` 并可自由填写代码或英文名（空白时 Adapter 省略 `--language` 使用自动检测）。其余使用 `cuda`、`float16`、`transcribe`、`--sentence`、`silero_v5_fw`、beam 5、best_of 5、temperature 0、condition_on_previous_text true、`--print_progress` 和 `--output_format srt`。参数通过 `FasterWhisperAdapter` 生成，由统一 `ProcessRunner` 启动，stderr / stdout 并行读取并逐行写入任务 / 步骤日志（单任务正文仍受 2,000,000 字符上限约束）。源文件只在 `WorkingDirectory\{videoId}` 子目录中按与视频标题匹配的媒体文件定位（标题清理规则与下载一致，不查找根目录或旧版 `标题 [videoId]` 命名），按支持的视频 / 音频扩展名筛选，多候选取最后修改时间最新者；如果同任务先执行了下载步骤，可自然定位到刚下载的新命名媒体。目标固定为 `SubtitleDirectory\{Code}.srt`。
 
-转录在独立暂存目录运行，成功后先解析并验证 SRT 为非空、序号递增、时间码有效且每条有正文，再移动到目标 `{Code}.srt`；目标已存在（创建前或完成时）则跳过 / 不覆盖，转录步骤按成功处理并继续整个任务的完成判断。只有退出码 0，或已知的 .NET 有符号形式 `0xC0000409`（`unchecked((int)0xC0000409)`）且非空 SRT 已生成时才成功；后者把转录步骤记 `SucceededWithWarning`、保留真实退出码与警告，任务仍可在其他步骤成功时记 `Completed`，其他非零退出码即使写出了 SRT 也失败。`--print_progress` 的格式未解析为百分比，活动转录步骤显示不确定转圈动画（`ProgressRing`）。应用内不提供字幕预览 UI；用户通过现有“打开… → 英文字幕”交给系统字幕编辑器，`SrtParser` 仅用于写入前校验。
+转录在独立暂存目录运行，成功后先规范化零时长字幕块：结束时间等于开始时间时，在不早于 0 且不与相邻字幕重叠的前提下向前、向后各尝试延长 0.1s，只有两侧都无空间才丢弃该条，全部丢弃仍判失败。随后解析并验证 SRT 为非空、序号递增、时间码有效且每条有正文，再移动到目标 `{Code}.srt`；目标已存在（创建前或完成时）则跳过 / 不覆盖，转录步骤按成功处理并继续整个任务的完成判断。只有退出码 0，或已知的 .NET 有符号形式 `0xC0000409`（`unchecked((int)0xC0000409)`）且非空 SRT 已生成时才成功；后者把转录步骤记 `SucceededWithWarning`、保留真实退出码与警告，任务仍可在其他步骤成功时记 `Completed`，其他非零退出码即使写出了 SRT 也失败。`--print_progress` 的格式未解析为百分比，活动转录步骤显示不确定转圈动画（`ProgressRing`）。应用内不提供字幕预览 UI；用户通过现有“打开… → 英文字幕”交给系统字幕编辑器，`SrtParser` 用于写入前规范化与校验。
 
 模板相关字段与占位符约定见 5.5。
 
@@ -493,9 +493,9 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 
 当前实现来自用户旧的手动下载 / 转录工作流并经本机 faster-whisper-xxl 1.1.1 `--help` / `--version` 核实：模型默认 `large-v3-turbo`，下拉可选 16 个受支持模型；`--device cuda`、`--compute_type float16`、语言默认 `en` 并允许自由填写语言代码或英文名（留空时省略 `--language` 使用自动检测）、`--task transcribe`、`--sentence`、`--vad_filter true|false`（默认 true）、`--vad_method silero_v5_fw`、`--beam_size 5`、`--best_of 5`、`--temperature 0`、`--condition_on_previous_text true`、`--print_progress`、`--output_format srt`、`--output_dir <暂存目录>`；默认添加 `--batched`（位于 `--beam_size` 之前，与旧工作流一致），用户取消勾选时省略该参数即 sequential。一次运行只处理一个本地媒体文件。`FasterWhisperAdapter` 验证工具路径、输入文件、输出目录和结果 SRT；`ProcessRunner` 负责 6 小时超时、进程树取消、并行 stdout / stderr。`--print_progress` 格式不解析成假百分比，活动状态使用 `ProgressRing` 转圈动画，原始输出逐行进入任务 / 步骤日志。
 
-输出路径不是直写用户字幕：`TranscriptionFiles` 定位最新的匹配媒体，用临时目录接收 SRT；`SrtParser` 验证非空、序号递增、时间码和正文后 `File.Move` 到 `SubtitleDirectory\{Code}.srt`，然后才记成功。目标已存在时跳过工具调用，转录步骤按成功处理，不覆盖用户字幕。退出码 0 正常成功；Windows `0xC0000409`（.NET `int` 为 -1073740791 / `unchecked((int)0xC0000409)`）仅在非空 SRT 已生成时按 `SucceededWithWarning` 计成功并保留真实退出码；其他非零退出码一律失败。旧脚本的自动编解码偏好 / 1080p60 上限与下载命名规则没有复制到下载步骤；下载仍沿用实时格式探测与用户选择，转录可由同一任务在下载后自动接续，也可只对已有本地媒体执行。
+输出路径不是直写用户字幕：`TranscriptionFiles` 定位最新的匹配媒体，用临时目录接收 SRT；`SrtParser` 先规范化零时长字幕块（结束等于开始时前后各可延长 0.1s，两侧都被时间 0 或相邻字幕阻挡才丢弃），再验证非空、序号递增、时间码和正文，把修改后的临时文件内容写回后 `File.Move` 到 `SubtitleDirectory\{Code}.srt`，然后才记成功。目标已存在时跳过工具调用，转录步骤按成功处理，不覆盖用户字幕。退出码 0 正常成功；Windows `0xC0000409`（.NET `int` 为 -1073740791 / `unchecked((int)0xC0000409)`）仅在非空 SRT 已生成时按 `SucceededWithWarning` 计成功并保留真实退出码；其他非零退出码一律失败。旧脚本的自动编解码偏好 / 1080p60 上限与下载命名规则没有复制到下载步骤；下载仍沿用实时格式探测与用户选择，转录可由同一任务在下载后自动接续，也可只对已有本地媒体执行。
 
-应用不实现字幕预览或编辑器；系统已有字幕编辑器，字幕通过既有“打开… → 英文字幕 / 中文字幕”交给默认关联程序。`SrtParser` 只解析暂存转录结果并验证非空、序号、时间码和正文，再允许其移动到 `{Code}.srt`；不向 UI 暴露预览集合。
+应用不实现字幕预览或编辑器；系统已有字幕编辑器，字幕通过既有“打开… → 英文字幕 / 中文字幕”交给默认关联程序。`SrtParser` 只解析暂存转录结果，修复可延长或可丢弃的零时长块并验证非空、序号、时间码和正文，再允许其移动到 `{Code}.srt`；不向 UI 暴露预览集合。
 
 ### 9.2 LLM 翻译（规划中）
 
