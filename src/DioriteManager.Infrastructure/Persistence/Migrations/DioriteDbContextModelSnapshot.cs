@@ -105,6 +105,14 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<int?>("TranslationBatchSize")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TranslationCustomReplacements")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TranslationCustomReplacementsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("TranslationModel")
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
@@ -124,12 +132,22 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16000)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("TranslationSanitizeEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("TranslationTargetLanguage")
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("TranslationThreadCount")
                         .HasColumnType("INTEGER");
+
+                    b.Property<bool>("TranslationTraditionalToSimplifiedEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("VideoId")
                         .HasColumnType("TEXT");

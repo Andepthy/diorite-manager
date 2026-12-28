@@ -19,9 +19,9 @@
 
 - **播放列表**：同步 YouTube 视频、封面与视频数；大图标 / 列表两种视图；可配置工作文件夹、字幕目录、简介模板与翻译提示词。
 - **视频行**：复制模板简介、章节时间戳、URL / 标题 / 原始说明；打开视频、原始说明与中英文字幕；自定义二位代码、手动状态、移除条目与发起任务。
-- **任务**：下载、转录、翻译可任意组合，各自使用独立有界队列；显示进度与剩余时间，支持取消、重试与异常退出后的启动恢复。
+- **任务**：下载、转录、翻译可任意组合，各自使用独立有界队列；翻译支持中文字幕后处理（自定义文本替换、内置标点清洗与繁体转简体，可在翻译页分别开关）；显示进度与剩余时间，支持取消、重试与异常退出后的启动恢复。
 - **日志与提醒**：每次任务尝试一份日志，可在应用内查看、交给系统程序打开或随任务删除；任务完成或失败时可选发 Windows 系统通知。
-- **设置与备份**：yt-dlp、faster-whisper-xxl、VideoCaptioner 路径；LLM 配置与翻译批处理 / 并发参数；浅色 / 深色主题；`.dioritebackup` 导出与导入。
+- **设置与备份**：yt-dlp、faster-whisper-xxl、VideoCaptioner 路径；LLM 配置、翻译批处理 / 并发参数与自定义文本替换词表；浅色 / 深色主题；`.dioritebackup` 导出与导入。
 
 界面行为与数据规则的细节见 [ARCHITECTURE.md](ARCHITECTURE.md)，技术选型见 [TECH_STACK.md](TECH_STACK.md)。
 
@@ -76,7 +76,8 @@ tests/
 - [DEVELOPMENT.md](DEVELOPMENT.md)：本地运行排障、常用命令、数据库迁移、CI 与发布
 - [AGENTS.md](AGENTS.md)：AI Agent 与协作者的仓库规则
 - [release-notes/](release-notes/)：版本更新说明
+- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)：第三方组件与词典许可说明
 
 ## 发布
 
-推送到 `main` 或提交 Pull Request 时，GitHub Actions 构建并运行测试；推送三段式版本标签（如 `1.2.1`）会构建 x64 / x86 / ARM64 的 MSIX、创建正式 Release，并附带测试证书。版本号、发布步骤与安装方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+推送到 `main` 或提交 Pull Request 时，GitHub Actions 构建并运行测试；推送三段式版本标签（如 `1.3.0`）会构建 x64 / x86 / ARM64 的 MSIX、创建正式 Release，并附带测试证书。版本号、发布步骤与安装方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。

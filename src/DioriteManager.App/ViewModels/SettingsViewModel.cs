@@ -72,17 +72,28 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial string LlmThreadCountError { get; set; } = string.Empty;
 
+    [ObservableProperty]
+    public partial string TextReplacementRulesError { get; set; } = string.Empty;
+
     public ObservableCollection<LlmProfileListItemViewModel> LlmProfiles { get; } = [];
+
+    public ObservableCollection<TextReplacementListItemViewModel> TextReplacementRules { get; } = [];
 
     public bool HasYtDlpPathError => !string.IsNullOrEmpty(YtDlpPathError);
     public bool HasFasterWhisperPathError => !string.IsNullOrEmpty(FasterWhisperPathError);
     public bool HasVideoCaptionerPathError => !string.IsNullOrEmpty(VideoCaptionerPathError);
     public bool HasLlmBatchSizeError => !string.IsNullOrEmpty(LlmBatchSizeError);
     public bool HasLlmThreadCountError => !string.IsNullOrEmpty(LlmThreadCountError);
+    public bool HasTextReplacementRulesError => !string.IsNullOrEmpty(TextReplacementRulesError);
     public string LlmBatchSizeText => Math.Round(LlmBatchSize).ToString("0");
     public string LlmThreadCountText => Math.Round(LlmThreadCount).ToString("0");
     public bool HasLlmProfiles => LlmProfiles.Count > 0;
     public bool HasNoLlmProfiles => LlmProfiles.Count == 0;
+    public bool HasTextReplacementRules => TextReplacementRules.Count > 0;
+    public bool HasNoTextReplacementRules => TextReplacementRules.Count == 0;
+    public string TextReplacementRulesDescription => HasNoTextReplacementRules
+        ? "还没有替换词条"
+        : "按列表顺序替换翻译字幕中的文本";
     public string LlmProfilesDescription => HasNoLlmProfiles
         ? "还没有 LLM 配置"
         : "字幕翻译使用的 API 配置";
@@ -163,6 +174,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnVideoCaptionerPathErrorChanged(string value) => OnPropertyChanged(nameof(HasVideoCaptionerPathError));
     partial void OnLlmBatchSizeErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmBatchSizeError));
     partial void OnLlmThreadCountErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmThreadCountError));
+    partial void OnTextReplacementRulesErrorChanged(string value) =>
+        OnPropertyChanged(nameof(HasTextReplacementRulesError));
 
     partial void OnTaskCompletionNotificationEnabledChanged(bool value) => ScheduleAutoSave();
 
@@ -191,6 +204,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             var settings = await _settingsService.LoadAsync(cancellationToken);
             Apply(settings);
             RefreshLlmProfiles();
+            RefreshTextReplacementRules();
+            TextReplacementRulesError = string.Empty;
             _themeApplier.Apply(settings.Theme);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -201,6 +216,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             Apply(AppSettings.Default);
             RefreshLlmProfiles();
+            RefreshTextReplacementRules();
+            TextReplacementRulesError = string.Empty;
             _themeApplier.Apply(AppSettings.Default.Theme);
             NotifyError($"读取设置失败：{exception.Message}");
         }
@@ -326,7 +343,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 LlmBatchSize = (int)Math.Round(LlmBatchSize),
                 LlmThreadCount = (int)Math.Round(LlmThreadCount),
                 Theme = SelectedTheme,
-                TaskCompletionNotificationEnabled = TaskCompletionNotificationEnabled
+                TaskCompletionNotificationEnabled = TaskCompletionNotificationEnabled,
+                TextReplacementRules = _settings.TextReplacementRules
             });
             var errors = SettingsValidation.Validate(settings);
             YtDlpPathError = errors.GetValueOrDefault(SettingsValidation.YtDlpPathField, string.Empty);
@@ -334,6 +352,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             VideoCaptionerPathError = errors.GetValueOrDefault(SettingsValidation.VideoCaptionerPathField, string.Empty);
             LlmBatchSizeError = errors.GetValueOrDefault(LlmTranslationSettingsValidation.BatchSizeField, string.Empty);
             LlmThreadCountError = errors.GetValueOrDefault(LlmTranslationSettingsValidation.ThreadCountField, string.Empty);
+            TextReplacementRulesError = errors.GetValueOrDefault(SettingsValidation.TextReplacementRulesField, string.Empty);
             if (errors.Count > 0)
             {
                 return;
@@ -360,7 +379,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private void Apply(AppSettings settings)
     {
-        _settings = settings;
+        _settings = settings with { TextReplacementRules = settings.TextReplacementRules ?? [] };
         YtDlpPath = settings.YtDlpPath ?? string.Empty;
         FasterWhisperPath = settings.FasterWhisperPath ?? string.Empty;
         VideoCaptionerPath = settings.VideoCaptionerPath ?? string.Empty;
@@ -378,6 +397,141 @@ public sealed partial class SettingsViewModel : ObservableObject
                 profile.Name,
                 profile.Model))
             .ToList();
+
+    public TextReplacementRuleEditorViewModel CreateTextReplacementEditor(string? originalSource = null)
+    {
+        var existing = originalSource is null
+            ? null
+            : _settings.TextReplacementRules.FirstOrDefault(rule => rule.Source == originalSource);
+        return new TextReplacementRuleEditorViewModel(this, existing);
+    }
+
+    public async Task<TextReplacementSaveResult> SaveTextReplacementRuleAsync(
+        TextReplacementEditRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await _saveGate.WaitAsync(cancellationToken);
+        try
+        {
+            var normalized = TextReplacementRuleValidation.Normalize(
+                new TextReplacementRule(request.Source, request.Replacement));
+            var errors = TextReplacementRuleValidation.Validate(normalized).ToDictionary();
+            if (request.OriginalSource is not null &&
+                !_settings.TextReplacementRules.Any(rule => rule.Source == request.OriginalSource))
+            {
+                return TextReplacementSaveResult.Failure(generalError: "要编辑的替换词条已不存在，请刷新后重试。");
+            }
+
+            if (_settings.TextReplacementRules.Any(rule =>
+                    rule.Source == normalized.Source &&
+                    !string.Equals(rule.Source, request.OriginalSource, StringComparison.Ordinal)))
+            {
+                errors[TextReplacementRuleValidation.SourceField] = "已存在使用相同原文的替换词条。";
+            }
+
+            if (errors.Count > 0)
+            {
+                return TextReplacementSaveResult.Failure(errors);
+            }
+
+            var rules = _settings.TextReplacementRules.ToList();
+            var existingIndex = rules.FindIndex(rule => rule.Source == request.OriginalSource);
+            if (existingIndex >= 0)
+            {
+                rules[existingIndex] = normalized;
+            }
+            else
+            {
+                rules.Add(normalized);
+            }
+
+            if (rules.Count > TextReplacementRuleValidation.MaxRuleCount)
+            {
+                return TextReplacementSaveResult.Failure(
+                    fieldErrors: new Dictionary<string, string>
+                    {
+                        [TextReplacementRuleValidation.SourceField] =
+                            $"替换词条不能超过 {TextReplacementRuleValidation.MaxRuleCount} 条。"
+                    });
+            }
+
+            var ruleSetError = TextReplacementRuleValidation.ValidateRuleSet(rules);
+            if (ruleSetError is not null)
+            {
+                return TextReplacementSaveResult.Failure(generalError: ruleSetError);
+            }
+
+            var updated = _settings with { TextReplacementRules = rules.ToArray() };
+            try
+            {
+                await _settingsService.SaveAsync(updated, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                return TextReplacementSaveResult.Failure(generalError: $"保存替换词条失败：{exception.Message}");
+            }
+
+            _settings = updated;
+            TextReplacementRulesError = string.Empty;
+            RefreshTextReplacementRules();
+            return TextReplacementSaveResult.Success();
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
+    }
+
+    public async Task<TextReplacementSaveResult> DeleteTextReplacementRuleAsync(
+        string source,
+        CancellationToken cancellationToken = default)
+    {
+        await _saveGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_settings.TextReplacementRules.Any(rule => rule.Source == source))
+            {
+                return TextReplacementSaveResult.Failure(generalError: "要删除的替换词条已不存在，请刷新后重试。");
+            }
+
+            var updated = _settings with
+            {
+                TextReplacementRules = _settings.TextReplacementRules
+                    .Where(rule => rule.Source != source)
+                    .ToArray()
+            };
+            try
+            {
+                await _settingsService.SaveAsync(updated, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                return TextReplacementSaveResult.Failure(generalError: $"删除替换词条失败：{exception.Message}");
+            }
+
+            _settings = updated;
+            TextReplacementRulesError = string.Empty;
+            RefreshTextReplacementRules();
+            return TextReplacementSaveResult.Success();
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
+    }
+
+    private void RefreshTextReplacementRules()
+    {
+        TextReplacementRules.Clear();
+        foreach (var rule in _settings.TextReplacementRules)
+        {
+            TextReplacementRules.Add(new TextReplacementListItemViewModel(rule.Source, rule.Replacement));
+        }
+
+        OnPropertyChanged(nameof(HasTextReplacementRules));
+        OnPropertyChanged(nameof(HasNoTextReplacementRules));
+        OnPropertyChanged(nameof(TextReplacementRulesDescription));
+    }
 
     public LlmProfileEditorViewModel CreateLlmProfileEditor(Guid? profileId = null)
     {

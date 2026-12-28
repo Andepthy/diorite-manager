@@ -6,11 +6,13 @@ using DioriteManager.Application.Subtitles;
 namespace DioriteManager.Application.Translation;
 
 /// <summary>
-/// Runs the subtitle translation pipeline and writes a validated staged SRT. This is the
-/// boundary where future application-side subtitle post-processing can be inserted before
-/// the final render; the task worker owns moving the staged file to its formal location.
+/// Runs the subtitle translation pipeline, applies optional application-side Chinese
+/// post-processing to translated cues, and writes a validated staged SRT. The task
+/// worker owns moving the staged file to its formal location.
 /// </summary>
-public sealed class SubtitleTranslationService(IVideoCaptionerExecutor executor) : ISubtitleTranslationService
+public sealed class SubtitleTranslationService(
+    IVideoCaptionerExecutor executor,
+    ITraditionalToSimplifiedConverter? traditionalToSimplifiedConverter = null) : ISubtitleTranslationService
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -30,8 +32,19 @@ public sealed class SubtitleTranslationService(IVideoCaptionerExecutor executor)
 
         try
         {
+            Func<string, string>? postProcessTranslation = null;
+            if (request.PostProcessing is { IsEnabled: true } postProcessing)
+            {
+                var postProcessor = new ChineseSubtitlePostProcessor(
+                    traditionalToSimplifiedConverter ?? new OpenCcTraditionalToSimplifiedConverter());
+                var customRules = request.CustomReplacements ?? [];
+                postProcessTranslation = text => postProcessor.Process(text, postProcessing, customRules);
+            }
+
             var pipeline = new SubtitleTranslationPipeline(executor);
-            var result = await pipeline.TranslateAsync(request, redactedOutput, cancellationToken).ConfigureAwait(false);
+            var result = await pipeline
+                .TranslateAsync(request, redactedOutput, cancellationToken, postProcessTranslation)
+                .ConfigureAwait(false);
             if (!result.IsSuccess)
             {
                 return new SubtitleTranslationResult(

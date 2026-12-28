@@ -1216,7 +1216,12 @@ public sealed class DownloadJobServiceTests
             VideoCaptionerPath = workspace.ExecutablePath,
             LlmBatchSize = 30,
             LlmThreadCount = 7,
-            LlmProfiles = [profile]
+            LlmProfiles = [profile],
+            TextReplacementRules =
+            [
+                new TextReplacementRule("奥利弗", "Oliver"),
+                new TextReplacementRule("他妈的", string.Empty)
+            ]
         };
         var warning = "1 条字幕在批次返工 1 次后仍无译文，已回退为英文原文。";
         var translator = new StubTranslationService(request =>
@@ -1258,7 +1263,7 @@ public sealed class DownloadJobServiceTests
             },
             Transcribe: false,
             TranscriptionJobOptions.Default,
-            new TranslationJobOptions(profile.Id));
+            new TranslationJobOptions(profile.Id, TranslationPostProcessingOptions.Default));
 
         var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, workflow);
 
@@ -1275,6 +1280,12 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(settings.LlmThreadCount, job.TranslationThreadCount);
         Assert.Equal("zh-Hans", job.TranslationTargetLanguage);
         Assert.Equal("Keep the glossary.", job.TranslationPrompt);
+        Assert.True(job.TranslationCustomReplacementsEnabled);
+        Assert.True(job.TranslationSanitizeEnabled);
+        Assert.True(job.TranslationTraditionalToSimplifiedEnabled);
+        Assert.Equal(
+            [new TextReplacementRule("奥利弗", "Oliver"), new TextReplacementRule("他妈的", string.Empty)],
+            TextReplacementSnapshot.Deserialize(job.TranslationCustomReplacements));
         Assert.Equal(workspace.ChineseSubtitlePath, job.TranslationOutputPath);
         Assert.Equal(originalEnglish, await File.ReadAllTextAsync(workspace.EnglishSubtitlePath));
         Assert.True(File.Exists(workspace.ChineseSubtitlePath));
@@ -1294,8 +1305,13 @@ public sealed class DownloadJobServiceTests
         Assert.Equal("Keep the glossary.", request.Prompt);
         Assert.Equal(workspace.EnglishSubtitlePath, request.SourceSrtPath);
         Assert.Equal(workspace.ExecutablePath, request.ConfiguredExecutablePath);
+        Assert.Equal(TranslationPostProcessingOptions.Default, request.PostProcessing);
+        Assert.Equal(
+            [new TextReplacementRule("奥利弗", "Oliver"), new TextReplacementRule("他妈的", string.Empty)],
+            request.CustomReplacements);
         var log = logs.Get(created.JobId);
         Assert.Contains("Tool: VideoCaptioner", log);
+        Assert.Contains("postProcess(custom=True, sanitize=True, traditionalToSimplified=True)", log);
         Assert.Contains("Stage: Translate", log);
         Assert.Contains("Retried batches: 1", log);
         Assert.Contains("Fallback cues: 1", log);
@@ -1471,6 +1487,56 @@ public sealed class DownloadJobServiceTests
     }
 
     [Fact]
+    public async Task CreateTaskAsync_TranslationRejectsInvalidCustomReplacementRules()
+    {
+        using var workspace = new TranslationJobWorkspace();
+        var repository = new InMemoryJobRepository();
+        var profile = new LlmTranslationProfile
+        {
+            Id = Guid.NewGuid(),
+            Name = "Invalid rules profile",
+            ApiBase = "https://api.example.test/v1",
+            Model = "test-model",
+            ApiKey = "secret-key"
+        };
+        var settings = new StubSettings
+        {
+            VideoCaptionerPath = workspace.ExecutablePath,
+            LlmProfiles = [profile],
+            TextReplacementRules =
+            [
+                new TextReplacementRule("same", "a"),
+                new TextReplacementRule("same", "b")
+            ]
+        };
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            settings,
+            new StubDownloader(),
+            new MemoryLogWriter(),
+            translationService: new StubTranslationService(_ => Task.FromResult(
+                new SubtitleTranslationResult(false, null, "not called", null, 0, 0, 0, null, TimeSpan.Zero))));
+        var workflow = new TaskWorkflowOptions(
+            new DownloadJobOptions
+            {
+                DownloadVideo = false,
+                DownloadThumbnail = false,
+                DownloadDescription = false
+            },
+            Transcribe: false,
+            TranscriptionJobOptions.Default,
+            new TranslationJobOptions(profile.Id, TranslationPostProcessingOptions.Default));
+
+        var result = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, workflow);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("翻译设置无效", result.ErrorMessage);
+        Assert.Contains("重复", result.ErrorMessage);
+        Assert.Empty(repository.Jobs);
+    }
+
+    [Fact]
     public async Task RetryJobAsync_TranslationClonesSnapshotAndRequeuesTranslate()
     {
         using var workspace = new TranslationJobWorkspace();
@@ -1502,7 +1568,12 @@ public sealed class DownloadJobServiceTests
             TranslationBatchSize = 30,
             TranslationThreadCount = 7,
             TranslationTargetLanguage = "zh-Hans",
-            TranslationPrompt = "snapshot prompt"
+            TranslationPrompt = "snapshot prompt",
+            TranslationCustomReplacementsEnabled = true,
+            TranslationSanitizeEnabled = false,
+            TranslationTraditionalToSimplifiedEnabled = true,
+            TranslationCustomReplacements = TextReplacementSnapshot.Serialize(
+                [new TextReplacementRule("奥利弗", "Oliver")])
         };
         var originalStep = new JobStep
         {
@@ -1541,6 +1612,12 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(30, retry.TranslationBatchSize);
         Assert.Equal(7, retry.TranslationThreadCount);
         Assert.Equal("snapshot prompt", retry.TranslationPrompt);
+        Assert.True(retry.TranslationCustomReplacementsEnabled);
+        Assert.False(retry.TranslationSanitizeEnabled);
+        Assert.True(retry.TranslationTraditionalToSimplifiedEnabled);
+        Assert.Equal(
+            [new TextReplacementRule("奥利弗", "Oliver")],
+            TextReplacementSnapshot.Deserialize(retry.TranslationCustomReplacements));
         Assert.Null(retry.TranslationOutputPath);
         var retryStep = Assert.Single(await repository.GetStepsAsync(retry.Id));
         Assert.Equal(JobStepType.Translate, retryStep.StepType);
@@ -1935,6 +2012,10 @@ public sealed class DownloadJobServiceTests
             TranslationThreadCount = source.TranslationThreadCount,
             TranslationTargetLanguage = source.TranslationTargetLanguage,
             TranslationPrompt = source.TranslationPrompt,
+            TranslationCustomReplacementsEnabled = source.TranslationCustomReplacementsEnabled,
+            TranslationSanitizeEnabled = source.TranslationSanitizeEnabled,
+            TranslationTraditionalToSimplifiedEnabled = source.TranslationTraditionalToSimplifiedEnabled,
+            TranslationCustomReplacements = source.TranslationCustomReplacements,
             TranslationOutputPath = source.TranslationOutputPath,
             CreatedAtUtc = source.CreatedAtUtc,
             StartedAtUtc = source.StartedAtUtc,
@@ -2154,6 +2235,7 @@ public sealed class DownloadJobServiceTests
         public int LlmThreadCount { get; init; } = LlmTranslationSettingsValidation.DefaultThreadCount;
         public bool TaskCompletionNotificationEnabled { get; init; } = true;
         public LlmTranslationProfile[] LlmProfiles { get; set; } = [];
+        public TextReplacementRule[] TextReplacementRules { get; init; } = [];
 
         public string SettingsFilePath => "mem://settings";
         public Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default) =>
@@ -2164,7 +2246,8 @@ public sealed class DownloadJobServiceTests
                 LlmBatchSize = LlmBatchSize,
                 LlmThreadCount = LlmThreadCount,
                 TaskCompletionNotificationEnabled = TaskCompletionNotificationEnabled,
-                LlmProfiles = LlmProfiles
+                LlmProfiles = LlmProfiles,
+                TextReplacementRules = TextReplacementRules
             });
         public Task SaveAsync(AppSettings value, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }

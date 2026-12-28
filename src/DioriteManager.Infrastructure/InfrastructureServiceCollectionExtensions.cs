@@ -73,6 +73,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IYtDlpDownloader, YtDlpDownloader>();
         services.AddSingleton<IFasterWhisperTranscriber, FasterWhisperAdapter>();
         services.AddSingleton<IVideoCaptionerExecutor, VideoCaptionerExecutor>();
+        services.AddSingleton<ITraditionalToSimplifiedConverter, OpenCcTraditionalToSimplifiedConverter>();
         services.AddSingleton<ISubtitleTranslationService, SubtitleTranslationService>();
         services.AddSingleton<ILlmConnectionChecker>(_ =>
             new OpenAiCompatibleLlmConnectionChecker(

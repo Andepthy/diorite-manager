@@ -158,6 +158,9 @@ public sealed class DioriteDbContext(DbContextOptions<DioriteDbContext> options)
             entity.Property(j => j.TranslationModel).HasMaxLength(256);
             entity.Property(j => j.TranslationTargetLanguage).HasMaxLength(32);
             entity.Property(j => j.TranslationPrompt).HasMaxLength(PlaylistValidation.MaxTemplateLength);
+            entity.Property(j => j.TranslationCustomReplacementsEnabled).HasDefaultValue(false).IsRequired();
+            entity.Property(j => j.TranslationSanitizeEnabled).HasDefaultValue(false).IsRequired();
+            entity.Property(j => j.TranslationTraditionalToSimplifiedEnabled).HasDefaultValue(false).IsRequired();
             entity.Property(j => j.TranslationOutputPath).HasMaxLength(PlaylistValidation.MaxPathLength);
             entity.Property(j => j.EtaText).HasMaxLength(64);
             entity.Property(j => j.ErrorSummary).HasMaxLength(2048);

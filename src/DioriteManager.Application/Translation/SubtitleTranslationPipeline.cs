@@ -16,7 +16,8 @@ public sealed class SubtitleTranslationPipeline(IVideoCaptionerExecutor executor
     public async Task<SubtitleTranslationPipelineResult> TranslateAsync(
         SubtitleTranslationRequest request,
         Action<ProcessOutputLine>? onOutputLine = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<string, string>? postProcessTranslation = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(executor);
@@ -175,6 +176,14 @@ public sealed class SubtitleTranslationPipeline(IVideoCaptionerExecutor executor
             {
                 fallbackCount++;
                 translated = sourceCues[index].Text;
+            }
+            else if (postProcessTranslation is not null)
+            {
+                var processed = postProcessTranslation(translated);
+                if (!string.IsNullOrWhiteSpace(processed))
+                {
+                    translated = processed;
+                }
             }
 
             resultCues.Add(sourceCues[index] with { Text = translated });

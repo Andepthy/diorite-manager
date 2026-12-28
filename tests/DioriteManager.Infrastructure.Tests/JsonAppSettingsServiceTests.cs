@@ -43,7 +43,12 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
                 }
             ],
             Theme = AppThemePreference.Dark,
-            TaskCompletionNotificationEnabled = false
+            TaskCompletionNotificationEnabled = false,
+            TextReplacementRules =
+            [
+                new TextReplacementRule("奥利弗", "Oliver"),
+                new TextReplacementRule("他妈的", string.Empty)
+            ]
         };
 
         await service.SaveAsync(first);
@@ -57,6 +62,7 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
         Assert.Equal(first.Theme, loaded.Theme);
         Assert.False(loaded.TaskCompletionNotificationEnabled);
         Assert.Equal(first.LlmProfiles, loaded.LlmProfiles);
+        Assert.Equal(first.TextReplacementRules, loaded.TextReplacementRules);
         Assert.Equal("test-plain-api-key", Assert.Single(loaded.LlmProfiles).ApiKey);
         var savedJson = await File.ReadAllTextAsync(settingsPath);
         Assert.Contains("test-plain-api-key", savedJson, StringComparison.Ordinal);
@@ -83,6 +89,7 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
 
         Assert.True(loaded.TaskCompletionNotificationEnabled);
         Assert.Equal(AppThemePreference.Dark, loaded.Theme);
+        Assert.Empty(loaded.TextReplacementRules);
     }
 
     [Fact]

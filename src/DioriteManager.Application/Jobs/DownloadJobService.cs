@@ -225,6 +225,10 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         int? translationThreadCount = null;
         string? translationTargetLanguage = null;
         string? translationPrompt = null;
+        var translationCustomReplacementsEnabled = false;
+        var translationSanitizeEnabled = false;
+        var translationTraditionalToSimplifiedEnabled = false;
+        string? translationCustomReplacements = null;
         if (options.Translation is { } translation)
         {
             if (_translationService is null)
@@ -296,12 +300,23 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 translationProfileName = normalizedProfile.Name;
                 translationApiBase = normalizedProfile.ApiBase;
                 translationModel = normalizedProfile.Model;
+                var normalizedRules = TextReplacementRuleValidation.NormalizeAll(settings.TextReplacementRules);
+                if (TextReplacementRuleValidation.ValidateRuleSet(normalizedRules) is { } rulesError)
+                {
+                    return DownloadJobCreateResult.Failure($"翻译设置无效：{rulesError}");
+                }
+
+                var postProcessing = translation.EffectivePostProcessing;
                 translationBatchSize = settings.LlmBatchSize;
                 translationThreadCount = settings.LlmThreadCount;
                 translationTargetLanguage = TranslationJobValidation.DefaultTargetLanguage;
                 translationPrompt = string.IsNullOrWhiteSpace(itemContext.Playlist.TranslationPromptTemplate)
                     ? null
                     : itemContext.Playlist.TranslationPromptTemplate;
+                translationCustomReplacementsEnabled = postProcessing.ApplyCustomReplacements;
+                translationSanitizeEnabled = postProcessing.ApplySanitize;
+                translationTraditionalToSimplifiedEnabled = postProcessing.ConvertTraditionalToSimplified;
+                translationCustomReplacements = TextReplacementSnapshot.Serialize(normalizedRules);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -336,6 +351,10 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             TranslationThreadCount = translationThreadCount,
             TranslationTargetLanguage = translationTargetLanguage,
             TranslationPrompt = translationPrompt,
+            TranslationCustomReplacementsEnabled = translationCustomReplacementsEnabled,
+            TranslationSanitizeEnabled = translationSanitizeEnabled,
+            TranslationTraditionalToSimplifiedEnabled = translationTraditionalToSimplifiedEnabled,
+            TranslationCustomReplacements = translationCustomReplacements,
             Status = DownloadJobStatus.Queued,
             CreatedAtUtc = _timeProvider.GetUtcNow()
         };
@@ -536,6 +555,10 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 TranslationThreadCount = original.TranslationThreadCount,
                 TranslationTargetLanguage = original.TranslationTargetLanguage,
                 TranslationPrompt = original.TranslationPrompt,
+                TranslationCustomReplacementsEnabled = original.TranslationCustomReplacementsEnabled,
+                TranslationSanitizeEnabled = original.TranslationSanitizeEnabled,
+                TranslationTraditionalToSimplifiedEnabled = original.TranslationTraditionalToSimplifiedEnabled,
+                TranslationCustomReplacements = original.TranslationCustomReplacements,
                 Status = DownloadJobStatus.Queued,
                 AttemptNumber = nextAttempt,
                 RetryOfJobId = original.Id,
@@ -1650,6 +1673,21 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     var stagingDirectory = TranslationFiles.CreateStagingDirectory(job.Id);
                     try
                     {
+                        var postProcessing = new TranslationPostProcessingOptions(
+                            job.TranslationCustomReplacementsEnabled,
+                            job.TranslationSanitizeEnabled,
+                            job.TranslationTraditionalToSimplifiedEnabled);
+                        IReadOnlyList<TextReplacementRule> customReplacements;
+                        try
+                        {
+                            customReplacements = TextReplacementSnapshot.Deserialize(job.TranslationCustomReplacements);
+                        }
+                        catch (InvalidDataException exception)
+                        {
+                            throw new InvalidOperationException(
+                                $"翻译任务的自定义文本替换快照无效：{exception.Message}", exception);
+                        }
+
                         var request = new SubtitleTranslationRequest(
                             job.Id,
                             sourcePath,
@@ -1661,7 +1699,9 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                             job.TranslationBatchSize!.Value,
                             job.TranslationThreadCount!.Value,
                             job.TranslationPrompt,
-                            job.TranslationTargetLanguage ?? TranslationJobValidation.DefaultTargetLanguage);
+                            job.TranslationTargetLanguage ?? TranslationJobValidation.DefaultTargetLanguage,
+                            postProcessing,
+                            customReplacements);
                         var outputChannel = Channel.CreateUnbounded<ProcessOutputLine>(
                             new UnboundedChannelOptions
                             {
@@ -2286,7 +2326,10 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         $"targetLanguage={job.TranslationTargetLanguage ?? TranslationJobValidation.DefaultTargetLanguage}, " +
         $"batchSize={job.TranslationBatchSize?.ToString() ?? "unknown"}, " +
         $"threadCount={job.TranslationThreadCount?.ToString() ?? "unknown"}, " +
-        $"customPrompt={(string.IsNullOrWhiteSpace(job.TranslationPrompt) ? "false" : "true")}";
+        $"customPrompt={(string.IsNullOrWhiteSpace(job.TranslationPrompt) ? "false" : "true")}, " +
+        $"postProcess(custom={job.TranslationCustomReplacementsEnabled}, " +
+        $"sanitize={job.TranslationSanitizeEnabled}, " +
+        $"traditionalToSimplified={job.TranslationTraditionalToSimplifiedEnabled})";
 
     private static string? ValidateTranslationSnapshot(DownloadJob job)
     {
@@ -2310,6 +2353,19 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             job.TranslationThreadCount is not (>= LlmTranslationSettingsValidation.MinThreadCount and <= LlmTranslationSettingsValidation.MaxThreadCount))
         {
             return "翻译任务的批处理大小或并发数快照无效。";
+        }
+
+        try
+        {
+            var rules = TextReplacementSnapshot.Deserialize(job.TranslationCustomReplacements);
+            if (TextReplacementRuleValidation.ValidateRuleSet(rules) is { } rulesError)
+            {
+                return $"翻译任务的自定义文本替换快照无效：{rulesError}";
+            }
+        }
+        catch (InvalidDataException exception)
+        {
+            return $"翻译任务的自定义文本替换快照无效：{exception.Message}";
         }
 
         return null;

@@ -163,7 +163,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - 播放列表标题区右上角提供编辑和删除按钮，不使用“更多”菜单隐藏入口。编辑 / 删除也可从侧栏子项的上下文菜单进入。
 - 侧栏内部控件遵循 WinUI Gallery 同款导航模式：选中项由侧栏原生强调条标识；当前选择为“所有播放列表”、某个播放列表子项、“日志”或“设置”之一。导航项和页面标题保持文档既有的“日志”，空态使用“还没有日志 / 任务运行后在这里查看日志”，仅修正原先“下载任务”这一错误文案。
 - 设置页与日志页标题固定在滚动区外，与“所有播放列表”等页面一致；`SettingsContent` 与日志列表内容列 `LogsContent` 的宽度取可用宽度并封顶 1000 DIP（`MaxContentColumnWidth`），超出后左侧对齐，日志卡片与设置卡片在宽窗口下同宽且左边缘对齐。设置页、日志页应在最小、默认和宽窗口三种宽度下回归。
-- 设置页设置行使用 CommunityToolkit `SettingsCard`（圆角 8、内边距 16、`MinHeight=0`）：外部工具、翻译批处理大小、翻译并发数、颜色模式、任务完成时发送系统通知、备份文件与关于。“LLM 配置”是唯一的复合卡片（手写 `Border`，与其他卡同底色、同描边、圆角 8）：头行 `Padding=24,16,16,16`、列间距 20（`FontIcon` 在 20px 字号下步进宽约 16，左内边距取 24 才能让图标与标题落在卡片左缘约 20 / 60 DIP，与相邻 `SettingsCard` 内部的图标、标题列对齐）；头行标题用 `Body` 14、说明用 `Caption` 12 次要色，标题与相邻 `SettingsCard` 字重一致，不要用 `BodyStrong`（否则比兄弟设置项更粗）；配置列表在卡内（`ItemsControl`），每行顶部为 1px `DividerStrokeColorDefaultBrush` 细分隔线（`Margin=20,0,16,0`），行 `Padding=60,10,16,10`（子行文字与头行标题同列），名称 `Body` 14、摘要 `Caption` 12，右侧为 32×32 圆角 4 的“编辑 / 删除”图标按钮（tooltip + 含配置名的无障碍名称）；行本身不可点，不加整行悬停；无配置时隐藏列表，头行说明显示“还没有 LLM 配置”。不要再改回“一张头卡 + 每个配置一张独立 `SettingsCard`”：同底色同间距会让配置与兄弟设置项失去层级；也不要改成卡中卡。工具路径输入框带完整路径 ToolTip（为空时为 PATH 提示），窄宽度下由 `SettingsCard` 自动换行；备份卡片标题为“备份文件”，说明为“导出或导入所选播放列表，可选择包含它们的任务日志”。除复合卡片外，设置页不使用手写卡片或 `MinWidth` 写死的滑块容器。
+- 设置页设置行使用 CommunityToolkit `SettingsCard`（圆角 8、内边距 16、`MinHeight=0`）：外部工具、翻译批处理大小、翻译并发数、颜色模式、任务完成时发送系统通知、备份文件与关于。复合卡片有两张：“LLM 配置”与“自定义文本替换”（均为手写 `Border`，与其他卡同底色、同描边、圆角 8）：头行 `Padding=24,16,16,16`、列间距 20（`FontIcon` 在 20px 字号下步进宽约 16，左内边距取 24 才能让图标与标题落在卡片左缘约 20 / 60 DIP，与相邻 `SettingsCard` 内部的图标、标题列对齐）；头行标题用 `Body` 14、说明用 `Caption` 12 次要色，标题与相邻 `SettingsCard` 字重一致，不要用 `BodyStrong`（否则比兄弟设置项更粗）；配置列表在卡内（`ItemsControl`），每行顶部为 1px `DividerStrokeColorDefaultBrush` 细分隔线（`Margin=20,0,16,0`），行 `Padding=60,10,16,10`（子行文字与头行标题同列），名称 `Body` 14、摘要 `Caption` 12，右侧为 32×32 圆角 4 的“编辑 / 删除”图标按钮（tooltip + 含配置名的无障碍名称）；行本身不可点，不加整行悬停；无配置时隐藏列表，头行说明显示“还没有 LLM 配置”。不要再改回“一张头卡 + 每个配置一张独立 `SettingsCard`”：同底色同间距会让配置与兄弟设置项失去层级；也不要改成卡中卡。“自定义文本替换”卡片沿用相同结构：头行图标 `E70F`、标题“自定义文本替换”、动态说明（无词条时“还没有替换词条”，否则“按列表顺序替换翻译字幕中的文本”）和“添加词条”按钮；卡内每行显示原文与“替换为：…”摘要（替换内容为空时显示“删除匹配文本”），右侧为 32×32 圆角 4 的编辑 / 删除图标按钮，删除直接执行并通过错误通知反馈失败；词条编辑通过独立的小对话框（原文 / 替换为）完成，校验与保存走设置服务的串行化 gate，保存后立即写入 `appsettings.json`。工具路径输入框带完整路径 ToolTip（为空时为 PATH 提示），窄宽度下由 `SettingsCard` 自动换行；备份卡片标题为“备份文件”，说明为“导出或导入所选播放列表，可选择包含它们的任务日志”。除复合卡片外，设置页不使用手写卡片或 `MinWidth` 写死的滑块容器。
 - 页面主标题统一使用 `TitleTextBlockStyle` 并设置 `AutomationProperties.HeadingLevel=Level1`，设置页分区小标题为 `Level2`；设置页 `SettingsContent` 的分区根 `StackPanel` 使用 28 DIP `Spacing`，在上一分区的卡片与下一分区小标题之间留出明确间隔。
 - 内容画布 `ContentRoot` 使用 `SolidBackgroundFillColorBaseBrush` 作为 WinUI base surface，卡片继续使用 `CardBackgroundFillColorDefaultBrush` 叠层。深色下不再让 `NavigationView` 默认的浅一档内容层与覆盖整张视频表的大卡片叠加成更亮的底色；明暗切换仍完全由主题资源完成，不硬编码颜色。
 - 应用界面文案为简体中文，`DioriteManager.App.csproj` 的 `DefaultLanguage=zh-CN` 决定生成的 AppX 语言为 `ZH-CN`，使 WinUI 文本的默认 `Language` 为 `zh-Hans-CN`，从而把不含汉字的默认 Segoe UI Variable 正确回退到 Microsoft YaHei UI。不要用逐控件硬编码 `FontFamily` 来修字体；`MenuFlyout` 等内容位于独立弹出窗口，曾因包默认语言为 `en-US` 而回退成日文字形。修改语言设置后应在页面文字和弹出菜单中同时回归。
@@ -205,7 +205,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 **创建任务（统一步骤工作流）**：
 
   - 视频行菜单只有一个“创建任务”入口，不提供独立的转录或翻译任务入口。`CreateTaskDialog` + `TaskEditorViewModel` 使用 WinUI 原生 `TabView`（不可关闭、不可拖动）组织“下载 / 转录 / 翻译”三个步骤页，底部共享“将执行：…”摘要和唯一的“创建”按钮。对话框只保留必要的控件与错误提示，不放置顶部说明句、转录页的来源 / 输出摘要、模型说明卡片或成功提示长文案。
-  - 下载阶段是否加入任务由三个下载内容开关（原生 `ToggleSwitch`：下载视频 / 缩略图 / 说明）中至少一个决定；三项均未开启时跳过下载步骤。转录页由“转录视频为字幕”开关（默认关闭）决定是否加入转录步骤，并可在同一对话框设置模型、语言、VAD 与 batched。模型使用原生 ComboBox 列出 16 个支持项（默认 `large-v3-turbo`，含 large-v1/v2/v3、medium、small、base、tiny 及其 `.en` 与 distil 系列）；语言是原生 TextBox，可填语言代码或英文名称，留空则自动检测。翻译页由“翻译字幕（LLM）”开关（默认关闭）决定是否加入翻译步骤，开关下方只有一个原生 ComboBox，用于选择设置页中已保存且带 API Key 的 LLM 配置；目标语言固定为简体中文（`zh-Hans`）。若目标 `{Code}-zh.srt` 已存在，翻译开关直接禁用并显示提示；没有配置、没有已有英文字幕且未选择转录时同样显示原因并禁止创建。应用内所有复选框均已改为 `ToggleSwitch`（另含下载页“保留中间文件”与导出备份对话框中的播放列表 / 日志选择），统一使用 `DioriteToggleSwitchStyle`。
+  - 下载阶段是否加入任务由三个下载内容开关（原生 `ToggleSwitch`：下载视频 / 缩略图 / 说明）中至少一个决定；三项均未开启时跳过下载步骤。转录页由“转录视频为字幕”开关（默认关闭）决定是否加入转录步骤，并可在同一对话框设置模型、语言、VAD 与 batched。模型使用原生 ComboBox 列出 16 个支持项（默认 `large-v3-turbo`，含 large-v1/v2/v3、medium、small、base、tiny 及其 `.en` 与 distil 系列）；语言是原生 TextBox，可填语言代码或英文名称，留空则自动检测。翻译页由“翻译字幕（LLM）”开关（默认关闭）决定是否加入翻译步骤，开关下方是用于选择设置页中已保存且带 API Key 的 LLM 配置的原生 ComboBox（目标语言固定为简体中文 `zh-Hans`），再下方是“中文字幕后处理”卡片，含三个默认开启的独立开关：文本替换（自定义词表）、标点清洗（内置）、繁体转简体；它们受翻译开关控制，未启用翻译时禁用。若目标 `{Code}-zh.srt` 已存在，翻译开关直接禁用并显示提示；没有配置、没有已有英文字幕且未选择转录时同样显示原因并禁止创建。应用内所有复选框均已改为 `ToggleSwitch`（另含下载页“保留中间文件”与导出备份对话框中的播放列表 / 日志选择），统一使用 `DioriteToggleSwitchStyle`。
 - 任务至少选择一个步骤。所选步骤在 `DownloadJobService.CreateTaskAsync` 一次校验，用户选择写入一个 `DownloadJob` 以及按 `Sequence` 排序的全部 `JobStep`（Download → Transcribe → Translate）；`TaskWorkflowOptions` 只在创建时传递选择，之后以已持久化步骤为准。下载步骤的选项继续保存在 `DownloadJob.Options`，转录 VAD / batched / 模型 / 语言保存在任务列；启用转录时创建前会解析 faster-whisper 可执行文件路径。UI 会保留关于源媒体的前提校验（下载媒体时使用新文件，未下载视频时要求已有本地媒体；字幕目录或视频代码无效时禁用创建并显示原因），但不再持续显示冗余说明文案。
 - 对话框的 `DialogRoot` 在 `Opened` 和窗口内容 `SizeChanged` 时把高度约束为 `Clamp(XamlRoot.Size.Height - 170, 240, 560)`，中段内容行使用 `*` + 竖向 ScrollViewer，下载格式探测状态集中在单一可见性分组中，消除加载完成后的多余间距。最小窗口高度下底部“将执行”摘要与“创建 / 取消”不被裁切，长表单内容可滚动到底部。格式探测失败时的“重新获取格式”按钮和任务卡的“重试”按钮在文字前显示 `E72C` 图标；任务卡取消按钮和页内取消同步按钮使用 `E711` X 图标 + 文字；对话框的“取消”按钮保持原生文本，不添加图标。任何取消路径仍保留原有命令、禁用和确认逻辑。
 - 下载内容：`DownloadVideo`（默认 true）、`DownloadThumbnail`（默认 true）、`DownloadDescription`（默认 true）。这里的“说明”是视频原始说明，不是由播放列表模板生成的简介。
@@ -223,7 +223,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 
 转录在独立暂存目录运行，成功后先规范化零时长字幕块：结束时间等于开始时间时，在不早于 0 且不与相邻字幕重叠的前提下向前、向后各尝试延长 0.1s，只有两侧都无空间才丢弃该条，全部丢弃仍判失败。随后解析并验证 SRT 为非空、序号递增、时间码有效且每条有正文，再移动到目标 `{Code}.srt`；目标已存在（创建前或完成时）则跳过 / 不覆盖，转录步骤按成功处理并继续整个任务的完成判断。只有退出码 0，或已知的 .NET 有符号形式 `0xC0000409`（`unchecked((int)0xC0000409)`）且非空 SRT 已生成时才成功；后者把转录步骤记 `SucceededWithWarning`、保留真实退出码与警告，任务仍可在其他步骤成功时记 `Completed`，其他非零退出码即使写出了 SRT 也失败。`--print_progress` 的格式未解析为百分比，活动转录步骤显示不确定转圈动画（`ProgressRing`）。应用内不提供字幕预览 UI；用户通过现有“打开… → 英文字幕”交给系统字幕编辑器，`SrtParser` 用于写入前规范化与校验。
 
-**翻译步骤**：任务创建时要求设置中已保存且包含 API Key 的 LLM 配置，并由服务端再次校验 VideoCaptioner 可执行文件、配置元数据、API Key 存在、源英文字幕（选择转录时由前置步骤产生）以及目标 `{Code}-zh.srt` 不存在。创建时把所选配置的名称、API 地址、模型、翻译批处理大小（5–50）、翻译并发数（1–50）、目标语言 `zh-Hans` 和播放列表的 `TranslationPromptTemplate` 快照进 `DownloadJobs`；提示词为空时不传自定义提示词。API Key 不进入任务快照，而是随 LLM 配置明文保存在本机 `appsettings.json`，每次运行时按配置 ID 从当前设置读取。翻译使用独立容量 16 / 1 worker 的有界队列，经 `ProcessRunner` 调用显式路径的 `VideoCaptioner.exe subtitle`，同时关闭其默认启用的字幕优化与断句，只启用 LLM 翻译和 JSON 输出；任务日志记录工具、配置摘要、源 / 目标路径、退出码、耗时、返工批次数、回退条数和修复时间码数，不记录提示词正文或密钥。翻译进行时使用 `Translating` 与不确定进度，不解析或伪造百分比。
+**翻译步骤**：任务创建时要求设置中已保存且包含 API Key 的 LLM 配置，并由服务端再次校验 VideoCaptioner 可执行文件、配置元数据、API Key 存在、源英文字幕（选择转录时由前置步骤产生）以及目标 `{Code}-zh.srt` 不存在。创建时把所选配置的名称、API 地址、模型、翻译批处理大小（5–50）、翻译并发数（1–50）、目标语言 `zh-Hans`、播放列表的 `TranslationPromptTemplate`、三个后处理开关以及全局自定义文本替换词表的 JSON 快照进 `DownloadJobs`；提示词为空时不传自定义提示词，词表为空时快照为空。旧任务没有后处理字段时按三个开关关闭处理；重试复制原任务的后处理快照，之后修改全局词表只影响新建任务。API Key 不进入任务快照，而是随 LLM 配置明文保存在本机 `appsettings.json`，每次运行时按配置 ID 从当前设置读取。翻译使用独立容量 16 / 1 worker 的有界队列，经 `ProcessRunner` 调用显式路径的 `VideoCaptioner.exe subtitle`，同时关闭其默认启用的字幕优化与断句，只启用 LLM 翻译和 JSON 输出；任务日志记录工具、配置摘要、源 / 目标路径、退出码、耗时、返工批次数、回退条数和修复时间码数，不记录提示词正文或密钥。翻译进行时使用 `Translating` 与不确定进度，不解析或伪造百分比。
 
 `SubtitleTranslationPipeline` 以 JSON 为唯一结构化结果源，校验期望序号并始终使用源字幕的片段序号、时间和顺序生成目标 SRT；VideoCaptioner 返回的时间码与源不一致时直接采用源时间码并记警告，不触发返工。条目译文缺失或为空时，仅对原批次中的空条目生成子 SRT 并独立返工一次；返工后仍为空或返工进程异常时，该条目回退为英文原文并产生可见警告。额外 / 无法映射的键被忽略并记警告。初始翻译进程失败、无 JSON 或 JSON 根结构无效仍使翻译步骤失败且不写目标文件。结果由 `SubtitleTranslationService` 写入暂存并再次经 `SrtParser` 校验，worker 才以 `overwrite:false` 移到 `{Code}-zh.srt`；目标在运行期间出现时不覆盖并带警告完成。任务结束时删除独立暂存目录和隔离的 VideoCaptioner 配置 / 缓存 / 请求日志目录。警告通过 `SucceededWithWarning` 步骤和任务卡片的警告行呈现；原始英文和已有中文字幕都不会被覆盖。
 
@@ -307,7 +307,7 @@ ViewModel 不应持有长生命周期的 EF Core `DbContext`，也不应直接�
 - `Status`：`Pending` / `Queued` / `Running` / `CancelRequested` / `Completed` / `Failed` / `Cancelled` / `Interrupted`。
 - `Options`（EF owned columns）：下载选项、探测时选择的 codec / quality 偏好，以及实时探测得到的精确 `VideoFormatId` / `AudioFormatId`。实际下载只使用精确 format id；缺少 id 时直接失败，不再回退旧 codec / quality 选择器。
 - 转录字段：VAD / batched、模型、语言和 `TranscriptionOutputPath`。任务创建时保存模型 / 语言等选项，转录步骤成功后保存目标 SRT 路径；不包含转录步骤的任务不使用它们。
-- 翻译字段：`TranslationProfileId` / `TranslationProfileName`、`TranslationApiBase`、`TranslationModel`、`TranslationBatchSize`、`TranslationThreadCount`、`TranslationTargetLanguage`、`TranslationPrompt` 和 `TranslationOutputPath`。前八项在创建任务时从所选 LLM 配置与播放列表提示词快照（API Key 不落库），最后一项在翻译步骤成功后保存 `{Code}-zh.srt` 路径。迁移 `AddTranslationWorkflowOptions` 仅新增可空列，旧任务保持为空。
+- 翻译字段：`TranslationProfileId` / `TranslationProfileName`、`TranslationApiBase`、`TranslationModel`、`TranslationBatchSize`、`TranslationThreadCount`、`TranslationTargetLanguage`、`TranslationPrompt`、`TranslationCustomReplacementsEnabled`、`TranslationSanitizeEnabled`、`TranslationTraditionalToSimplifiedEnabled`、`TranslationCustomReplacements`（自定义词表 JSON 快照）和 `TranslationOutputPath`。翻译配置、提示词与后处理快照在创建任务时写入（API Key 不落库），最后一项在翻译步骤成功后保存 `{Code}-zh.srt` 路径。迁移 `AddTranslationWorkflowOptions` 仅新增可空翻译列；迁移 `AddTranslationPostProcessingOptions` 新增三个默认 `false` 的开关列与可空的词表快照列，旧任务保持后处理关闭。
 - `ProgressPercent`、`EtaText`、`ErrorSummary`、`LogPath`、`ExitCode`。
 - `AttemptNumber`、`RetryOfJobId`、`RecoveryChecked`、`CreatedAtUtc`、`StartedAtUtc`、`FinishedAtUtc`。
 
@@ -479,6 +479,7 @@ stateDiagram-v2
 - VideoCaptioner 可执行文件路径（校验并保存；翻译创建任务前再次解析，找不到时显示可操作错误，也可从 PATH 查找 `VideoCaptioner.exe` / `videocaptioner.exe`）；
 - 字幕翻译 LLM 配置列表：每个配置只包含名称、OpenAI 兼容 API 地址、模型和 API Key；配置通过“添加配置 / 编辑 / 删除”对话框管理，名称不可重复，API 地址必须为绝对 http/https 且不得带用户名密码、查询参数或片段。API Key 随配置明文存入本机 `appsettings.json`，不使用 Windows 凭据管理器、不加密；列表只显示配置名称与模型，不显示 API Key 保存状态，对话框不回显已保存的密钥；删除配置同时删除其 API Key。
 - 全局字幕翻译参数：翻译批处理大小（5–50）与翻译并发数（1–50）保存在 `appsettings.json`，独立于所有 LLM 配置，在“设置 → 字幕翻译”各用一张独立的 `SettingsCard` 直接提供滑杆和数值，卡片说明分别为“每次请求合并翻译的字幕片段数”和“同时发送的翻译请求数”；新任务创建时从全局设置快照。
+- 自定义文本替换词表：作为全局设置保存在 `appsettings.json` 的 `TextReplacementRules`（`{ source, replacement }[]`，按列表顺序应用，替换内容可为空表示删除），在“设置 → 字幕翻译”的“自定义文本替换”复合卡片中通过“添加词条”对话框维护（原文与替换内容均限制 200 字符、不可包含换行，原文不可重复，最多 500 条）；校验失败时卡片内显示原因，成功修改后立即保存并刷新列表。
 - “检查 LLM 连接”：`ILlmConnectionChecker` / `OpenAiCompatibleLlmConnectionChecker` 使用当前对话框中的 API 地址和 API Key（编辑时留空则用已保存密钥），请求 OpenAI 兼容的 `GET /models`，验证状态码并解析 `data[].id`（也兼容根数组）。连接成功后才把模型列表放入当前对话框的临时 `ObservableCollection` 供选择，模型列表不写入设置、数据库或日志；只有用户选定并保存配置后的模型名会持久化。连接失败只显示错误信息，不改变已保存配置，API Key 在错误摘要中脱敏。
 - 颜色模式（系统默认 / 浅色 / 深色）、任务完成时发送系统通知开关（默认开启）与关于卡片（应用图标、当前版本号、`© 2026 Andepthy. 保留所有权利。`、调用系统默认浏览器的“打开 GitHub”按钮，URL 为 `https://github.com/Andepthy/diorite-manager`）；
 - “备份文件”：导出时打开对话框选择播放列表（至少一个）和是否包含所选播放列表的任务日志（`logs/jobs/{jobId}.log`），导入时选择单个 `.dioritebackup` 文件；只恢复清单中任务对应的日志，旧备份中的无关日志条目被忽略；播放列表同名 / 同 ID 冲突时列出冲突项并询问是否覆盖（确认后替换本地播放列表），其余冲突以错误通知说明原因；成功导入后刷新播放列表和日志页。
@@ -513,7 +514,7 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 
 应用不实现字幕预览或编辑器；系统已有字幕编辑器，字幕通过既有“打开… → 英文字幕 / 中文字幕”交给默认关联程序。`SrtParser` 只解析暂存转录结果，修复可延长或可丢弃的零时长块并验证非空、序号、时间码和正文，再允许其移动到 `{Code}.srt`；不向 UI 暴露预览集合。
 
-### 9.2 LLM 翻译（已落地，预留后处理边界）
+### 9.2 LLM 翻译与中文字幕后处理（已落地）
 
 1.1 的 LLM 翻译由外部 VideoCaptioner CLI 完成模型请求，应用不直接调用供应商 SDK，也不保存供应商协议细节。职责拆分：
 
@@ -521,8 +522,8 @@ FFmpeg 边界：yt-dlp 的音视频合并、缩略图转 PNG（当前下载参�
 - `ILlmConnectionChecker` / `OpenAiCompatibleLlmConnectionChecker`：检查 OpenAI 兼容 `/models` 连接并返回临时模型列表；只在对话框 ViewModel 中存在，不持久化列表。
 - `VideoCaptionerExecutor`：统一生成 CLI 参数、子进程环境、隔离用户目录与临时配置，经 `ProcessRunner` 执行 `subtitle` 命令；错误摘要与超时由它返回。
 - `VideoCaptionerJsonParser`：解析 VideoCaptioner 的逐条 JSON 结果，缺条 / 多余键按约定交给流水线处理。
-- `SubtitleTranslationPipeline`：组织初次调用、空条目批次返工、英文回退、时间码修复与警告汇总，输出结构化 `SubtitleCue` 列表。
-- `SubtitleTranslationService`：管理暂存结果和 SRT 渲染校验，是未来应用侧“翻译后处理”的插入边界。
+- `SubtitleTranslationPipeline`：组织初次调用、空条目批次返工、英文回退、时间码修复与警告汇总，输出结构化 `SubtitleCue` 列表；合并译文时通过可选委托只对成功翻译的片段执行后处理，回退的英文原文不处理后处理。
+- `SubtitleTranslationService`：从请求的后处理选项与自定义词表构造 `ChineseSubtitlePostProcessor`，在暂存结果和 SRT 渲染校验前执行后处理。
 - `DownloadJobService`：只负责翻译任务的配置快照、独立队列、取消、重试、阶段交接与终态回写。
 
 实际 CLI 参数以本机核实结果为准：`subtitle <input.srt> --config <任务私有 toml> --no-optimize --no-split --translator llm --target-language zh-Hans --model <模型> --api-base <地址> [--prompt-file <提示词文件>] --thread-num <1–50> --batch-size <5–50> --format json -o <暂存 json> -v`。优化和断句必须显式关闭，否则 VideoCaptioner 默认会额外调用 LLM。API 地址、模型、目标语言与批处理参数全部由显式参数覆盖，子进程还会得到与本次配置一致的 `OPENAI_API_KEY` / `VIDEOCAPTIONER_LLM_API_KEY` 等环境变量；API Key 不写入参数、TOML 或日志。提示词使用支持 UTF-8 多行文本的 `--prompt-file`，被嵌入 VideoCaptioner 内置翻译要求的术语与要求段，不替换内置系统提示词；空提示词省略该参数。
@@ -537,7 +538,7 @@ VideoCaptioner 默认会读取用户自己的配置并把翻译缓存、请求�
 - 初始翻译进程失败、初始 JSON 根结构无法解析或没有结果文件时，翻译步骤失败且不生成正式目标；认证、配额等错误不进入无限重试。额外键被忽略并警告。
 - 渲染后的 SRT 再经 `SrtParser.Parse` 校验；取消终止整个进程树，关闭应用遗留的任务由启动恢复标为 `Interrupted`，不自动把候选文件视为成功。
 
-后续“翻译后处理”应接在 `SubtitleTranslationPipeline` 产生结构化片段之后、`SubtitleTranslationService` 渲染并校验 SRT 之前：对 `SubtitleCue` 做确定性处理（例如术语、标点、断句或格式调整），不得默认覆盖原始英文字幕，也不应重新耦合 CLI 调用。当前版本没有启用任何后处理器；未来加入时需补充针对后处理规则、时间轴 / 序号保持和失败不落盘的测试。
+中文字幕后处理位于 `SubtitleTranslationPipeline` 合并译文之后、`SubtitleTranslationService` 渲染并校验 SRT 之前，由 `ChineseSubtitlePostProcessor` 对每条成功翻译的片段逐行按固定顺序执行：① 自定义文本替换（按用户词表顺序执行 `string.Replace`，替换内容为空表示删除）；② 内置标点清洗（沿用约定规则：`"。 "→"。"`、`"？ "→"？"`、`"！ "→"！"`、`"。"→" "`、`"，"→" "`、`"、"→" "`、`"..."→"…"`、`"……"→"…"`、`"  "→" "`，随后折叠连续空格并去掉行首尾空白）；③ 繁体转简体（通过 `ITraditionalToSimplifiedConverter` 调用纯托管 OpenCC 包的 `t→cn` 转换，只做字符级简繁转换与 OpenCC 自带的少量消歧词组，不做台湾 / 香港地区词汇替换）。处理后为空的行会被移除；若整条片段处理后为空，则保留处理前的译文，避免生成空字幕块。时间轴、序号与原始英文字幕保持不变，回退为英文的片段不参与后处理。OpenCC 依赖版本固定在 `Directory.Packages.props`，转换实现在 `OpenCcTraditionalToSimplifiedConverter` 中并加锁串行访问共享转换器；词典与许可说明见 `THIRD-PARTY-NOTICES.md`。
 
 ## 10. 用户脚本与安全边界
 
@@ -571,7 +572,7 @@ VideoCaptioner 默认会读取用户自己的配置并把翻译缓存、请求�
 
 转录步骤使用同一日志泵：记录源媒体、目标字幕、VAD / batched 等选项与 `Duration` / `Warning` / `Subtitle` / `Finished` / `Status` / `ExitCode`；faster-whisper 的 stdout / stderr 以同样前缀实时追加到同一任务日志。失败时捕获 `InvalidDataException`（畸形 SRT）与一般异常，将摘要截断至 1800 字符并写入任务日志；取消或应用关闭时仍通过进程树终止与启动恢复区分 `Cancelled` / `Interrupted`。任务日志先包含下载阶段，再在其后追加转录阶段；交接处写入 `Stage completed: Download`、`Next step: Transcribe`，因此一个日志窗口可按顺序查看完整流水线。
 
-翻译步骤继续使用同一日志泵：记录源 / 目标字幕、配置摘要（模型、目标语言、批处理大小、并发数、是否使用自定义提示词，不记录 API 地址或密钥）、退出码与 `Duration` / `Retried batches` / `Fallback cues` / `Repaired timecodes` / `Warning` / `Subtitle` / `Finished` 摘要。CLI 的 stdout / stderr 流式写入任务日志，服务层在写入前会以本次 API Key 原文及常见 `Authorization: Bearer …` / `api_key=…` 形式脱敏；配置、提示词全文和密钥不进入日志。阶段交接可写 `Stage completed: Transcribe` / `Next step: Translate` 或 `Stage completed: Download` / `Next step: Translate`。
+翻译步骤继续使用同一日志泵：记录源 / 目标字幕、配置摘要（模型、目标语言、批处理大小、并发数、是否使用自定义提示词与 `postProcess(custom=…, sanitize=…, traditionalToSimplified=…)` 开关，不记录 API 地址、词条内容或密钥）、退出码与 `Duration` / `Retried batches` / `Fallback cues` / `Repaired timecodes` / `Warning` / `Subtitle` / `Finished` 摘要。CLI 的 stdout / stderr 流式写入任务日志，服务层在写入前会以本次 API Key 原文及常见 `Authorization: Bearer …` / `api_key=…` 形式脱敏；配置、提示词全文和密钥不进入日志。阶段交接可写 `Stage completed: Transcribe` / `Next step: Translate` 或 `Stage completed: Download` / `Next step: Translate`。
 
 ## 12. 测试策略
 
@@ -595,6 +596,7 @@ VideoCaptioner 默认会读取用户自己的配置并把翻译缓存、请求�
 - LLM 连接检查的 `/models` 地址归一化、Bearer 认证、模型 ID 去重排序、非成功状态 / 无法识别响应 / 超时错误，以及错误文本中的 API Key 脱敏；
 - VideoCaptioner 参数、子进程环境、隔离用户目录、提示词文件、超时 / 非零退出；
 - 翻译 JSON 的缺条 / 空译文 / 多余键 / 时间码变化处理，空批次只返工一次后回退英文、警告汇总、原时间码与序号保留；
+- 中文字幕后处理：自定义词条顺序与删除、空行移除与整条空结果保护、内置标点清洗与空白折叠、繁体转简体的字符转换与地区词不替换、开关关闭时不处理、回退英文字幕不处理后处理，以及任务快照 / 重试克隆与设置词条校验；
 - 翻译任务快照、源 / 目标字幕约束、阶段交接（下载 → 转录 → 翻译）、取消、中断、重试克隆和带警告完成；
 - 配置验证和参数构造。
 
@@ -634,7 +636,7 @@ CI 不应依赖真实 YouTube、真实 API Key、GPU 或大型模型。真实工
 6. SQLite 持久化与启动后的中断任务识别 —— 已完成最小链路：`Running` / `CancelRequested` → `Interrupted`、候选输出 / 部分文件检查记录、`Queued` 重新入队、用户从任务中心重试并保留旧尝试；不做自动成功判定或自动重试。
 7. 文本模板保存和一键复制 —— 已完成：模板文本、`{custom}` 与单视频全部占位符渲染已实现，“由模板生成的简介”可从视频行一键复制。模板只保存在播放列表自身；独立的模板库页面、套用下拉框和 `Templates` 表已完整移除。
 
-第一阶段原规划中尚未完成的只剩日志页的日志筛选 / 搜索（日志窗口仍可查看单个任务）。第二阶段已完成 faster-whisper 转录与 VideoCaptioner LLM 字幕翻译，并统一为同一任务的步骤，可与下载一次性创建并按顺序自动执行；转录模型下拉与语言自由输入、VAD / batched、翻译 LLM 配置管理与任务内配置选择均已接入。用户明确不需要应用内字幕预览（系统有字幕编辑器），因此预览 UI 已移除。后续为自定义脚本、翻译结果的应用内“后处理”（当前只预留结构化片段到 SRT 渲染之间的边界，未实现任何后处理规则）。更复杂的自由 DAG / 并行步骤、设备 / 计算精度设置 UI、转录进度百分比解析、VTT 解析尚未实现，仍不得显示成可点击但没有实际行为的入口。
+第一阶段原规划中尚未完成的只剩日志页的日志筛选 / 搜索（日志窗口仍可查看单个任务）。第二阶段已完成 faster-whisper 转录与 VideoCaptioner LLM 字幕翻译，并统一为同一任务的步骤，可与下载一次性创建并按顺序自动执行；转录模型下拉与语言自由输入、VAD / batched、翻译 LLM 配置管理与任务内配置选择均已接入。用户明确不需要应用内字幕预览（系统有字幕编辑器），因此预览 UI 已移除。翻译结果的应用内“中文字幕后处理”（自定义替换、内置标点清洗与繁转简）已落地并可在翻译页分别开关，文档中的旧“预留边界、未实现规则”表述应视为已过期。后续为自定义脚本。更复杂的自由 DAG / 并行步骤、设备 / 计算精度设置 UI、转录进度百分比解析、VTT 解析尚未实现，仍不得显示成可点击但没有实际行为的入口。
 
 不要在 MVP 阶段实现通用 DAG 编辑器、插件市场、跨设备同步、服务端或微服务。
 

@@ -102,11 +102,18 @@
       "dioritemanager.application": {
         "type": "Project",
         "dependencies": {
-          "DioriteManager.Core": "[1.0.0, )"
+          "DioriteManager.Core": "[1.0.0, )",
+          "OpenCC": "[0.1.20, )"
         }
       },
       "dioritemanager.core": {
         "type": "Project"
+      },
+      "OpenCC": {
+        "type": "CentralTransitive",
+        "requested": "[0.1.20, )",
+        "resolved": "0.1.20",
+        "contentHash": "/AT3GCK0M85U+lwiMBqnB5XTwkGKeIdhCtkpa1wwb9qeDjukmKz2fL0BW9OXpWUc/tKqYnDCgunr/NjJpU19pQ=="
       }
     }
   }

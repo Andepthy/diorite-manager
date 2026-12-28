@@ -174,6 +174,42 @@ public sealed class SubtitleTranslationPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task TranslateAsync_AppliesPostProcessDelegateOnlyToTranslatedCues()
+    {
+        var sourcePath = WriteSource(
+            new SubtitleCue(1, TimeSpan.FromSeconds(0), TimeSpan.FromSeconds(1), "One"),
+            new SubtitleCue(2, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(3), "Two"));
+        var executor = new ScriptedExecutor((request, call, _) =>
+        {
+            if (call == 1)
+            {
+                WriteJson(request.OutputJsonPath, new Dictionary<int, JsonSegment>
+                {
+                    [1] = new(0, 1000, "一", "One"),
+                    [2] = new(2000, 3000, " ", "Two")
+                });
+            }
+            else
+            {
+                WriteJson(request.OutputJsonPath, new Dictionary<int, JsonSegment>
+                {
+                    [1] = new(2000, 3000, " ", "Two")
+                });
+            }
+
+            return Task.FromResult(Success(request));
+        });
+
+        var result = await Pipeline(executor).TranslateAsync(
+            Request(sourcePath),
+            postProcessTranslation: text => $"[{text}]");
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal("[一]", result.Cues[0].Text);
+        Assert.Equal("Two", result.Cues[1].Text);
+    }
+
+    [Fact]
     public async Task TranslateAsync_FailsWhenInitialProcessFails()
     {
         var sourcePath = WriteSource(

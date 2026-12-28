@@ -54,6 +54,64 @@ public sealed class SettingsValidationTests : IDisposable
         Assert.Empty(errors);
     }
 
+    [Fact]
+    public void Normalize_TrimsTextReplacementRulesAndReplacesNullWithEmpty()
+    {
+        var normalized = SettingsValidation.Normalize(new AppSettings
+        {
+            TextReplacementRules =
+            [
+                new TextReplacementRule("  奥利弗  ", "  Oliver  "),
+                new TextReplacementRule("  删除  ", "   ")
+            ]
+        });
+
+        Assert.Equal(
+            [
+                new TextReplacementRule("奥利弗", "Oliver"),
+                new TextReplacementRule("删除", string.Empty)
+            ],
+            normalized.TextReplacementRules);
+        Assert.Empty(SettingsValidation.Normalize(new AppSettings { TextReplacementRules = null! }).TextReplacementRules);
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidDuplicateAndTooManyTextReplacementRules()
+    {
+        var emptySource = SettingsValidation.Validate(new AppSettings
+        {
+            TextReplacementRules = [new TextReplacementRule("   ", "x")]
+        });
+        Assert.Contains("原文", emptySource[SettingsValidation.TextReplacementRulesField]);
+
+        var duplicate = SettingsValidation.Validate(new AppSettings
+        {
+            TextReplacementRules =
+            [
+                new TextReplacementRule("foo", "bar"),
+                new TextReplacementRule("foo", "baz")
+            ]
+        });
+        Assert.Contains("重复", duplicate[SettingsValidation.TextReplacementRulesField]);
+
+        var tooLong = SettingsValidation.Validate(new AppSettings
+        {
+            TextReplacementRules =
+            [
+                new TextReplacementRule(new string('a', TextReplacementRuleValidation.MaxSourceLength + 1), "x")
+            ]
+        });
+        Assert.Contains("超过", tooLong[SettingsValidation.TextReplacementRulesField]);
+
+        var tooMany = SettingsValidation.Validate(new AppSettings
+        {
+            TextReplacementRules = Enumerable.Range(0, TextReplacementRuleValidation.MaxRuleCount + 1)
+                .Select(index => new TextReplacementRule($"来源{index}", "x"))
+                .ToArray()
+        });
+        Assert.Contains("不能超过", tooMany[SettingsValidation.TextReplacementRulesField]);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory))

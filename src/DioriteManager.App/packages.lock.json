@@ -342,7 +342,8 @@
       "dioritemanager.application": {
         "type": "Project",
         "dependencies": {
-          "DioriteManager.Core": "[1.0.0, )"
+          "DioriteManager.Core": "[1.0.0, )",
+          "OpenCC": "[0.1.20, )"
         }
       },
       "dioritemanager.core": {
@@ -381,6 +382,12 @@
         "dependencies": {
           "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16"
         }
+      },
+      "OpenCC": {
+        "type": "CentralTransitive",
+        "requested": "[0.1.20, )",
+        "resolved": "0.1.20",
+        "contentHash": "/AT3GCK0M85U+lwiMBqnB5XTwkGKeIdhCtkpa1wwb9qeDjukmKz2fL0BW9OXpWUc/tKqYnDCgunr/NjJpU19pQ=="
       }
     },
     "net10.0-windows10.0.26100/win-x64": {

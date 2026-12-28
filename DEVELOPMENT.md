@@ -79,11 +79,11 @@ dotnet ef migrations add <MigrationName> --project src/DioriteManager.Infrastruc
 | 工作流 | 触发 | 内容 |
 |---|---|---|
 | `.github/workflows/ci.yml` | push / Pull Request 到 `main`，或手动触发；仅 Markdown 变更时跳过 | 在 `windows-latest` 上还原、构建并运行全部测试 |
-| `.github/workflows/release.yml` | 推送三段式版本标签（如 `1.2.1`），或手动指定已有标签 | 校验版本与说明、重新构建并测试、生成已签名的 x64 / x86 / ARM64 MSIX 与测试证书、发布正式 Release |
+| `.github/workflows/release.yml` | 推送三段式版本标签（如 `1.3.0`），或手动指定已有标签 | 校验版本与说明、重新构建并测试、生成已签名的 x64 / x86 / ARM64 MSIX 与测试证书、发布正式 Release |
 
 版本号规则：
 
-- 应用版本、关于文本和标签使用三段式版本号（当前 `1.2.1`）；`Package.appxmanifest` 强制四段数字，内部包版本写 `1.2.1.0`。
+- 应用版本、关于文本和标签使用三段式版本号（当前 `1.3.0`）；`Package.appxmanifest` 强制四段数字，内部包版本写 `1.3.0.0`。
 - 关于文本读取程序集版本，不写死。发布脚本会校验 csproj、清单、`release-notes/<版本>.md` 与标签一致。
 
 发布步骤：
@@ -94,8 +94,8 @@ dotnet ef migrations add <MigrationName> --project src/DioriteManager.Infrastruc
 4. 提交后打标签并推送，无需在本地打包或上传：
 
 ```powershell
-git tag 1.2.1
-git push origin main 1.2.1
+git tag 1.3.0
+git push origin main 1.3.0
 ```
 
 发布脚本位于 `eng/ci/Build-Release.ps1`。工作流会校验版本，安装固定版本 WinApp CLI `0.9.0`，核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与证书的 SHA-256。Release 只包含 MSIX 安装包与测试证书 `.cer`，不附带 ZIP、安装脚本或证书安装器。

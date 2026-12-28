@@ -277,6 +277,10 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         existing.TranslationThreadCount = job.TranslationThreadCount;
         existing.TranslationTargetLanguage = job.TranslationTargetLanguage;
         existing.TranslationPrompt = job.TranslationPrompt;
+        existing.TranslationCustomReplacementsEnabled = job.TranslationCustomReplacementsEnabled;
+        existing.TranslationSanitizeEnabled = job.TranslationSanitizeEnabled;
+        existing.TranslationTraditionalToSimplifiedEnabled = job.TranslationTraditionalToSimplifiedEnabled;
+        existing.TranslationCustomReplacements = job.TranslationCustomReplacements;
         existing.TranslationOutputPath = job.TranslationOutputPath;
         existing.ProgressPercent = job.ProgressPercent;
         existing.EtaText = job.EtaText;

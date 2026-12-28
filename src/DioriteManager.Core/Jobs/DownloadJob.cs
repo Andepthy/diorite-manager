@@ -174,6 +174,15 @@ public sealed class DownloadJob
 
     public string? TranslationPrompt { get; set; }
 
+    public bool TranslationCustomReplacementsEnabled { get; set; }
+
+    public bool TranslationSanitizeEnabled { get; set; }
+
+    public bool TranslationTraditionalToSimplifiedEnabled { get; set; }
+
+    /// <summary>JSON snapshot of the global text replacement rules at task creation.</summary>
+    public string? TranslationCustomReplacements { get; set; }
+
     public string? TranslationOutputPath { get; set; }
 
     public double? ProgressPercent { get; set; }

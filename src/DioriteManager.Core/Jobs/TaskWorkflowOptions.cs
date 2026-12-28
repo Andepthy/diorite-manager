@@ -17,10 +17,17 @@ public sealed record TaskWorkflowOptions(
 }
 
 /// <summary>
-/// User-selected LLM profile for the translation stage. Its non-secret settings and
-/// the playlist prompt are snapshotted into the task when the task is created.
+/// User-selected LLM profile for the translation stage. Its non-secret settings,
+/// post-processing switches and the playlist prompt are snapshotted into the task when
+/// the task is created.
 /// </summary>
-public sealed record TranslationJobOptions(Guid ProfileId);
+public sealed record TranslationJobOptions(
+    Guid ProfileId,
+    TranslationPostProcessingOptions? PostProcessing = null)
+{
+    public TranslationPostProcessingOptions EffectivePostProcessing =>
+        PostProcessing ?? TranslationPostProcessingOptions.None;
+}
 
 public static class TranslationJobValidation
 {

@@ -33,6 +33,9 @@ public sealed record AppSettings
     /// </summary>
     public bool TaskCompletionNotificationEnabled { get; init; } = true;
 
+    /// <summary>Global custom replacement list applied to translated subtitle lines in order.</summary>
+    public TextReplacementRule[] TextReplacementRules { get; init; } = [];
+
     public static AppSettings Default { get; } = new();
 }
 
@@ -55,6 +58,7 @@ public static class SettingsValidation
     public const string YtDlpPathField = "YtDlpPath";
     public const string FasterWhisperPathField = "FasterWhisperPath";
     public const string VideoCaptionerPathField = "VideoCaptionerPath";
+    public const string TextReplacementRulesField = "TextReplacementRules";
     public const int MaxPathLength = 1024;
 
     public static AppSettings Normalize(AppSettings settings)
@@ -69,7 +73,8 @@ public static class SettingsValidation
                 ? []
                 : settings.LlmProfiles
                     .Select(LlmProfileValidation.Normalize)
-                    .ToArray()
+                    .ToArray(),
+            TextReplacementRules = TextReplacementRuleValidation.NormalizeAll(settings.TextReplacementRules)
         };
     }
 
@@ -101,6 +106,11 @@ public static class SettingsValidation
         if (LlmTranslationSettingsValidation.ValidateThreadCount(settings.LlmThreadCount) is { } threadCountError)
         {
             errors[LlmTranslationSettingsValidation.ThreadCountField] = threadCountError;
+        }
+
+        if (TextReplacementRuleValidation.ValidateRuleSet(settings.TextReplacementRules) is { } rulesError)
+        {
+            errors[TextReplacementRulesField] = rulesError;
         }
 
         return errors;

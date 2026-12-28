@@ -65,6 +65,10 @@ public sealed class DatabaseMigrationTests : IDisposable
         Assert.Contains("TranscriptionModel", jobColumns);
         Assert.Contains("TranscriptionLanguage", jobColumns);
         Assert.Contains("Options_KeepIntermediateFiles", jobColumns);
+        Assert.Contains("TranslationCustomReplacementsEnabled", jobColumns);
+        Assert.Contains("TranslationSanitizeEnabled", jobColumns);
+        Assert.Contains("TranslationTraditionalToSimplifiedEnabled", jobColumns);
+        Assert.Contains("TranslationCustomReplacements", jobColumns);
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
     }
 
@@ -165,7 +169,11 @@ public sealed class DatabaseMigrationTests : IDisposable
                 "ALTER TABLE DownloadJobs ADD COLUMN TranslationThreadCount INTEGER NULL;",
                 "ALTER TABLE DownloadJobs ADD COLUMN TranslationTargetLanguage TEXT NULL;",
                 "ALTER TABLE DownloadJobs ADD COLUMN TranslationPrompt TEXT NULL;",
-                "ALTER TABLE DownloadJobs ADD COLUMN TranslationOutputPath TEXT NULL;"
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationOutputPath TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationCustomReplacementsEnabled INTEGER NOT NULL DEFAULT 0;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationSanitizeEnabled INTEGER NOT NULL DEFAULT 0;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationTraditionalToSimplifiedEnabled INTEGER NOT NULL DEFAULT 0;",
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationCustomReplacements TEXT NULL;"
             };
             foreach (var statement in newerColumns)
             {
@@ -183,7 +191,11 @@ public sealed class DatabaseMigrationTests : IDisposable
                          "ALTER TABLE DownloadJobs DROP COLUMN TranslationThreadCount;",
                          "ALTER TABLE DownloadJobs DROP COLUMN TranslationTargetLanguage;",
                          "ALTER TABLE DownloadJobs DROP COLUMN TranslationPrompt;",
-                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationOutputPath;"
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationOutputPath;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationCustomReplacementsEnabled;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationSanitizeEnabled;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationTraditionalToSimplifiedEnabled;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationCustomReplacements;"
                      })
             {
                 await context.Database.ExecuteSqlRawAsync(statement);

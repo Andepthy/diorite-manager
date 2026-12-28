@@ -102,6 +102,15 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     public partial bool EnableTranslation { get; set; }
 
     [ObservableProperty]
+    public partial bool ApplyCustomReplacements { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ApplySanitize { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ConvertTraditionalToSimplified { get; set; } = true;
+
+    [ObservableProperty]
     public partial int SelectedTranslationProfileIndex { get; set; } = -1;
 
     [ObservableProperty]
@@ -444,6 +453,12 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         RaiseEditorStateChanged();
     }
 
+    partial void OnApplyCustomReplacementsChanged(bool value) => ClearError();
+
+    partial void OnApplySanitizeChanged(bool value) => ClearError();
+
+    partial void OnConvertTraditionalToSimplifiedChanged(bool value) => ClearError();
+
     partial void OnVadFilterChanged(bool value) => ClearError();
 
     partial void OnUseBatchedChanged(bool value) => ClearError();
@@ -617,7 +632,12 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             throw new InvalidOperationException("请选择用于字幕翻译的 LLM 配置。");
         }
 
-        return new TranslationJobOptions(TranslationProfiles[SelectedTranslationProfileIndex].Id);
+        return new TranslationJobOptions(
+            TranslationProfiles[SelectedTranslationProfileIndex].Id,
+            new TranslationPostProcessingOptions(
+                ApplyCustomReplacements,
+                ApplySanitize,
+                ConvertTraditionalToSimplified));
     }
 
     private void PopulateFormatOptions()

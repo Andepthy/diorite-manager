@@ -6,6 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="OpenCC" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\DioriteManager.Core\DioriteManager.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using DioriteManager.Application.Processes;
+using DioriteManager.Application.Settings;
 using DioriteManager.Application.Translation;
+using DioriteManager.Core.Jobs;
 
 namespace DioriteManager.Application.Tests;
 
@@ -57,6 +59,75 @@ public sealed class SubtitleTranslationServiceTests : IDisposable
         Assert.DoesNotContain(secret, output);
         Assert.Contains(lines, line => line.Text.Contains("Authorization: Bearer ***", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Text.Contains(secret, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TranslateAsync_AppliesPostProcessingOnlyToTranslatedCues()
+    {
+        Directory.CreateDirectory(_root);
+        var sourcePath = Path.Combine(_root, "source-post.srt");
+        File.WriteAllText(
+            sourcePath,
+            "1\n00:00:00,000 --> 00:00:01,000\nHello...\n\n2\n00:00:02,000 --> 00:00:03,000\nFallback\n");
+        var executor = new FakeExecutor(request =>
+        {
+            var json = Path.GetFileName(request.InputSrtPath) == "source.srt"
+                ? JsonSerializer.Serialize(new Dictionary<string, object>
+                {
+                    ["1"] = new
+                    {
+                        start_time = 0,
+                        end_time = 1000,
+                        original_subtitle = "Hello...",
+                        translated_subtitle = "奧利弗，你好..."
+                    },
+                    ["2"] = new
+                    {
+                        start_time = 2000,
+                        end_time = 3000,
+                        original_subtitle = "Fallback",
+                        translated_subtitle = " "
+                    }
+                })
+                : JsonSerializer.Serialize(new Dictionary<string, object>
+                {
+                    ["1"] = new
+                    {
+                        start_time = 2000,
+                        end_time = 3000,
+                        original_subtitle = "Fallback",
+                        translated_subtitle = " "
+                    }
+                });
+            File.WriteAllText(request.OutputJsonPath, json);
+            return new VideoCaptionerExecutionResult(true, 0, string.Empty, string.Empty, TimeSpan.Zero, null);
+        }, "log line");
+        var service = new SubtitleTranslationService(executor);
+
+        var result = await service.TranslateAsync(
+            new SubtitleTranslationRequest(
+                Guid.NewGuid(),
+                sourcePath,
+                Path.Combine(_root, "stage-post"),
+                "VideoCaptioner.exe",
+                "https://api.example.test/v1",
+                "secret",
+                "test-model",
+                20,
+                4,
+                null,
+                "zh-Hans",
+                TranslationPostProcessingOptions.Default,
+                [
+                    new TextReplacementRule("奧利弗", "Oliver"),
+                    new TextReplacementRule("你好", "您好")
+                ]));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var output = await File.ReadAllTextAsync(result.StagedOutputPath!);
+        Assert.Contains("Oliver 您好…", output);
+        Assert.Contains("Fallback", output);
+        Assert.DoesNotContain("Hello...", output);
     }
 
     public void Dispose()

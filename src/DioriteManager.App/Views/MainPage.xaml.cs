@@ -1069,6 +1069,42 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnAddTextReplacementClick(object sender, RoutedEventArgs e) =>
+        await ShowTextReplacementEditorAsync(null);
+
+    private async void OnEditTextReplacementClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: TextReplacementListItemViewModel rule })
+        {
+            await ShowTextReplacementEditorAsync(rule.Source);
+        }
+    }
+
+    private async Task ShowTextReplacementEditorAsync(string? originalSource)
+    {
+        var editor = ViewModel.Settings.CreateTextReplacementEditor(originalSource);
+        var dialog = new TextReplacementRuleEditorDialog(editor)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+        await dialog.ShowAsync();
+    }
+
+    private async void OnDeleteTextReplacementClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: TextReplacementListItemViewModel rule })
+        {
+            return;
+        }
+
+        var result = await ViewModel.Settings.DeleteTextReplacementRuleAsync(rule.Source);
+        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.GeneralError))
+        {
+            ViewModel.ShowError(result.GeneralError);
+        }
+    }
+
     private async void OnImportBackupClick(object sender, RoutedEventArgs e)
     {
         await ViewModel.ImportBackupAsync(ConfirmBackupOverwriteAsync);

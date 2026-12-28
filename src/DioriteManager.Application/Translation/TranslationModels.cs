@@ -1,5 +1,7 @@
 using DioriteManager.Application.Processes;
+using DioriteManager.Application.Settings;
 using DioriteManager.Application.Subtitles;
+using DioriteManager.Core.Jobs;
 
 namespace DioriteManager.Application.Translation;
 
@@ -14,7 +16,9 @@ public sealed record SubtitleTranslationRequest(
     int BatchSize,
     int ThreadCount,
     string? Prompt,
-    string TargetLanguage)
+    string TargetLanguage,
+    TranslationPostProcessingOptions? PostProcessing = null,
+    IReadOnlyList<TextReplacementRule>? CustomReplacements = null)
 {
     public override string ToString() =>
         $"SubtitleTranslationRequest(JobId={JobId}, Model={Model}, BatchSize={BatchSize}, ThreadCount={ThreadCount})";
