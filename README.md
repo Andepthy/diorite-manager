@@ -1,13 +1,17 @@
-<img src="src/DioriteManager.App/Assets/Square150x150Logo.scale-200.png" alt="Diorite Manager" width="128" height="128" align="right" />
+<p align="center">
+  <img src="src/DioriteManager.App/Assets/Square150x150Logo.scale-200.png" alt="Diorite Manager" width="112" height="112" />
+</p>
 
-# Diorite Manager
+<h1 align="center">Diorite Manager</h1>
 
-[![CI](https://github.com/Andepthy/diorite-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/Andepthy/diorite-manager/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Andepthy/diorite-manager?label=release)](https://github.com/Andepthy/diorite-manager/releases)
-[![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#环境要求)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](#环境要求)
-[![WinUI 3](https://img.shields.io/badge/WinUI-3-0078D4)](#环境要求)
-[![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](#环境要求)
+<p align="center">
+  <a href="https://github.com/Andepthy/diorite-manager/actions/workflows/ci.yml"><img src="https://github.com/Andepthy/diorite-manager/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/Andepthy/diorite-manager/releases"><img src="https://img.shields.io/github/v/release/Andepthy/diorite-manager?label=release" alt="Release" /></a>
+  <a href="#环境要求"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
+  <a href="#环境要求"><img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white" alt=".NET 10" /></a>
+  <a href="#环境要求"><img src="https://img.shields.io/badge/WinUI-3-0078D4" alt="WinUI 3" /></a>
+  <a href="#环境要求"><img src="https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white" alt="SQLite 3" /></a>
+</p>
 
 本地优先的 Windows 视频工作流管理器，使用 WinUI 3 与 .NET 10 构建。它同步 YouTube 播放列表，按需下载视频，调用本机 faster-whisper 转录英文字幕、经 VideoCaptioner 做 LLM 翻译，再按模板生成视频简介供复制。数据保存在本机，无账号，也不依赖云端后端。
 
