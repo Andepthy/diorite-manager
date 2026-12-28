@@ -78,7 +78,7 @@ dotnet ef migrations add <MigrationName> --project src/DioriteManager.Infrastruc
 
 | 工作流 | 触发 | 内容 |
 |---|---|---|
-| `.github/workflows/ci.yml` | push / Pull Request 到 `main`，或手动触发 | 在 `windows-latest` 上还原、构建并运行全部测试 |
+| `.github/workflows/ci.yml` | push / Pull Request 到 `main`，或手动触发；仅 Markdown 变更时跳过 | 在 `windows-latest` 上还原、构建并运行全部测试 |
 | `.github/workflows/release.yml` | 推送三段式版本标签（如 `1.2.1`），或手动指定已有标签 | 校验版本与说明、重新构建并测试、生成已签名的 x64 / x86 / ARM64 MSIX 与测试证书、发布正式 Release |
 
 版本号规则：
