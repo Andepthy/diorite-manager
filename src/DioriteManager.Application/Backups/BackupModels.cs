@@ -11,7 +11,39 @@ public sealed record BackupOperationResult(
     bool IsSuccess,
     string? ErrorMessage,
     int PlaylistCount = 0,
-    int LogFileCount = 0);
+    int LogFileCount = 0)
+{
+    /// <summary>
+    /// Local playlists that collide with a backup playlist by id and/or name. Populated when
+    /// an import stops so the user can decide whether to overwrite them.
+    /// </summary>
+    public IReadOnlyList<BackupPlaylistConflict> PlaylistConflicts { get; init; } = [];
+
+    /// <summary>Number of local playlists replaced by an import that used the overwrite policy.</summary>
+    public int OverwrittenPlaylistCount { get; init; }
+}
+
+/// <summary>How an import treats local playlists that match a backup playlist by id or name.</summary>
+public enum BackupPlaylistConflictPolicy
+{
+    /// <summary>Abort the import without changing any data.</summary>
+    Abort,
+
+    /// <summary>Replace the conflicting local playlists with the backup copies.</summary>
+    Overwrite
+}
+
+public sealed record BackupImportOptions(
+    BackupPlaylistConflictPolicy PlaylistConflictPolicy = BackupPlaylistConflictPolicy.Abort);
+
+/// <summary>A backup playlist colliding with an existing local playlist by id and/or name.</summary>
+public sealed record BackupPlaylistConflict(
+    Guid BackupPlaylistId,
+    string BackupPlaylistName,
+    Guid LocalPlaylistId,
+    string LocalPlaylistName,
+    bool IdMatches,
+    bool NameMatches);
 
 public interface IAppBackupService
 {
@@ -22,6 +54,11 @@ public interface IAppBackupService
 
     Task<BackupOperationResult> ImportAsync(
         string filePath,
+        CancellationToken cancellationToken = default);
+
+    Task<BackupOperationResult> ImportAsync(
+        string filePath,
+        BackupImportOptions options,
         CancellationToken cancellationToken = default);
 }
 

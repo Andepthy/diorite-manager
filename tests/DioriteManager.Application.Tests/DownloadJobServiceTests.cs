@@ -124,6 +124,94 @@ public sealed class DownloadJobServiceTests
     }
 
     [Fact]
+    public async Task InitializeAsync_PublishesCompletionNotificationWhenEnabled()
+    {
+        var repository = new InMemoryJobRepository();
+        var notifier = new RecordingNotifier();
+        var handler = new StubDownloader((_, _, _, _) =>
+            Task.FromResult(new YtDlpDownloadResult(true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, 1)));
+        var service = new DownloadJobService(
+            repository,
+            new StubSettings(),
+            handler,
+            new MemoryLogWriter(),
+            completionNotifier: notifier);
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs[created.JobId].Status == DownloadJobStatus.Completed));
+        Assert.True(await WaitUntilAsync(() => notifier.Items.Count == 1));
+
+        var notice = Assert.Single(notifier.Items);
+        Assert.Equal(created.JobId, notice.JobId);
+        Assert.Equal("Job video", notice.VideoTitle);
+        Assert.Equal("Jobs", notice.PlaylistName);
+        Assert.Equal(JobCompletionOutcome.Completed, notice.Outcome);
+        Assert.Equal(["下载"], notice.StepLabels);
+        Assert.Null(notice.DetailMessage);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task InitializeAsync_PublishesFailureNotificationWithErrorSummary()
+    {
+        var repository = new InMemoryJobRepository();
+        var notifier = new RecordingNotifier();
+        var handler = new StubDownloader((_, _, _, _) =>
+            Task.FromResult(new YtDlpDownloadResult(
+                false,
+                1,
+                string.Empty,
+                "boom",
+                TimeSpan.FromSeconds(1),
+                "yt-dlp 下载失败。",
+                0)));
+        var service = new DownloadJobService(
+            repository,
+            new StubSettings(),
+            handler,
+            new MemoryLogWriter(),
+            completionNotifier: notifier);
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
+
+        Assert.True(await WaitUntilAsync(() => notifier.Items.Count == 1));
+
+        var notice = Assert.Single(notifier.Items);
+        Assert.Equal(JobCompletionOutcome.Failed, notice.Outcome);
+        Assert.Contains("yt-dlp 下载失败", notice.DetailMessage);
+        Assert.Equal(["下载"], notice.StepLabels);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task InitializeAsync_SkipsCompletionNotificationWhenDisabled()
+    {
+        var repository = new InMemoryJobRepository();
+        var notifier = new RecordingNotifier();
+        var handler = new StubDownloader((_, _, _, _) =>
+            Task.FromResult(new YtDlpDownloadResult(true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, 1)));
+        var service = new DownloadJobService(
+            repository,
+            new StubSettings { TaskCompletionNotificationEnabled = false },
+            handler,
+            new MemoryLogWriter(),
+            completionNotifier: notifier);
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        var created = await service.CreateTaskAsync(seeded.PlaylistId, seeded.ItemId, DownloadWorkflow(ValidOptions()));
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs[created.JobId].Status == DownloadJobStatus.Completed));
+        await Task.Delay(150);
+        Assert.Empty(notifier.Items);
+        await service.DisposeAsync();
+    }
+
+    [Fact]
     public async Task InitializeAsync_CollapsesCarriageReturnUpdatesToLatestLineInTaskLog()
     {
         var repository = new InMemoryJobRepository();
@@ -2064,6 +2152,7 @@ public sealed class DownloadJobServiceTests
         public string? VideoCaptionerPath { get; init; }
         public int LlmBatchSize { get; init; } = LlmTranslationSettingsValidation.DefaultBatchSize;
         public int LlmThreadCount { get; init; } = LlmTranslationSettingsValidation.DefaultThreadCount;
+        public bool TaskCompletionNotificationEnabled { get; init; } = true;
         public LlmTranslationProfile[] LlmProfiles { get; set; } = [];
 
         public string SettingsFilePath => "mem://settings";
@@ -2074,9 +2163,34 @@ public sealed class DownloadJobServiceTests
                 VideoCaptionerPath = VideoCaptionerPath,
                 LlmBatchSize = LlmBatchSize,
                 LlmThreadCount = LlmThreadCount,
+                TaskCompletionNotificationEnabled = TaskCompletionNotificationEnabled,
                 LlmProfiles = LlmProfiles
             });
         public Task SaveAsync(AppSettings value, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class RecordingNotifier : IJobCompletionNotifier
+    {
+        private readonly List<JobCompletionNotification> _items = [];
+
+        public IReadOnlyList<JobCompletionNotification> Items
+        {
+            get
+            {
+                lock (_items)
+                {
+                    return [.. _items];
+                }
+            }
+        }
+
+        public void NotifyJobCompleted(JobCompletionNotification notification)
+        {
+            lock (_items)
+            {
+                _items.Add(notification);
+            }
+        }
     }
 
     private sealed class MemoryLogWriter : IJobLogWriter

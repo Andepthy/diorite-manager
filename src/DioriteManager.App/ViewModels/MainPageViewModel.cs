@@ -26,6 +26,16 @@ public enum AppSection
 }
 
 /// <summary>
+/// Severity of the transient in-app notification shown in the window InfoBar.
+/// </summary>
+public enum StatusNotificationSeverity
+{
+    Success = 0,
+    Informational = 1,
+    Error = 2
+}
+
+/// <summary>
 /// ViewModel orchestrating the main navigation shell, playlist sidebar, and detail view.
 /// </summary>
 public sealed partial class MainPageViewModel : ObservableObject
@@ -82,7 +92,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial bool IsStatusError { get; set; }
+    public partial StatusNotificationSeverity StatusSeverity { get; set; } = StatusNotificationSeverity.Success;
 
     [ObservableProperty]
     public partial bool IsStatusOpen { get; set; }
@@ -389,7 +399,8 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
     }
 
-    public async Task ImportBackupAsync()
+    public async Task ImportBackupAsync(
+        Func<IReadOnlyList<BackupPlaylistConflict>, Task<bool>>? confirmOverwriteAsync = null)
     {
         if (IsBackupBusy)
         {
@@ -406,6 +417,19 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
 
             var result = await _appBackupService.ImportAsync(path);
+            if (!result.IsSuccess && result.PlaylistConflicts.Count > 0 && confirmOverwriteAsync is not null)
+            {
+                if (!await confirmOverwriteAsync(result.PlaylistConflicts))
+                {
+                    ShowInformational("已取消导入备份。");
+                    return;
+                }
+
+                result = await _appBackupService.ImportAsync(
+                    path,
+                    new BackupImportOptions(BackupPlaylistConflictPolicy.Overwrite));
+            }
+
             if (!result.IsSuccess)
             {
                 ShowError(result.ErrorMessage ?? "导入备份失败。");
@@ -423,7 +447,10 @@ public sealed partial class MainPageViewModel : ObservableObject
                 return;
             }
 
-            ShowInfo($"已导入 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件。");
+            var overwriteText = result.OverwrittenPlaylistCount > 0
+                ? $"（覆盖 {result.OverwrittenPlaylistCount} 个本地播放列表）"
+                : string.Empty;
+            ShowInfo($"已导入 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件{overwriteText}。");
         }
         catch (Exception exception)
         {
@@ -616,18 +643,27 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public void ShowInfo(string message)
     {
-        ShowStatus(message, isError: false);
+        ShowStatus(message, StatusNotificationSeverity.Success);
+    }
+
+    /// <summary>
+    /// Shows a neutral notification for outcomes that are neither a success nor a failure,
+    /// such as a user-cancelled operation or an in-progress notice.
+    /// </summary>
+    public void ShowInformational(string message)
+    {
+        ShowStatus(message, StatusNotificationSeverity.Informational);
     }
 
     public void ShowError(string message)
     {
-        ShowStatus(message, isError: true);
+        ShowStatus(message, StatusNotificationSeverity.Error);
     }
 
-    private void ShowStatus(string message, bool isError)
+    private void ShowStatus(string message, StatusNotificationSeverity severity)
     {
         StatusMessage = message;
-        IsStatusError = isError;
+        StatusSeverity = severity;
         IsStatusOpen = true;
 
         _statusDismissal?.Cancel();
@@ -635,7 +671,9 @@ public sealed partial class MainPageViewModel : ObservableObject
         _statusDismissal = dismissal;
         _ = DismissStatusAfterDelayAsync(
             dismissal,
-            isError ? TimeSpan.FromSeconds(6) : TimeSpan.FromSeconds(4));
+            severity == StatusNotificationSeverity.Error
+                ? TimeSpan.FromSeconds(6)
+                : TimeSpan.FromSeconds(4));
     }
 
     private async Task DismissStatusAfterDelayAsync(CancellationTokenSource dismissal, TimeSpan delay)
@@ -765,7 +803,14 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _downloadJobService.CancelJobAsync(job.Id);
             if (result.IsSuccess)
             {
-                ShowInfo(job.StatusText == "排队中" ? "已取消排队中的任务。" : "正在取消下载任务…");
+                if (job.StatusText == "排队中")
+                {
+                    ShowInfo("已取消排队中的任务。");
+                }
+                else
+                {
+                    ShowInformational("正在取消下载任务…");
+                }
             }
             else
             {
@@ -868,7 +913,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            ShowInfo("已取消同步。");
+            ShowInformational("已取消同步。");
         }
         catch (Exception exception)
         {

@@ -2,6 +2,7 @@ using DioriteManager.App.Composition;
 using DioriteManager.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppNotifications;
 using System.Runtime.InteropServices;
 
 namespace DioriteManager.App;
@@ -21,6 +22,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         Window ?? throw new InvalidOperationException("主窗口尚未创建。"));
 
     private static bool _activationPending;
+    private static bool _notificationsRegistered;
 
     private const int SwRestore = 9;
 
@@ -92,12 +94,64 @@ public partial class App : Microsoft.UI.Xaml.Application
             {
                 BringMainWindowToForeground();
             }
+
+            InitializeNotifications();
         }
         catch (Exception ex)
         {
             TryAppendErrorLog("startup-error.log", $"[{DateTimeOffset.Now:O}] Window startup failed.{Environment.NewLine}{ex}{Environment.NewLine}");
             throw;
         }
+    }
+
+    /// <summary>Unregisters app notifications when the message loop ends.</summary>
+    public static void ShutdownNotifications()
+    {
+        if (!_notificationsRegistered)
+        {
+            return;
+        }
+
+        _notificationsRegistered = false;
+        try
+        {
+            AppNotificationManager.Default.Unregister();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine($"Unable to unregister app notifications: {exception}");
+        }
+    }
+
+    private static void InitializeNotifications()
+    {
+        try
+        {
+            if (!AppNotificationManager.IsSupported())
+            {
+                return;
+            }
+
+            var manager = AppNotificationManager.Default;
+            // Attach before Register so notification invocations stay in this process.
+            manager.NotificationInvoked += OnNotificationInvoked;
+            manager.Register();
+            _notificationsRegistered = true;
+        }
+        catch (Exception exception)
+        {
+            TryAppendErrorLog(
+                "app-error.log",
+                $"[{DateTimeOffset.Now:O}] Registering app notifications failed.{Environment.NewLine}{exception}{Environment.NewLine}");
+        }
+    }
+
+    private static void OnNotificationInvoked(
+        AppNotificationManager sender,
+        AppNotificationActivatedEventArgs args)
+    {
+        // Clicking a task completion notification brings the single-instance window forward.
+        ActivateMainWindowFromExternalInstance();
     }
 
     [DllImport("user32.dll")]

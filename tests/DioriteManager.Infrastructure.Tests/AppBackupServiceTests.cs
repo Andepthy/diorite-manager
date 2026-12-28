@@ -20,13 +20,15 @@ public sealed class AppBackupServiceTests
         [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03];
 
     [Fact]
-    public async Task ExportImport_RestoresSelectedPlaylistsMetadataJobsAndAllLogs()
+    public async Task ExportImport_RestoresSelectedPlaylistsMetadataJobsAndTheirTaskLogs()
     {
         await using var source = await BackupEnvironment.CreateAsync();
         await using var target = await BackupEnvironment.CreateAsync();
         var seeded = await source.SeedAsync();
+        var unrelatedJobId = Guid.NewGuid();
         source.WriteLog("app-error.log", "app error");
         source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "job log");
+        source.WriteLog(Path.Combine("jobs", $"{unrelatedJobId:N}.log"), "unrelated job log");
         source.WriteLog(Path.Combine("nested", "old.log"), "nested log");
         var backupPath = Path.Combine(source.Root, "exports", "all.dioritebackup");
 
@@ -36,22 +38,23 @@ public sealed class AppBackupServiceTests
 
         Assert.True(export.IsSuccess, export.ErrorMessage);
         Assert.Equal(2, export.PlaylistCount);
-        Assert.Equal(3, export.LogFileCount);
+        Assert.Equal(1, export.LogFileCount);
         Assert.True(File.Exists(backupPath));
         using (var archive = ZipFile.OpenRead(backupPath))
         {
             Assert.Contains(archive.Entries, entry => entry.FullName == "backup.json");
             Assert.Contains(archive.Entries, entry => entry.FullName == $"thumbnails/{seeded.FirstPlaylistId:N}.jpg");
-            Assert.Contains(archive.Entries, entry => entry.FullName == "logs/app-error.log");
             Assert.Contains(archive.Entries, entry => entry.FullName == $"logs/jobs/{seeded.JobId:N}.log");
-            Assert.Contains(archive.Entries, entry => entry.FullName == "logs/nested/old.log");
+            Assert.DoesNotContain(archive.Entries, entry => entry.FullName == "logs/app-error.log");
+            Assert.DoesNotContain(archive.Entries, entry => entry.FullName == "logs/nested/old.log");
+            Assert.DoesNotContain(archive.Entries, entry => entry.FullName == $"logs/jobs/{unrelatedJobId:N}.log");
         }
 
         var import = await target.Backups.ImportAsync(backupPath);
 
         Assert.True(import.IsSuccess, import.ErrorMessage);
         Assert.Equal(2, import.PlaylistCount);
-        Assert.Equal(3, import.LogFileCount);
+        Assert.Equal(1, import.LogFileCount);
         await using var db = await target.Factory.CreateDbContextAsync();
         var first = await db.Playlists
             .AsNoTracking()
@@ -77,9 +80,55 @@ public sealed class AppBackupServiceTests
         var step = Assert.Single(await db.JobSteps.Where(candidate => candidate.JobId == job.Id).ToListAsync());
         Assert.Equal(JobStepType.Download, step.StepType);
         Assert.Equal(JobStepStatus.Succeeded, step.Status);
-        Assert.Equal("app error", File.ReadAllText(target.LogPath("app-error.log")));
         Assert.Equal("job log", File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
-        Assert.Equal("nested log", File.ReadAllText(target.LogPath(Path.Combine("nested", "old.log"))));
+        Assert.False(File.Exists(target.LogPath("app-error.log")));
+        Assert.False(File.Exists(target.LogPath(Path.Combine("nested", "old.log"))));
+        Assert.False(File.Exists(target.LogPath(Path.Combine("jobs", $"{unrelatedJobId:N}.log"))));
+    }
+
+    [Fact]
+    public async Task Export_IncludesOnlyTaskLogsOfSelectedPlaylists()
+    {
+        await using var environment = await BackupEnvironment.CreateAsync();
+        var seeded = await environment.SeedAsync();
+        var secondItemId = Guid.NewGuid();
+        var secondJobId = Guid.NewGuid();
+        await using (var db = await environment.Factory.CreateDbContextAsync())
+        {
+            db.PlaylistItems.Add(new PlaylistItem
+            {
+                Id = secondItemId,
+                PlaylistId = seeded.SecondPlaylistId,
+                VideoId = seeded.VideoId,
+                Code = "01",
+                Position = 1,
+                AddedAtUtc = Now
+            });
+            db.DownloadJobs.Add(new DownloadJob
+            {
+                Id = secondJobId,
+                PlaylistId = seeded.SecondPlaylistId,
+                PlaylistItemId = secondItemId,
+                VideoId = seeded.VideoId,
+                Status = DownloadJobStatus.Completed,
+                CreatedAtUtc = Now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        environment.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "first job log");
+        environment.WriteLog(Path.Combine("jobs", $"{secondJobId:N}.log"), "second job log");
+        var backupPath = Path.Combine(environment.Root, "exports", "alpha-logs.dioritebackup");
+
+        var export = await environment.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: true));
+
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+        Assert.Equal(1, export.LogFileCount);
+        using var archive = ZipFile.OpenRead(backupPath);
+        Assert.Contains(archive.Entries, entry => entry.FullName == $"logs/jobs/{seeded.JobId:N}.log");
+        Assert.DoesNotContain(archive.Entries, entry => entry.FullName == $"logs/jobs/{secondJobId:N}.log");
     }
 
     [Fact]
@@ -143,7 +192,7 @@ public sealed class AppBackupServiceTests
         await using var source = await BackupEnvironment.CreateAsync();
         await using var target = await BackupEnvironment.CreateAsync();
         var seeded = await source.SeedAsync();
-        source.WriteLog("app-error.log", "source log");
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "source job log");
         var backupPath = Path.Combine(source.Root, "exports", "conflict.dioritebackup");
         var export = await source.Backups.ExportAsync(
             backupPath,
@@ -181,47 +230,117 @@ public sealed class AppBackupServiceTests
     }
 
     [Fact]
-    public async Task Import_WhenLogConflicts_LeavesDatabaseAndExistingLogsUntouched()
+    public async Task Import_WhenOrphanTaskLogExists_ReplacesItWithBackupLogAndKeepsOtherLogs()
     {
         await using var source = await BackupEnvironment.CreateAsync();
         await using var target = await BackupEnvironment.CreateAsync();
         var seeded = await source.SeedAsync();
-        source.WriteLog("app-error.log", "source log");
         source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "job log");
-        var backupPath = Path.Combine(source.Root, "exports", "log-conflict.dioritebackup");
+        var backupPath = Path.Combine(source.Root, "exports", "job-log.dioritebackup");
         var export = await source.Backups.ExportAsync(
             backupPath,
             new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: true));
         Assert.True(export.IsSuccess, export.ErrorMessage);
-        target.WriteLog("app-error.log", "existing log");
+        Assert.Equal(1, export.LogFileCount);
+
+        // A deleted job leaves its log file behind; restoring the same job id replaces it.
+        target.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "orphan job log");
+        target.WriteLog("app-error.log", "local app log");
 
         var import = await target.Backups.ImportAsync(backupPath);
 
-        Assert.False(import.IsSuccess);
-        Assert.Contains("日志文件“app-error.log”已存在", import.ErrorMessage);
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        Assert.Equal(1, import.LogFileCount);
         await using (var db = await target.Factory.CreateDbContextAsync())
         {
-            Assert.Empty(await db.Playlists.ToListAsync());
-            Assert.Empty(await db.DownloadJobs.ToListAsync());
+            Assert.Single(await db.Playlists.ToListAsync());
+            Assert.Single(await db.DownloadJobs.ToListAsync());
         }
 
-        Assert.Equal("existing log", File.ReadAllText(target.LogPath("app-error.log")));
-        Assert.False(File.Exists(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+        Assert.Equal("job log", File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+        Assert.Equal("local app log", File.ReadAllText(target.LogPath("app-error.log")));
+        Assert.DoesNotContain(
+            Directory.EnumerateFiles(Path.Combine(target.Root, "logs"), "*", SearchOption.AllDirectories),
+            path => path.EndsWith(".import-bak", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Export_WithoutSelectionOrLogs_IsRejectedWithoutCreatingFile()
+    public async Task Import_IgnoresUnrelatedLogEntriesFromLegacyBackup()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "job log");
+        var backupPath = Path.Combine(source.Root, "exports", "legacy-logs.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: true));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        // Older backups bundled every file under logs/; import validates but ignores entries
+        // that are not task logs of jobs listed in the manifest.
+        var unrelatedJobId = Guid.NewGuid();
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Update))
+        {
+            var appLog = archive.CreateEntry("logs/app-error.log");
+            await using (var writer = new StreamWriter(appLog.Open()))
+            {
+                await writer.WriteAsync("legacy app log");
+            }
+
+            var unrelatedJobLog = archive.CreateEntry($"logs/jobs/{unrelatedJobId:N}.log");
+            await using (var writer = new StreamWriter(unrelatedJobLog.Open()))
+            {
+                await writer.WriteAsync("legacy unrelated job log");
+            }
+        }
+
+        target.WriteLog("app-error.log", "local app log");
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        Assert.Equal(1, import.LogFileCount);
+        Assert.Equal("job log", File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+        Assert.Equal("local app log", File.ReadAllText(target.LogPath("app-error.log")));
+        Assert.False(File.Exists(target.LogPath(Path.Combine("jobs", $"{unrelatedJobId:N}.log"))));
+    }
+
+    [Fact]
+    public async Task Export_WithoutPlaylists_IsRejectedWithoutCreatingFile()
     {
         await using var environment = await BackupEnvironment.CreateAsync();
         var backupPath = Path.Combine(environment.Root, "empty.dioritebackup");
 
         var result = await environment.Backups.ExportAsync(
             backupPath,
-            new BackupSelection([], IncludeLogs: false));
+            new BackupSelection([], IncludeLogs: true));
 
         Assert.False(result.IsSuccess);
         Assert.Contains("至少选择一个播放列表", result.ErrorMessage);
         Assert.False(File.Exists(backupPath));
+    }
+
+    [Fact]
+    public async Task Import_ManifestWithoutPlaylists_IsRejected()
+    {
+        await using var environment = await BackupEnvironment.CreateAsync();
+        var backupPath = Path.Combine(environment.Root, "logs-only.dioritebackup");
+        Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry("backup.json");
+            await using var writer = new StreamWriter(entry.Open());
+            await writer.WriteAsync(
+                $$"""{"formatVersion":{{AppDataVersion.BackupFormatVersion}},"dataVersion":{{AppDataVersion.Current}},"includesLogs":true,"playlists":[]}""");
+        }
+
+        var result = await environment.Backups.ImportAsync(backupPath);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("备份中没有播放列表", result.ErrorMessage);
+        await using var db = await environment.Factory.CreateDbContextAsync();
+        Assert.Empty(await db.Playlists.ToListAsync());
     }
 
     [Fact]
@@ -348,6 +467,235 @@ public sealed class AppBackupServiceTests
         Assert.Contains("更高的数据版本", result.ErrorMessage);
         await using var db = await environment.Factory.CreateDbContextAsync();
         Assert.Empty(await db.Playlists.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Import_WhenPlaylistConflicts_ReportsConflictsWithoutChangingLocalData()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var backupPath = Path.Combine(source.Root, "exports", "same-name.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        var localPlaylistId = Guid.NewGuid();
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            db.Playlists.Add(new Playlist
+            {
+                Id = localPlaylistId,
+                Name = "Alpha",
+                SourceUrl = "https://www.youtube.com/playlist?list=PLLOCAL",
+                CreatedAtUtc = Now,
+                UpdatedAtUtc = Now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.False(import.IsSuccess);
+        var conflict = Assert.Single(import.PlaylistConflicts);
+        Assert.Equal(seeded.FirstPlaylistId, conflict.BackupPlaylistId);
+        Assert.Equal("Alpha", conflict.BackupPlaylistName);
+        Assert.Equal(localPlaylistId, conflict.LocalPlaylistId);
+        Assert.Equal("Alpha", conflict.LocalPlaylistName);
+        Assert.False(conflict.IdMatches);
+        Assert.True(conflict.NameMatches);
+        Assert.Contains("同名播放列表“Alpha”", import.ErrorMessage);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            var playlist = await db.Playlists.AsNoTracking().SingleAsync();
+            Assert.Equal(localPlaylistId, playlist.Id);
+            Assert.Empty(await db.PlaylistItems.ToListAsync());
+            Assert.Empty(await db.DownloadJobs.ToListAsync());
+            Assert.Empty(await db.Videos.ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Import_Overwrite_ReplacesConflictingLocalPlaylistJobsAndLogs()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "source job log");
+        var backupPath = Path.Combine(source.Root, "exports", "alpha.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: true));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        var firstImport = await target.Backups.ImportAsync(backupPath);
+        Assert.True(firstImport.IsSuccess, firstImport.ErrorMessage);
+
+        var blocked = await target.Backups.ImportAsync(backupPath);
+        Assert.False(blocked.IsSuccess);
+        Assert.Contains("已存在 ID 相同的播放列表", blocked.ErrorMessage);
+        var conflict = Assert.Single(blocked.PlaylistConflicts);
+        Assert.True(conflict.IdMatches);
+        Assert.True(conflict.NameMatches);
+
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            var local = await db.Playlists.SingleAsync(playlist => playlist.Id == seeded.FirstPlaylistId);
+            local.DescriptionTemplate = "local edit";
+            await db.SaveChangesAsync();
+        }
+
+        target.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "local job log");
+
+        var overwrite = await target.Backups.ImportAsync(
+            backupPath,
+            new BackupImportOptions(BackupPlaylistConflictPolicy.Overwrite));
+
+        Assert.True(overwrite.IsSuccess, overwrite.ErrorMessage);
+        Assert.Equal(1, overwrite.OverwrittenPlaylistCount);
+        Assert.Equal(1, overwrite.PlaylistCount);
+        Assert.Equal(1, overwrite.LogFileCount);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            var playlist = await db.Playlists.AsNoTracking().SingleAsync();
+            Assert.Equal(seeded.FirstPlaylistId, playlist.Id);
+            Assert.Equal("Alpha", playlist.Name);
+            Assert.Equal("{title}", playlist.DescriptionTemplate);
+            Assert.Single(await db.PlaylistItems.AsNoTracking().ToListAsync());
+            Assert.Single(await db.DownloadJobs.AsNoTracking().ToListAsync());
+            Assert.Single(await db.JobSteps.AsNoTracking().ToListAsync());
+            Assert.Single(await db.Videos.AsNoTracking().ToListAsync());
+        }
+
+        Assert.Equal(
+            "source job log",
+            File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+        Assert.DoesNotContain(
+            Directory.EnumerateFiles(Path.Combine(target.Root, "logs"), "*", SearchOption.AllDirectories),
+            path => path.EndsWith(".import-bak", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Import_Overwrite_ReplacesSameNameLocalPlaylistWithBackupCopy()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var backupPath = Path.Combine(source.Root, "exports", "alpha.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        var localPlaylistId = Guid.NewGuid();
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            db.Playlists.Add(new Playlist
+            {
+                Id = localPlaylistId,
+                Name = "Alpha",
+                SourceUrl = "https://www.youtube.com/playlist?list=PLLOCAL",
+                CreatedAtUtc = Now,
+                UpdatedAtUtc = Now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var overwrite = await target.Backups.ImportAsync(
+            backupPath,
+            new BackupImportOptions(BackupPlaylistConflictPolicy.Overwrite));
+
+        Assert.True(overwrite.IsSuccess, overwrite.ErrorMessage);
+        Assert.Equal(1, overwrite.OverwrittenPlaylistCount);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            var playlist = await db.Playlists.AsNoTracking().SingleAsync();
+            Assert.Equal(seeded.FirstPlaylistId, playlist.Id);
+            Assert.Equal("Alpha", playlist.Name);
+            Assert.Equal("https://www.youtube.com/playlist?list=PLALPHA", playlist.SourceUrl);
+            Assert.Single(await db.PlaylistItems.AsNoTracking().ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Import_Overwrite_WhenUnrelatedConflictRemains_RollsBackLocalPlaylist()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "source job log");
+        var backupPath = Path.Combine(source.Root, "exports", "alpha-with-logs.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: true));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        // The local playlist named Alpha is overwritten, but another local playlist still
+        // references a video with the same identity as the backup video, so the import must
+        // roll back the deleted playlist and leave its log files alone.
+        var localPlaylistId = Guid.NewGuid();
+        var blockingPlaylistId = Guid.NewGuid();
+        var blockingVideoId = Guid.NewGuid();
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            db.Playlists.AddRange(
+                new Playlist
+                {
+                    Id = localPlaylistId,
+                    Name = "Alpha",
+                    SourceUrl = "https://www.youtube.com/playlist?list=PLLOCAL",
+                    CreatedAtUtc = Now,
+                    UpdatedAtUtc = Now
+                },
+                new Playlist
+                {
+                    Id = blockingPlaylistId,
+                    Name = "Gamma",
+                    SourceUrl = "https://www.youtube.com/playlist?list=PLGAMMA",
+                    CreatedAtUtc = Now,
+                    UpdatedAtUtc = Now
+                });
+            db.Videos.Add(new Video
+            {
+                Id = blockingVideoId,
+                ExternalId = "backup-video",
+                Title = "Shared video",
+                Url = "https://www.youtube.com/watch?v=backup-video"
+            });
+            db.PlaylistItems.Add(new PlaylistItem
+            {
+                Id = Guid.NewGuid(),
+                PlaylistId = blockingPlaylistId,
+                VideoId = blockingVideoId,
+                Code = "01",
+                Position = 1,
+                AddedAtUtc = Now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        target.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "local orphan job log");
+
+        var overwrite = await target.Backups.ImportAsync(
+            backupPath,
+            new BackupImportOptions(BackupPlaylistConflictPolicy.Overwrite));
+
+        Assert.False(overwrite.IsSuccess);
+        Assert.Contains("已存在相同的视频", overwrite.ErrorMessage);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            var playlist = await db.Playlists.AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == localPlaylistId);
+            Assert.Equal("Alpha", playlist.Name);
+            Assert.Equal(2, await db.Playlists.CountAsync());
+            Assert.Empty(await db.DownloadJobs.ToListAsync());
+            Assert.Empty(await db.JobSteps.ToListAsync());
+        }
+
+        Assert.Equal(
+            "local orphan job log",
+            File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
     }
 
     private sealed class BackupEnvironment : IAsyncDisposable

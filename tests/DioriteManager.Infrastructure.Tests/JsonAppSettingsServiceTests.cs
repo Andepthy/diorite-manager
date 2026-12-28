@@ -42,7 +42,8 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
                     ApiKey = "test-plain-api-key"
                 }
             ],
-            Theme = AppThemePreference.Dark
+            Theme = AppThemePreference.Dark,
+            TaskCompletionNotificationEnabled = false
         };
 
         await service.SaveAsync(first);
@@ -54,6 +55,7 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
         Assert.Equal(first.LlmBatchSize, loaded.LlmBatchSize);
         Assert.Equal(first.LlmThreadCount, loaded.LlmThreadCount);
         Assert.Equal(first.Theme, loaded.Theme);
+        Assert.False(loaded.TaskCompletionNotificationEnabled);
         Assert.Equal(first.LlmProfiles, loaded.LlmProfiles);
         Assert.Equal("test-plain-api-key", Assert.Single(loaded.LlmProfiles).ApiKey);
         var savedJson = await File.ReadAllTextAsync(settingsPath);
@@ -67,6 +69,20 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
         Assert.Equal(second.Theme, reloaded.Theme);
         Assert.Equal(second.LlmProfiles, reloaded.LlmProfiles);
         Assert.Empty(Directory.GetFiles(_tempDirectory, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task LoadAsync_MissingNotificationSettingDefaultsToEnabled()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        var settingsPath = Path.Combine(_tempDirectory, "appsettings.json");
+        await File.WriteAllTextAsync(settingsPath, """{"theme":"dark"}""");
+        var service = new JsonAppSettingsService(settingsPath);
+
+        var loaded = await service.LoadAsync();
+
+        Assert.True(loaded.TaskCompletionNotificationEnabled);
+        Assert.Equal(AppThemePreference.Dark, loaded.Theme);
     }
 
     [Fact]

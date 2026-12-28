@@ -75,6 +75,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
     private readonly IFasterWhisperTranscriber? _transcriber;
     private readonly ISubtitleTranslationService? _translationService;
     private readonly IJobLogWriter _logWriter;
+    private readonly IJobCompletionNotifier? _completionNotifier;
     private readonly TimeProvider _timeProvider;
     private readonly Channel<Guid> _queue = Channel.CreateBounded<Guid>(new BoundedChannelOptions(QueueCapacity)
     {
@@ -114,7 +115,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         IJobLogWriter logWriter,
         IFasterWhisperTranscriber? transcriber = null,
         TimeProvider? timeProvider = null,
-        ISubtitleTranslationService? translationService = null)
+        ISubtitleTranslationService? translationService = null,
+        IJobCompletionNotifier? completionNotifier = null)
     {
         _jobRepository = jobRepository;
         _settingsService = settingsService;
@@ -122,6 +124,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         _transcriber = transcriber;
         _translationService = translationService;
         _logWriter = logWriter;
+        _completionNotifier = completionNotifier;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -920,6 +923,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 failure = $"写入运行日志失败：{outputLogFailure.Message}";
             }
 
+            DownloadJob? finishedJob = null;
+            IReadOnlyList<JobStep>? finishedSteps = null;
             await _transitionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
@@ -1055,11 +1060,18 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
                     await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
                     NotifyPlaylistChanged(latest.PlaylistId);
+                    finishedJob = latest;
+                    finishedSteps = allSteps;
                 }
             }
             finally
             {
                 _transitionGate.Release();
+            }
+
+            if (finishedJob is not null && finishedSteps is not null)
+            {
+                await NotifyJobFinishedAsync(finishedJob, finishedSteps).ConfigureAwait(false);
             }
         }
         finally
@@ -1313,6 +1325,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 failure = exception.Message;
             }
 
+            DownloadJob? finishedJob = null;
+            IReadOnlyList<JobStep>? finishedSteps = null;
             await _transitionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
@@ -1455,11 +1469,18 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
                     await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
                     NotifyPlaylistChanged(latest.PlaylistId);
+                    finishedJob = latest;
+                    finishedSteps = allSteps;
                 }
             }
             finally
             {
                 _transitionGate.Release();
+            }
+
+            if (finishedJob is not null && finishedSteps is not null)
+            {
+                await NotifyJobFinishedAsync(finishedJob, finishedSteps).ConfigureAwait(false);
             }
         }
         finally
@@ -1721,6 +1742,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 warning = warning is null ? null : SensitiveTextRedactor.Redact(warning, apiKey);
             }
 
+            DownloadJob? finishedJob = null;
+            IReadOnlyList<JobStep>? finishedSteps = null;
             await _transitionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
@@ -1815,10 +1838,17 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
                 await _jobRepository.UpdateAsync(latest, allSteps, CancellationToken.None).ConfigureAwait(false);
                 NotifyPlaylistChanged(latest.PlaylistId);
+                finishedJob = latest;
+                finishedSteps = allSteps;
             }
             finally
             {
                 _transitionGate.Release();
+            }
+
+            if (finishedJob is not null && finishedSteps is not null)
+            {
+                await NotifyJobFinishedAsync(finishedJob, finishedSteps).ConfigureAwait(false);
             }
         }
         finally
@@ -2051,6 +2081,65 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             Debug.WriteLine($"Unable to append translation summary to job log {logPath}: {exception}");
         }
     }
+
+    private async Task NotifyJobFinishedAsync(DownloadJob job, IReadOnlyList<JobStep> steps)
+    {
+        if (_completionNotifier is null ||
+            job.Status is not (DownloadJobStatus.Completed or DownloadJobStatus.Failed))
+        {
+            return;
+        }
+
+        try
+        {
+            var settings = await _settingsService.LoadAsync(CancellationToken.None).ConfigureAwait(false);
+            if (!settings.TaskCompletionNotificationEnabled)
+            {
+                return;
+            }
+
+            var orderedSteps = steps.OrderBy(step => step.Sequence).ToList();
+            var warning = job.Status == DownloadJobStatus.Completed
+                ? orderedSteps.FirstOrDefault(step => step.Status == JobStepStatus.SucceededWithWarning)?.ErrorSummary
+                : null;
+            var outcome = job.Status == DownloadJobStatus.Failed
+                ? JobCompletionOutcome.Failed
+                : warning is not null
+                    ? JobCompletionOutcome.CompletedWithWarning
+                    : JobCompletionOutcome.Completed;
+            var detail = outcome switch
+            {
+                JobCompletionOutcome.Failed => job.ErrorSummary ?? "任务执行失败。",
+                JobCompletionOutcome.CompletedWithWarning => warning,
+                _ => null
+            };
+            var context = await _jobRepository.GetContextAsync(job.Id, CancellationToken.None).ConfigureAwait(false);
+            var stepLabels = orderedSteps
+                .Select(step => StepLabel(step.StepType))
+                .Distinct()
+                .ToList();
+            _completionNotifier.NotifyJobCompleted(new JobCompletionNotification(
+                job.Id,
+                context?.Video.Title ?? "视频任务",
+                context?.Playlist.Name,
+                outcome,
+                stepLabels,
+                detail));
+        }
+        catch (Exception exception)
+        {
+            // A notification problem must never change the persisted job result.
+            Debug.WriteLine($"Unable to publish job completion notification: {exception}");
+        }
+    }
+
+    private static string StepLabel(JobStepType stepType) => stepType switch
+    {
+        JobStepType.Download => "下载",
+        JobStepType.Transcribe => "转录",
+        JobStepType.Translate => "翻译",
+        _ => stepType.ToString()
+    };
 
     private void NotifyPlaylistChanged(Guid playlistId)
     {

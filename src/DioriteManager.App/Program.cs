@@ -32,6 +32,7 @@ public static class Program
             SynchronizationContext.SetSynchronizationContext(context);
             new App();
         });
+        App.ShutdownNotifications();
         return 0;
     }
 

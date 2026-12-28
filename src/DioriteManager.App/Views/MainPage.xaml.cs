@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using DioriteManager.App.ViewModels;
+using DioriteManager.Application.Backups;
 using DioriteManager.Application.Playlists;
 using DioriteManager.Core.Playlists;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +10,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.UI.ViewManagement;
 
 namespace DioriteManager.App.Views;
 
@@ -22,7 +24,17 @@ public sealed partial class MainPage : Page
     private const int DynamicPlaylistMenuOffset = 2;
     // Wide windows keep the settings column and the log list readable instead of stretching edge to edge.
     private const double MaxContentColumnWidth = 1000;
+    // Toast slides in from / out toward the right edge; keep the offset on the 4px grid.
+    private const double ToastSlideOffset = 16;
+    private static readonly TimeSpan ToastEnterFadeDuration = TimeSpan.FromMilliseconds(180);
+    private static readonly TimeSpan ToastEnterSlideDuration = TimeSpan.FromMilliseconds(240);
+    private static readonly TimeSpan ToastExitFadeDuration = TimeSpan.FromMilliseconds(120);
+    private static readonly TimeSpan ToastExitSlideDuration = TimeSpan.FromMilliseconds(150);
     private readonly List<NavigationViewItem> _playlistNavigationItems = [];
+    private Storyboard? _toastStoryboard;
+    private bool? _animationsEnabled;
+    private bool _isToastClosing;
+    private bool _suppressToastClosing;
     private bool _isCreatePlaylistDialogOpen;
     private bool _initializationScheduled;
     private bool _isSynchronizingNavigationSelection;
@@ -90,10 +102,16 @@ public sealed partial class MainPage : Page
             UpdatePlaylistViewControls();
         }
 
-        if ((e.PropertyName == nameof(MainPageViewModel.IsStatusOpen) && ViewModel.IsStatusOpen) ||
-            (e.PropertyName == nameof(MainPageViewModel.StatusMessage) && ViewModel.IsStatusOpen))
+        if (e.PropertyName == nameof(MainPageViewModel.IsStatusOpen))
         {
-            PlayToastEntranceAnimation();
+            if (ViewModel.IsStatusOpen)
+            {
+                ShowToast();
+            }
+            else
+            {
+                CloseToast();
+            }
         }
 
         if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) && ViewModel.IsSettingsSectionVisible)
@@ -123,35 +141,163 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void PlayToastEntranceAnimation()
+    private void ShowToast()
     {
-        ToastNotification.Opacity = 0;
-        ToastTranslate.X = 22;
+        CancelToastStoryboard();
+        _isToastClosing = false;
 
+        ToastNotification.IsOpen = true;
+
+        if (!AreAnimationsEnabled())
+        {
+            ToastNotification.Opacity = 1;
+            ToastTranslate.X = 0;
+            return;
+        }
+
+        ToastNotification.Opacity = 0;
+        ToastTranslate.X = ToastSlideOffset;
+        var storyboard = BuildToastStoryboard(isClosing: false);
+        _toastStoryboard = storyboard;
+        storyboard.Begin();
+    }
+
+    private void CloseToast()
+    {
+        if (!ToastNotification.IsOpen || _isToastClosing)
+        {
+            return;
+        }
+
+        BeginToastCloseAnimation();
+    }
+
+    private void BeginToastCloseAnimation()
+    {
+        CancelToastStoryboard();
+        _isToastClosing = true;
+
+        if (!AreAnimationsEnabled())
+        {
+            CompleteToastClose();
+            return;
+        }
+
+        var storyboard = BuildToastStoryboard(isClosing: true);
+        storyboard.Completed += OnToastCloseStoryboardCompleted;
+        _toastStoryboard = storyboard;
+        storyboard.Begin();
+    }
+
+    private void OnToastClosing(InfoBar sender, InfoBarClosingEventArgs args)
+    {
+        if (_suppressToastClosing)
+        {
+            return;
+        }
+
+        // The close button closes the InfoBar before the ViewModel is notified; defer the
+        // actual close so the exit transition can finish first.
+        args.Cancel = true;
+        if (!_isToastClosing)
+        {
+            BeginToastCloseAnimation();
+        }
+    }
+
+    private void OnToastCloseStoryboardCompleted(object? sender, object e)
+    {
+        if (sender is Storyboard storyboard)
+        {
+            storyboard.Completed -= OnToastCloseStoryboardCompleted;
+        }
+
+        CompleteToastClose();
+    }
+
+    private void CompleteToastClose()
+    {
+        CancelToastStoryboard();
+        _isToastClosing = false;
+
+        _suppressToastClosing = true;
+        try
+        {
+            ToastNotification.IsOpen = false;
+        }
+        finally
+        {
+            _suppressToastClosing = false;
+        }
+
+        ToastNotification.Opacity = 0;
+        ToastTranslate.X = ToastSlideOffset;
+    }
+
+    private void CancelToastStoryboard()
+    {
+        if (_toastStoryboard is null)
+        {
+            return;
+        }
+
+        _toastStoryboard.Completed -= OnToastCloseStoryboardCompleted;
+        _toastStoryboard.Stop();
+        _toastStoryboard = null;
+    }
+
+    private Storyboard BuildToastStoryboard(bool isClosing)
+    {
         var storyboard = new Storyboard();
+
         var fade = new DoubleAnimation
         {
-            From = 0,
-            To = 1,
-            Duration = new Duration(TimeSpan.FromMilliseconds(160)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            From = isClosing ? 1 : 0,
+            To = isClosing ? 0 : 1,
+            Duration = new Duration(isClosing ? ToastExitFadeDuration : ToastEnterFadeDuration),
+            EasingFunction = new CubicEase
+            {
+                EasingMode = isClosing ? EasingMode.EaseIn : EasingMode.EaseOut
+            }
         };
         Storyboard.SetTarget(fade, ToastNotification);
         Storyboard.SetTargetProperty(fade, "Opacity");
 
         var slide = new DoubleAnimation
         {
-            From = 22,
-            To = 0,
-            Duration = new Duration(TimeSpan.FromMilliseconds(220)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            From = isClosing ? 0 : ToastSlideOffset,
+            To = isClosing ? ToastSlideOffset : 0,
+            Duration = new Duration(isClosing ? ToastExitSlideDuration : ToastEnterSlideDuration),
+            EasingFunction = new CubicEase
+            {
+                EasingMode = isClosing ? EasingMode.EaseIn : EasingMode.EaseOut
+            }
         };
         Storyboard.SetTarget(slide, ToastTranslate);
         Storyboard.SetTargetProperty(slide, "X");
 
         storyboard.Children.Add(fade);
         storyboard.Children.Add(slide);
-        storyboard.Begin();
+        return storyboard;
+    }
+
+    private bool AreAnimationsEnabled()
+    {
+        if (_animationsEnabled is null)
+        {
+            try
+            {
+                _animationsEnabled = new UISettings().AnimationsEnabled;
+            }
+            catch (Exception exception)
+            {
+                // Fall back to animating when the system setting cannot be queried.
+                System.Diagnostics.Debug.WriteLine($"Unable to read system animation settings: {exception}");
+                _animationsEnabled = true;
+            }
+        }
+
+        return _animationsEnabled.Value;
     }
 
     private void OnSettingsScrollViewerSizeChanged(object sender, SizeChangedEventArgs e)
@@ -925,7 +1071,45 @@ public sealed partial class MainPage : Page
 
     private async void OnImportBackupClick(object sender, RoutedEventArgs e)
     {
-        await ViewModel.ImportBackupAsync();
+        await ViewModel.ImportBackupAsync(ConfirmBackupOverwriteAsync);
+    }
+
+    private async Task<bool> ConfirmBackupOverwriteAsync(IReadOnlyList<BackupPlaylistConflict> conflicts)
+    {
+        var localPlaylists = conflicts
+            .GroupBy(conflict => conflict.LocalPlaylistId)
+            .Select(group =>
+            {
+                var first = group.First();
+                var reasons = new List<string>();
+                if (group.Any(conflict => conflict.IdMatches))
+                {
+                    reasons.Add("同一播放列表");
+                }
+
+                if (group.Any(conflict => conflict.NameMatches))
+                {
+                    reasons.Add("同名");
+                }
+
+                return $"“{first.LocalPlaylistName}”（{string.Join("、", reasons)}）";
+            })
+            .ToList();
+        const int maxListed = 6;
+        var listed = localPlaylists.Count > maxListed
+            ? string.Join("\n", localPlaylists.Take(maxListed)) +
+              $"\n… 以及另外 {localPlaylists.Count - maxListed} 个本地播放列表"
+            : string.Join("\n", localPlaylists);
+        var message =
+            $"备份中包含与本地冲突的播放列表：\n{listed}\n\n" +
+            "覆盖会删除这些本地播放列表及其当前的视频条目与任务记录，并替换为备份中的内容；" +
+            "备份包含任务日志时，被覆盖播放列表的任务日志会替换为备份中的版本。\n" +
+            "本地磁盘上的视频和字幕文件不会被删除。此操作不可撤销。";
+        return await ConfirmDestructiveActionAsync(
+            "覆盖本地播放列表",
+            "此操作不可撤销，将删除并替换冲突的本地播放列表。",
+            message,
+            "覆盖");
     }
 
     private async Task ShowEditDialogAsync(Guid playlistId)

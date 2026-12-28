@@ -52,6 +52,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     public partial AppThemePreference SelectedTheme { get; set; } = AppThemePreference.System;
 
     [ObservableProperty]
+    public partial bool TaskCompletionNotificationEnabled { get; set; } = true;
+
+    [ObservableProperty]
     public partial int SelectedThemeIndex { get; set; }
 
     [ObservableProperty]
@@ -160,6 +163,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnVideoCaptionerPathErrorChanged(string value) => OnPropertyChanged(nameof(HasVideoCaptionerPathError));
     partial void OnLlmBatchSizeErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmBatchSizeError));
     partial void OnLlmThreadCountErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmThreadCountError));
+
+    partial void OnTaskCompletionNotificationEnabledChanged(bool value) => ScheduleAutoSave();
 
     partial void OnSelectedThemeIndexChanged(int value)
     {
@@ -320,7 +325,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 LlmProfiles = _settings.LlmProfiles,
                 LlmBatchSize = (int)Math.Round(LlmBatchSize),
                 LlmThreadCount = (int)Math.Round(LlmThreadCount),
-                Theme = SelectedTheme
+                Theme = SelectedTheme,
+                TaskCompletionNotificationEnabled = TaskCompletionNotificationEnabled
             });
             var errors = SettingsValidation.Validate(settings);
             YtDlpPathError = errors.GetValueOrDefault(SettingsValidation.YtDlpPathField, string.Empty);
@@ -360,6 +366,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         VideoCaptionerPath = settings.VideoCaptionerPath ?? string.Empty;
         LlmBatchSize = settings.LlmBatchSize;
         LlmThreadCount = settings.LlmThreadCount;
+        TaskCompletionNotificationEnabled = settings.TaskCompletionNotificationEnabled;
         SetThemeSelection(settings.Theme);
     }
 

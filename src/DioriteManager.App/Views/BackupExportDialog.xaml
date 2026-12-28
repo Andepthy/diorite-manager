@@ -46,12 +46,13 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <TextBlock Text="包括全部日志" VerticalAlignment="Center" />
+      <TextBlock Text="包括所选播放列表的任务日志" VerticalAlignment="Center" />
       <ToggleSwitch
         Grid.Column="1"
         Style="{StaticResource DioriteToggleSwitchStyle}"
         IsOn="{x:Bind ViewModel.IncludeLogs, Mode=TwoWay}"
-        AutomationProperties.Name="包括全部日志" />
+        IsEnabled="{x:Bind ViewModel.CanIncludeLogs, Mode=OneWay}"
+        AutomationProperties.Name="包括所选播放列表的任务日志" />
     </Grid>
   </StackPanel>
 </ContentDialog>

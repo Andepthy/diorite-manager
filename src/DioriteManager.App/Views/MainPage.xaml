@@ -12,7 +12,7 @@
   Loaded="OnPageLoaded"
   mc:Ignorable="d">
   <Page.Resources>
-    <converters:BoolToInfoBarSeverityConverter x:Key="BoolToInfoBarSeverityConverter" />
+    <converters:StatusNotificationSeverityToInfoBarSeverityConverter x:Key="StatusNotificationSeverityToInfoBarSeverityConverter" />
     <DataTemplate x:Key="PlaylistNavigationContentTemplate" x:DataType="vm:PlaylistListItemViewModel">
       <Grid HorizontalAlignment="Stretch" ColumnSpacing="8">
         <Grid.ColumnDefinitions>
@@ -1485,6 +1485,19 @@
                     SelectedIndex="{x:Bind ViewModel.Settings.SelectedThemeIndex, Mode=TwoWay}"
                     AutomationProperties.Name="颜色模式" />
                 </controls:SettingsCard>
+                <controls:SettingsCard
+                  Header="任务完成时发送系统通知"
+                  Padding="16"
+                  MinHeight="0"
+                  CornerRadius="8">
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xEA8F;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <ToggleSwitch
+                    Style="{StaticResource DioriteToggleSwitchStyle}"
+                    IsOn="{x:Bind ViewModel.Settings.TaskCompletionNotificationEnabled, Mode=TwoWay}"
+                    AutomationProperties.Name="任务完成时发送系统通知" />
+                </controls:SettingsCard>
               </StackPanel>
 
               <StackPanel Spacing="12">
@@ -1494,7 +1507,7 @@
                   AutomationProperties.HeadingLevel="Level2" />
                 <controls:SettingsCard
                   Header="备份文件"
-                  Description="导出或导入所选播放列表，可选择包含全部日志"
+                  Description="导出或导入所选播放列表，可选择包含它们的任务日志"
                   Padding="16"
                   MinHeight="0"
                   CornerRadius="8">
@@ -1559,23 +1572,23 @@
         AutomationProperties.Name="正在加载本地数据" />
     </Grid>
 
-    <!-- Floating transient notification above the navigation shell -->
+    <!-- Floating transient notification above the navigation shell.
+         Declared last in RootLayout so it paints above the NavigationView; Canvas.ZIndex has no effect inside a Grid. -->
     <InfoBar
       x:Name="ToastNotification"
-      Canvas.ZIndex="100"
       HorizontalAlignment="Right"
       VerticalAlignment="Top"
       Width="420"
       Margin="0,16,24,0"
-      IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
-      Severity="{x:Bind ViewModel.IsStatusError, Mode=OneWay, Converter={StaticResource BoolToInfoBarSeverityConverter}}"
+      Closing="OnToastClosing"
+      Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource StatusNotificationSeverityToInfoBarSeverityConverter}}"
       Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
       CloseButtonCommand="{x:Bind ViewModel.DismissStatusCommand}"
       AutomationProperties.LiveSetting="Polite"
       Opacity="0"
       RenderTransformOrigin="1,0">
       <InfoBar.RenderTransform>
-        <TranslateTransform x:Name="ToastTranslate" X="24" />
+        <TranslateTransform x:Name="ToastTranslate" />
       </InfoBar.RenderTransform>
     </InfoBar>
   </Grid>

@@ -186,7 +186,7 @@ dotnet test --no-build
 
 ### 12.1 本地运行（WinUI 3 打包应用，必须遵守）
 
-本项目是 MSIX 打包（package identity）应用，不是普通桌面 exe。`dotnet build` 只更新程序集，不会让本机已注册的应用运行新代码；验证启动或界面时必须使用 `winapp` CLI 走“开发模式注册包 + 按 AUMID 启动”的流程（完整说明与排障见 `README.md` 的“本地构建与运行”）：
+本项目是 MSIX 打包（package identity）应用，不是普通桌面 exe。`dotnet build` 只更新程序集，不会让本机已注册的应用运行新代码；验证启动或界面时必须使用 `winapp` CLI 走“开发模式注册包 + 按 AUMID 启动”的流程（完整说明与排障见 `DEVELOPMENT.md` 的“本地构建与运行”）：
 
 ```powershell
 dotnet restore DioriteManager.sln

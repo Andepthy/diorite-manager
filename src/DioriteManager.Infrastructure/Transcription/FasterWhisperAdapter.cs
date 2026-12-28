@@ -142,7 +142,10 @@ public sealed class FasterWhisperAdapter(IProcessRunner processRunner) : IFaster
             "--task", "transcribe",
             "--sentence",
             "--vad_filter", request.VadFilter ? "true" : "false",
-            "--vad_method", "silero_v5_fw"
+            "--vad_method", "silero_v5_fw",
+            // faster-whisper-xxl plays a beep when it finishes; the app reports task
+            // completion itself (in-app InfoBar and optional Windows notification).
+            "--beep_off"
         ]);
         if (request.UseBatched)
         {

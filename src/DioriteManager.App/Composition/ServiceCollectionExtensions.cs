@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IVideoMetadataService, VideoMetadataService>();
         services.AddSingleton<IVideoAssetOpenService, VideoAssetOpenService>();
         services.AddSingleton<IDownloadFormatService, DownloadFormatService>();
+        services.AddSingleton<IJobCompletionNotifier, WinUIJobCompletionNotifier>();
         services.AddSingleton<IDownloadJobService, DownloadJobService>();
         services.AddSingleton<IFolderPickerService, WinUIFolderPickerService>();
         services.AddSingleton<IFolderLauncher, WinUIFolderLauncher>();

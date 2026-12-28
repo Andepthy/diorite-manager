@@ -27,6 +27,12 @@ public sealed record AppSettings
 
     public AppThemePreference Theme { get; init; } = AppThemePreference.System;
 
+    /// <summary>
+    /// Shows a Windows system notification when a task finishes (completed or failed).
+    /// Defaults to on so users notice completion while working in other applications.
+    /// </summary>
+    public bool TaskCompletionNotificationEnabled { get; init; } = true;
+
     public static AppSettings Default { get; } = new();
 }
 

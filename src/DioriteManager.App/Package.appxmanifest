@@ -6,12 +6,14 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap10 rescap">
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap uap10 rescap com desktop">
 
   <Identity
     Name="DioriteManager.App"
     Publisher="CN=DioriteManager"
-    Version="1.2.0.0" />
+    Version="1.2.1.0" />
 
   <mp:PhoneIdentity PhoneProductId="8a3f6e1c-4b2d-4f7a-9c5e-1d0b7e3a2f46" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
@@ -46,6 +48,23 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- Register the app as the activation target for its task completion
+             notifications so clicking one activates the running instance. -->
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="d6dab0b5-36bc-4d4c-854c-820c7935eb89" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer
+              Executable="DioriteManager.App.exe"
+              Arguments="----AppNotificationActivated:"
+              DisplayName="Diorite Manager">
+              <com:Class Id="d6dab0b5-36bc-4d4c-854c-820c7935eb89" DisplayName="Diorite Manager notification activator" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

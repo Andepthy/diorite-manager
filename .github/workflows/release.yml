@@ -77,7 +77,7 @@ jobs:
           MSIX_CERTIFICATE_PASSWORD: ${{ secrets.MSIX_CERTIFICATE_PASSWORD }}
         run: ./eng/ci/Build-Release.ps1 -Version $env:VERSION -OutputDirectory "$env:RUNNER_TEMP\release"
 
-      - name: Publish prerelease
+      - name: Publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,9 +122,9 @@ jobs:
               throw 'Unable to upload release assets.'
           }
 
-          gh release edit $version --draft=false --prerelease
+          gh release edit $version --draft=false --prerelease=false
           if ($LASTEXITCODE -ne 0) {
-              throw 'Unable to publish the prerelease.'
+              throw 'Unable to publish the release.'
           }
 
           gh release view $version --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'

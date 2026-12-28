@@ -29,7 +29,9 @@ public sealed partial class BackupExportViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IncludeLogs { get; set; }
 
-    public bool CanExport => IncludeLogs || Playlists.Any(playlist => playlist.IsSelected);
+    public bool CanIncludeLogs => Playlists.Any(playlist => playlist.IsSelected);
+
+    public bool CanExport => CanIncludeLogs;
 
     public BackupExportViewModel(IEnumerable<PlaylistListItemViewModel> playlists)
     {
@@ -42,9 +44,14 @@ public sealed partial class BackupExportViewModel : ObservableObject
         }
     }
 
-    public BackupSelection CreateSelection() => new(
-        Playlists.Where(playlist => playlist.IsSelected).Select(playlist => playlist.Id).ToList(),
-        IncludeLogs);
+    public BackupSelection CreateSelection()
+    {
+        var selectedIds = Playlists
+            .Where(playlist => playlist.IsSelected)
+            .Select(playlist => playlist.Id)
+            .ToList();
+        return new BackupSelection(selectedIds, IncludeLogs && selectedIds.Count > 0);
+    }
 
     partial void OnIncludeLogsChanged(bool value) => OnPropertyChanged(nameof(CanExport));
 
@@ -52,6 +59,7 @@ public sealed partial class BackupExportViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(BackupPlaylistOptionViewModel.IsSelected))
         {
+            OnPropertyChanged(nameof(CanIncludeLogs));
             OnPropertyChanged(nameof(CanExport));
         }
     }

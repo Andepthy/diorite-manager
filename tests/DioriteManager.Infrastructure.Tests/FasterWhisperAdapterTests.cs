@@ -45,6 +45,7 @@ public sealed class FasterWhisperAdapterTests : IDisposable
         AssertPairs(arguments, "--output_dir", OutputDirectory);
         Assert.Contains("--sentence", arguments);
         Assert.Contains("--print_progress", arguments);
+        Assert.Contains("--beep_off", arguments);
         Assert.True(arguments.IndexOf("--batched") >= 0);
         Assert.True(arguments.IndexOf("--batched") < arguments.IndexOf("--beam_size"));
     }

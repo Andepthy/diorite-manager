@@ -12,9 +12,9 @@ using Microsoft.EntityFrameworkCore;
 namespace DioriteManager.Infrastructure.Backups;
 
 /// <summary>
-/// Exports selected playlists and every file under the application logs directory
-/// into one compressed file. Imports preflight every conflict and either commit the
-/// complete backup or leave existing data and logs untouched.
+/// Exports selected playlists together with the task logs of their jobs into one
+/// compressed file. Imports preflight every conflict and either commit the complete
+/// backup or leave existing data and logs untouched.
 /// </summary>
 public sealed class FileAppBackupService(
     IDbContextFactory<DioriteDbContext> contextFactory,
@@ -49,9 +49,11 @@ public sealed class FileAppBackupService(
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         ArgumentNullException.ThrowIfNull(selection);
         var playlistIds = selection.PlaylistIds.Distinct().ToList();
-        if (playlistIds.Count == 0 && !selection.IncludeLogs)
+        if (playlistIds.Count == 0)
         {
-            return new BackupOperationResult(false, "请至少选择一个播放列表，或选择包括日志。");
+            // Task logs belong to jobs, and jobs belong to playlists: there is nothing to
+            // back up without at least one selected playlist.
+            return new BackupOperationResult(false, "请至少选择一个播放列表。");
         }
 
         var fullPath = Path.GetFullPath(filePath);
@@ -99,7 +101,7 @@ public sealed class FileAppBackupService(
                 .ConfigureAwait(false);
 
             var logFiles = selection.IncludeLogs
-                ? EnumerateLogs(fullPath, temporaryPath)
+                ? CollectJobLogs(jobIds)
                 : [];
             var thumbnailFiles = new List<ThumbnailFile>();
             var thumbnailEntriesByPlaylistId = new Dictionary<Guid, string>();
@@ -187,11 +189,18 @@ public sealed class FileAppBackupService(
         }
     }
 
+    public Task<BackupOperationResult> ImportAsync(
+        string filePath,
+        CancellationToken cancellationToken = default) =>
+        ImportAsync(filePath, new BackupImportOptions(), cancellationToken);
+
     public async Task<BackupOperationResult> ImportAsync(
         string filePath,
+        BackupImportOptions options,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentNullException.ThrowIfNull(options);
         var stagingDirectory = Path.Combine(
             Path.GetTempPath(),
             "DioriteManagerBackup",
@@ -269,6 +278,21 @@ public sealed class FileAppBackupService(
                     }
                 }
 
+                var manifestConflict = ValidateManifest(manifest);
+                if (manifestConflict is not null)
+                {
+                    return new BackupOperationResult(false, $"无法导入备份：{manifestConflict}");
+                }
+
+                // Only the task logs of the jobs listed in the manifest are restored. Older
+                // backups may still contain unrelated log files bundled from the whole logs
+                // directory; those entries are validated but ignored so they can neither
+                // block the import nor write files for jobs that are not being imported.
+                var expectedLogEntries = manifest.Playlists
+                    .SelectMany(playlist => playlist.Jobs)
+                    .Select(job => LogsEntryPrefix + "jobs/" + job.Job.Id.ToString("N") + ".log")
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
                 var thumbnailOwners = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
                 foreach (var playlist in manifest.Playlists)
                 {
@@ -342,6 +366,11 @@ public sealed class FileAppBackupService(
                         continue;
                     }
 
+                    if (!expectedLogEntries.Contains(entry.FullName))
+                    {
+                        continue;
+                    }
+
                     logEntries.Add(entry);
                 }
 
@@ -385,17 +414,37 @@ public sealed class FileAppBackupService(
                 }
             }
 
-            var manifestConflict = ValidateManifest(manifest);
-            if (manifestConflict is not null)
-            {
-                return new BackupOperationResult(false, $"无法导入备份：{manifestConflict}");
-            }
-
             await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await dbContext.Database
                 .BeginTransactionAsync(cancellationToken)
                 .ConfigureAwait(false);
-            var conflict = await FindConflictAsync(dbContext, manifest, stagedLogs, cancellationToken)
+            var playlistConflicts = await FindPlaylistConflictsAsync(dbContext, manifest, cancellationToken)
+                .ConfigureAwait(false);
+            var overwrittenPlaylistCount = 0;
+            if (playlistConflicts.Count > 0)
+            {
+                if (options.PlaylistConflictPolicy != BackupPlaylistConflictPolicy.Overwrite)
+                {
+                    return new BackupOperationResult(
+                        false,
+                        $"导入已取消，未修改任何内容：{FormatPlaylistConflictMessage(playlistConflicts)}")
+                    {
+                        PlaylistConflicts = playlistConflicts
+                    };
+                }
+
+                var overwriteLocalIds = playlistConflicts.Select(conflict => conflict.LocalPlaylistId).ToHashSet();
+                await dbContext.Playlists
+                    .Where(playlist => overwriteLocalIds.Contains(playlist.Id))
+                    .ExecuteDeleteAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                overwrittenPlaylistCount = overwriteLocalIds.Count;
+            }
+
+            var conflict = await FindConflictAsync(
+                    dbContext,
+                    manifest,
+                    cancellationToken)
                 .ConfigureAwait(false);
             if (conflict is not null)
             {
@@ -403,6 +452,7 @@ public sealed class FileAppBackupService(
             }
 
             var movedLogs = new List<string>();
+            var replacedLogBackups = new List<(string TargetPath, string BackupPath)>();
             var movedThumbnails = new List<string>();
             var thumbnailTargets = stagedThumbnails.ToDictionary(
                 thumbnail => thumbnail.PlaylistId,
@@ -414,6 +464,15 @@ public sealed class FileAppBackupService(
                 foreach (var log in stagedLogs)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(log.TargetPath)!);
+                    if (File.Exists(log.TargetPath))
+                    {
+                        // Keep the replaced log until the transaction commits so a later
+                        // failure can put the original file back.
+                        var backupPath = $"{log.TargetPath}.{Guid.NewGuid():N}.import-bak";
+                        File.Move(log.TargetPath, backupPath);
+                        replacedLogBackups.Add((log.TargetPath, backupPath));
+                    }
+
                     File.Move(log.StagedPath, log.TargetPath);
                     movedLogs.Add(log.TargetPath);
                 }
@@ -426,12 +485,21 @@ public sealed class FileAppBackupService(
                 }
 
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                foreach (var (_, backupPath) in replacedLogBackups)
+                {
+                    TryDeleteFile(backupPath);
+                }
             }
             catch
             {
                 foreach (var movedLog in movedLogs)
                 {
                     TryDeleteFile(movedLog);
+                }
+
+                foreach (var (targetPath, backupPath) in replacedLogBackups)
+                {
+                    TryRestoreFile(backupPath, targetPath);
                 }
 
                 foreach (var movedThumbnail in movedThumbnails)
@@ -446,7 +514,10 @@ public sealed class FileAppBackupService(
                 true,
                 null,
                 manifest.Playlists.Count,
-                stagedLogs.Count);
+                stagedLogs.Count)
+            {
+                OverwrittenPlaylistCount = overwrittenPlaylistCount
+            };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -462,18 +533,21 @@ public sealed class FileAppBackupService(
         }
     }
 
-    private List<LogFile> EnumerateLogs(string outputPath, string temporaryPath)
+    private List<LogFile> CollectJobLogs(IReadOnlyList<Guid> jobIds)
     {
-        if (!Directory.Exists(_logsDirectory))
+        var logFiles = new List<LogFile>();
+        foreach (var jobId in jobIds)
         {
-            return [];
+            var path = GetJobLogPath(jobId);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            logFiles.Add(new LogFile(path, Path.Combine("jobs", jobId.ToString("N") + ".log")));
         }
 
-        return Directory.EnumerateFiles(_logsDirectory, "*", SearchOption.AllDirectories)
-            .Where(path =>
-                !string.Equals(Path.GetFullPath(path), outputPath, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(Path.GetFullPath(path), Path.GetFullPath(temporaryPath), StringComparison.OrdinalIgnoreCase))
-            .Select(path => new LogFile(path, Path.GetRelativePath(_logsDirectory, path)))
+        return logFiles
             .OrderBy(log => log.RelativePath, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -533,9 +607,9 @@ public sealed class FileAppBackupService(
 
     private static string? ValidateManifest(BackupManifest manifest)
     {
-        if (manifest.Playlists.Count == 0 && !manifest.IncludesLogs)
+        if (manifest.Playlists.Count == 0)
         {
-            return "备份中没有播放列表，也没有包括日志。";
+            return "备份中没有播放列表。";
         }
 
         var playlistIds = new HashSet<Guid>();
@@ -638,32 +712,76 @@ public sealed class FileAppBackupService(
         return null;
     }
 
+    private static async Task<List<BackupPlaylistConflict>> FindPlaylistConflictsAsync(
+        DioriteDbContext dbContext,
+        BackupManifest manifest,
+        CancellationToken cancellationToken)
+    {
+        var localPlaylists = await dbContext.Playlists
+            .AsNoTracking()
+            .Select(playlist => new { playlist.Id, playlist.Name })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var localById = localPlaylists.ToDictionary(playlist => playlist.Id);
+        var localByName = localPlaylists
+            .GroupBy(playlist => playlist.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
+        var conflicts = new List<BackupPlaylistConflict>();
+        var seenLocalIds = new HashSet<Guid>();
+        foreach (var backupPlaylist in manifest.Playlists)
+        {
+            var backupName = backupPlaylist.Name.Trim();
+            var matches = new List<(Guid LocalId, string LocalName, bool IdMatches, bool NameMatches)>();
+            if (localById.TryGetValue(backupPlaylist.Id, out var byId))
+            {
+                matches.Add((
+                    byId.Id,
+                    byId.Name,
+                    IdMatches: true,
+                    NameMatches: string.Equals(byId.Name.Trim(), backupName, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            if (localByName.TryGetValue(backupName, out var byName))
+            {
+                foreach (var local in byName)
+                {
+                    if (!matches.Any(match => match.LocalId == local.Id))
+                    {
+                        matches.Add((local.Id, local.Name, IdMatches: local.Id == backupPlaylist.Id, NameMatches: true));
+                    }
+                }
+            }
+
+            foreach (var match in matches)
+            {
+                if (!seenLocalIds.Add(match.LocalId))
+                {
+                    continue;
+                }
+
+                conflicts.Add(new BackupPlaylistConflict(
+                    backupPlaylist.Id,
+                    backupName,
+                    match.LocalId,
+                    match.LocalName,
+                    match.IdMatches,
+                    match.NameMatches));
+            }
+        }
+
+        return conflicts;
+    }
+
+    private static string FormatPlaylistConflictMessage(IReadOnlyList<BackupPlaylistConflict> conflicts) =>
+        conflicts.Any(conflict => conflict.IdMatches)
+            ? "已存在 ID 相同的播放列表。"
+            : $"已存在同名播放列表“{conflicts[0].BackupPlaylistName}”。";
+
     private async Task<string?> FindConflictAsync(
         DioriteDbContext dbContext,
         BackupManifest manifest,
-        IReadOnlyList<StagedLog> logs,
         CancellationToken cancellationToken)
     {
-        var playlistIds = manifest.Playlists.Select(playlist => playlist.Id).ToList();
-        if (await dbContext.Playlists.AnyAsync(playlist => playlistIds.Contains(playlist.Id), cancellationToken)
-                .ConfigureAwait(false))
-        {
-            return "已存在 ID 相同的播放列表。";
-        }
-
-        var existingNames = await dbContext.Playlists
-            .AsNoTracking()
-            .Select(playlist => playlist.Name)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var existingNameSet = existingNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var nameConflict = manifest.Playlists.FirstOrDefault(playlist =>
-            existingNameSet.Contains(playlist.Name.Trim()));
-        if (nameConflict is not null)
-        {
-            return $"已存在同名播放列表“{nameConflict.Name.Trim()}”。";
-        }
-
         var videoConflict = await ReplaceUnreferencedVideoConflictsAsync(
             dbContext,
             manifest,
@@ -703,10 +821,11 @@ public sealed class FileAppBackupService(
             return "已存在 ID 相同的任务步骤。";
         }
 
-        var logConflict = logs.FirstOrDefault(log => File.Exists(log.TargetPath) || Directory.Exists(log.TargetPath));
-        return logConflict is null
-            ? null
-            : $"日志文件“{Path.GetRelativePath(_logsDirectory, logConflict.TargetPath)}”已存在。";
+        // Task logs are keyed by job id and every restored job id is guaranteed not to
+        // exist locally at this point (otherwise the job check above would have failed).
+        // An existing file under logs/jobs/{jobId}.log can therefore only be an orphan
+        // left behind by a deleted job with the same id and is safe to replace.
+        return null;
     }
 
     private static async Task<string?> ReplaceUnreferencedVideoConflictsAsync(
@@ -1006,6 +1125,21 @@ public sealed class FileAppBackupService(
         catch (Exception exception)
         {
             System.Diagnostics.Debug.WriteLine($"Unable to delete backup temporary file: {exception}");
+        }
+    }
+
+    private static void TryRestoreFile(string backupPath, string targetPath)
+    {
+        try
+        {
+            if (File.Exists(backupPath))
+            {
+                File.Move(backupPath, targetPath, overwrite: true);
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine($"Unable to restore replaced log file: {exception}");
         }
     }
 
