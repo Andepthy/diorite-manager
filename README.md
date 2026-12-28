@@ -1,3 +1,5 @@
+<img src="src/DioriteManager.App/Assets/Square150x150Logo.scale-200.png" alt="Diorite Manager" width="128" height="128" align="right" />
+
 # Diorite Manager
 
 [![CI](https://github.com/Andepthy/diorite-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/Andepthy/diorite-manager/actions/workflows/ci.yml)
