@@ -40,7 +40,8 @@
     <TextBlock
       Text="{x:Bind ViewModel.VideoTitle}"
       Style="{StaticResource BodyStrongTextBlockStyle}"
-      TextTrimming="CharacterEllipsis" />
+      TextTrimming="CharacterEllipsis"
+      ToolTipService.ToolTip="{x:Bind ViewModel.VideoTitle}" />
 
     <InfoBar
       Grid.Row="1"
@@ -59,29 +60,29 @@
       TabWidthMode="SizeToContent"
       SelectedIndex="{x:Bind ViewModel.SelectedTabIndex, Mode=TwoWay}"
       AutomationProperties.Name="任务步骤">
-      <TabViewItem IsClosable="False" AutomationProperties.Name="下载步骤">
-        <TabViewItem.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE896;" FontSize="16" />
-            <TextBlock Text="下载" />
-          </StackPanel>
-        </TabViewItem.Header>
+      <TabViewItem
+        Header="下载"
+        IsClosable="False"
+        AutomationProperties.Name="下载步骤">
+        <TabViewItem.IconSource>
+          <FontIconSource Glyph="&#xE896;" FontSize="16" />
+        </TabViewItem.IconSource>
       </TabViewItem>
-      <TabViewItem IsClosable="False" AutomationProperties.Name="转录步骤">
-        <TabViewItem.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE720;" FontSize="16" />
-            <TextBlock Text="转录" />
-          </StackPanel>
-        </TabViewItem.Header>
+      <TabViewItem
+        Header="转录"
+        IsClosable="False"
+        AutomationProperties.Name="转录步骤">
+        <TabViewItem.IconSource>
+          <FontIconSource Glyph="&#xE720;" FontSize="16" />
+        </TabViewItem.IconSource>
       </TabViewItem>
-      <TabViewItem IsClosable="False" AutomationProperties.Name="翻译步骤">
-        <TabViewItem.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE8C1;" FontSize="16" />
-            <TextBlock Text="翻译" />
-          </StackPanel>
-        </TabViewItem.Header>
+      <TabViewItem
+        Header="翻译"
+        IsClosable="False"
+        AutomationProperties.Name="翻译步骤">
+        <TabViewItem.IconSource>
+          <FontIconSource Glyph="&#xE8C1;" FontSize="16" />
+        </TabViewItem.IconSource>
       </TabViewItem>
     </TabView>
 
@@ -103,8 +104,8 @@
               Spacing="8"
               Visibility="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}">
               <ProgressRing
-                Width="18"
-                Height="18"
+                Width="20"
+                Height="20"
                 IsActive="{x:Bind ViewModel.IsLoadingFormats, Mode=OneWay}" />
               <TextBlock
                 Text="正在从 yt-dlp 获取可用格式…"
@@ -192,7 +193,7 @@
             BorderThickness="1"
             CornerRadius="8"
             Padding="16">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="12">
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
@@ -238,7 +239,7 @@
                   AutomationProperties.Name="视频质量" />
               </Grid>
 
-              <Grid Margin="0,4,0,0">
+              <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
@@ -315,9 +316,9 @@
               BorderThickness="1"
               CornerRadius="8"
               Padding="16">
-              <Grid ColumnSpacing="16" RowSpacing="12">
+              <Grid ColumnSpacing="12" RowSpacing="12">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="112" />
+                  <ColumnDefinition Width="80" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
@@ -403,63 +404,38 @@
             CornerRadius="8"
             Padding="16">
             <StackPanel Spacing="12">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <FontIcon Glyph="&#xE70F;" FontSize="16" />
-                <TextBlock Text="中文字幕后处理" VerticalAlignment="Center" />
-              </StackPanel>
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                  <TextBlock Text="文本替换（自定义词表）" />
-                  <TextBlock
-                    Text="按设置中的全局词表依次替换"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    TextWrapping="Wrap" />
-                </StackPanel>
+                <TextBlock Text="自定义文本替换" VerticalAlignment="Center" />
                 <ToggleSwitch
                   Grid.Column="1"
                   Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranslation, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.ApplyCustomReplacements, Mode=TwoWay}"
-                  AutomationProperties.Name="文本替换（自定义词表）" />
+                  AutomationProperties.Name="自定义文本替换" />
               </Grid>
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                  <TextBlock Text="标点清洗（内置）" />
-                  <TextBlock
-                    Text="移除中文标点并折叠多余空格"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    TextWrapping="Wrap" />
-                </StackPanel>
+                <TextBlock Text="内置标点清洗" VerticalAlignment="Center" />
                 <ToggleSwitch
                   Grid.Column="1"
                   Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranslation, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.ApplySanitize, Mode=TwoWay}"
-                  AutomationProperties.Name="标点清洗（内置）" />
+                  AutomationProperties.Name="内置标点清洗" />
               </Grid>
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                  <TextBlock Text="繁体转简体" />
-                  <TextBlock
-                    Text="只转换单字，不改写地区词语"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    TextWrapping="Wrap" />
-                </StackPanel>
+                <TextBlock Text="繁体转简体" VerticalAlignment="Center" />
                 <ToggleSwitch
                   Grid.Column="1"
                   Style="{StaticResource DioriteToggleSwitchStyle}"
