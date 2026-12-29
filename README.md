@@ -28,10 +28,8 @@
 
 ## 环境要求
 
-安装发行版 MSIX 不需要单独安装 .NET 运行时或 Windows App SDK 运行时：应用以 .NET 自包含方式发布，运行时已打包在安装包内。
-
 - Windows 10 2004（`10.0.19041.0`）或更高版本；Windows 11 使用 Mica 背景，不支持时回退纯色
-- 从源码构建：.NET SDK `10.0.405`（由 `global.json` 固定）与 Windows SDK `10.0.26100.0`
+- .NET SDK `10.0.405`（由 `global.json` 固定）与 Windows SDK `10.0.26100.0`
 - 本地运行 / 调试：启用 Windows Developer Mode，并安装 WinApp CLI（`winapp`）；只还原、构建或运行测试时可不装
 - 可选外部工具（可在设置中指定路径，或加入 `PATH`）：`yt-dlp`（同步与下载）、`faster-whisper-xxl`（转录）、`VideoCaptioner`（仅 LLM 翻译）
 

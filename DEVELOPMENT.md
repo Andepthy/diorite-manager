@@ -107,7 +107,7 @@ git push origin main <版本>
 
 发布脚本位于 `eng/ci/Build-Release.ps1`。工作流会校验版本，安装固定版本 WinApp CLI `0.9.0`，核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与证书的 SHA-256。Release 只包含 MSIX 安装包与测试证书 `.cer`，不附带 ZIP、安装脚本或证书安装器。
 
-安装（安装包为 .NET 自包含发布，目标机器无需预装 .NET 运行时或 Windows App SDK 运行时）：
+安装：
 
 1. 在管理员 PowerShell 中把 `DioriteManager-Preview-Test.cer` 导入 `Cert:\LocalMachine\TrustedPeople`（同一台电脑只需一次）。
 2. 运行 `Add-AppxPackage -Path .\DioriteManager-<版本>-<架构>.msix`；同一台电脑信任过测试证书后，后续版本可直接升级。
