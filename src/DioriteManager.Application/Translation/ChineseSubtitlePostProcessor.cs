@@ -40,29 +40,7 @@ public sealed class ChineseSubtitlePostProcessor(ITraditionalToSimplifiedConvert
         var resultingLines = new List<string>();
         foreach (var sourceLine in normalized.Split('\n'))
         {
-            var line = sourceLine;
-            if (options.ApplyCustomReplacements && customRules is { Count: > 0 })
-            {
-                foreach (var rule in customRules)
-                {
-                    if (!string.IsNullOrEmpty(rule.Source))
-                    {
-                        line = line.Replace(rule.Source, rule.Replacement ?? string.Empty, StringComparison.Ordinal);
-                    }
-                }
-            }
-
-            if (options.ApplySanitize)
-            {
-                line = Sanitize(line);
-            }
-
-            if (options.ConvertTraditionalToSimplified)
-            {
-                line = converter.Convert(line);
-            }
-
-            line = line.Trim();
+            var line = TransformLine(sourceLine, options, customRules);
             if (line.Length > 0)
             {
                 resultingLines.Add(line);
@@ -70,6 +48,50 @@ public sealed class ChineseSubtitlePostProcessor(ITraditionalToSimplifiedConvert
         }
 
         return resultingLines.Count == 0 ? text : string.Join("\n", resultingLines);
+    }
+
+    /// <summary>
+    /// Applies the enabled post-processing steps to a single line in order:
+    /// custom replacements, built-in punctuation sanitizing, then Traditional to
+    /// Simplified conversion. Empty and whitespace-only lines stay empty instead of
+    /// being removed. Subtitle processing trims the result; callers that preserve a
+    /// whole file's whitespace can pass <paramref name="trimResult"/> as false.
+    /// </summary>
+    public string TransformLine(
+        string line,
+        TranslationPostProcessingOptions options,
+        IReadOnlyList<TextReplacementRule>? customRules = null,
+        bool trimResult = true)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (string.IsNullOrEmpty(line) || !options.IsEnabled)
+        {
+            return line;
+        }
+
+        var result = line;
+        if (options.ApplyCustomReplacements && customRules is { Count: > 0 })
+        {
+            foreach (var rule in customRules)
+            {
+                if (!string.IsNullOrEmpty(rule.Source))
+                {
+                    result = result.Replace(rule.Source, rule.Replacement ?? string.Empty, StringComparison.Ordinal);
+                }
+            }
+        }
+
+        if (options.ApplySanitize)
+        {
+            result = Sanitize(result);
+        }
+
+        if (options.ConvertTraditionalToSimplified)
+        {
+            result = converter.Convert(result);
+        }
+
+        return trimResult ? result.Trim() : result;
     }
 
     private static string Sanitize(string line)

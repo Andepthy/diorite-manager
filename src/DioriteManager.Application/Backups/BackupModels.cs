@@ -1,11 +1,15 @@
 using DioriteManager.Application.Data;
+using DioriteManager.Application.Settings;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
 using DioriteManager.Core.Videos;
 
 namespace DioriteManager.Application.Backups;
 
-public sealed record BackupSelection(IReadOnlyList<Guid> PlaylistIds, bool IncludeLogs);
+public sealed record BackupSelection(
+    IReadOnlyList<Guid> PlaylistIds,
+    bool IncludeLogs,
+    bool IncludeTextReplacementRules = true);
 
 public sealed record BackupOperationResult(
     bool IsSuccess,
@@ -21,6 +25,15 @@ public sealed record BackupOperationResult(
 
     /// <summary>Number of local playlists replaced by an import that used the overwrite policy.</summary>
     public int OverwrittenPlaylistCount { get; init; }
+
+    /// <summary>
+    /// Export: replacement rules written to the backup. Import: replacement rules newly added
+    /// to the local settings; source duplicates are skipped.
+    /// </summary>
+    public int TextReplacementRuleCount { get; init; }
+
+    /// <summary>Import: replacement rules skipped because the local settings already contain their source.</summary>
+    public int SkippedTextReplacementRuleCount { get; init; }
 }
 
 /// <summary>How an import treats local playlists that match a backup playlist by id or name.</summary>
@@ -71,6 +84,10 @@ public sealed class BackupManifest
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public bool IncludesLogs { get; set; }
+
+    public bool IncludesTextReplacementRules { get; set; }
+
+    public List<TextReplacementRule> TextReplacementRules { get; set; } = [];
 
     public List<BackupPlaylist> Playlists { get; set; } = [];
 }

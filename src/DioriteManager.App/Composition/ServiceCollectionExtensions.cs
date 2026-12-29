@@ -36,6 +36,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IFilePickerService, WinUIFilePickerService>();
         services.AddSingleton<IThemeApplier, WinUIThemeApplier>();
         services.AddSingleton<SettingsViewModel>();
+        services.AddSingleton<TextToolsViewModel>();
         services.AddSingleton<MainPageViewModel>();
 
         return services.BuildServiceProvider();

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Page
   x:Class="DioriteManager.App.Views.MainPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -81,6 +81,16 @@
               </NavigationViewItem.Icon>
             </NavigationViewItem>
           </NavigationViewItem.MenuItems>
+        </NavigationViewItem>
+
+        <NavigationViewItem
+          x:Name="TextToolsNavigationItem"
+          Content="文本处理"
+          AutomationProperties.Name="文本处理"
+          ToolTipService.ToolTip="文本处理">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE8A5;" />
+          </NavigationViewItem.Icon>
         </NavigationViewItem>
       </NavigationView.MenuItems>
 
@@ -1140,6 +1150,215 @@
           </Grid>
         </Grid>
 
+        <!-- Manual text processing page -->
+        <Grid
+          x:Name="TextToolsSection"
+          Grid.Row="1"
+          RowSpacing="16"
+          SizeChanged="OnTextToolsSectionSizeChanged"
+          Visibility="{x:Bind ViewModel.IsTextToolsSectionVisible, Mode=OneWay}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+
+          <TextBlock
+            Text="文本处理"
+            Style="{StaticResource TitleTextBlockStyle}"
+            VerticalAlignment="Center"
+            AutomationProperties.HeadingLevel="Level1" />
+
+          <ScrollViewer
+            x:Name="TextToolsScrollViewer"
+            Grid.Row="1"
+            HorizontalContentAlignment="Left"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto"
+            SizeChanged="OnTextToolsScrollViewerSizeChanged">
+            <StackPanel
+              x:Name="TextToolsContent"
+              Spacing="12"
+              HorizontalAlignment="Left"
+              Margin="0,0,0,24"
+              Padding="0,0,16,0">
+              <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,12">
+                <Grid ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <FontIcon
+                    Glyph="&#xE8A5;"
+                    FontSize="20"
+                    VerticalAlignment="Center" />
+                  <TextBlock
+                    Grid.Column="1"
+                    Text="{x:Bind ViewModel.TextTools.SourceFileSummary, Mode=OneWay}"
+                    Style="{StaticResource BodyTextBlockStyle}"
+                    VerticalAlignment="Center"
+                    TextWrapping="NoWrap"
+                    TextTrimming="CharacterEllipsis"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.TextTools.SourceFileToolTip, Mode=OneWay}" />
+                  <Button
+                    Grid.Column="2"
+                    Content="{x:Bind ViewModel.TextTools.PickFileButtonText, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.TextTools.PickFileCommand}"
+                    IsEnabled="{x:Bind ViewModel.TextTools.CanPickFile, Mode=OneWay}"
+                    AutomationProperties.Name="选择要处理的文件" />
+                </Grid>
+              </Border>
+
+              <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button
+                    Content="自定义替换"
+                    Command="{x:Bind ViewModel.TextTools.RunReplacementsCommand}"
+                    IsEnabled="{x:Bind ViewModel.TextTools.CanRunReplacements, Mode=OneWay}"
+                    ToolTipService.ToolTip="使用替换词条处理文件"
+                    AutomationProperties.Name="运行自定义文本替换" />
+                  <Button
+                    Content="标点清洗"
+                    Command="{x:Bind ViewModel.TextTools.RunSanitizeCommand}"
+                    IsEnabled="{x:Bind ViewModel.TextTools.CanRunSanitize, Mode=OneWay}"
+                    ToolTipService.ToolTip="按字幕习惯处理中文标点并合并多余空格"
+                    AutomationProperties.Name="运行标点清洗" />
+                  <Button
+                    Content="繁体转简体"
+                    Command="{x:Bind ViewModel.TextTools.RunConversionCommand}"
+                    IsEnabled="{x:Bind ViewModel.TextTools.CanRunConversion, Mode=OneWay}"
+                    ToolTipService.ToolTip="将繁体中文转换为简体，不做地区词替换"
+                    AutomationProperties.Name="运行繁体转简体" />
+                </StackPanel>
+                <Button
+                  Grid.Column="1"
+                  Content="替换词条…"
+                  Click="OnManageTextReplacementClick"
+                  IsEnabled="{x:Bind ViewModel.TextTools.CanEditRules, Mode=OneWay}"
+                  AutomationProperties.Name="管理自定义文本替换词条" />
+              </Grid>
+
+              <InfoBar
+                IsOpen="{x:Bind ViewModel.TextTools.HasError, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.TextTools.HasError, Mode=OneWay}"
+                IsClosable="False"
+                Severity="Error"
+                Message="{x:Bind ViewModel.TextTools.ErrorMessage, Mode=OneWay}" />
+
+              <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid Padding="16" RowSpacing="12">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                  </Grid.RowDefinitions>
+                  <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid ColumnSpacing="8" VerticalAlignment="Center">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock
+                        Text="结果"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        VerticalAlignment="Center" />
+                      <TextBlock
+                        Grid.Column="1"
+                        Text="{x:Bind ViewModel.TextTools.ResultStatusText, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.TextTools.HasResult, Mode=OneWay}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        VerticalAlignment="Center"
+                        TextWrapping="NoWrap"
+                        TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <Button
+                      Grid.Column="1"
+                      Content="另存为…"
+                      Command="{x:Bind ViewModel.TextTools.SaveResultCommand}"
+                      IsEnabled="{x:Bind ViewModel.TextTools.CanSaveResult, Mode=OneWay}"
+                      Visibility="{x:Bind ViewModel.TextTools.HasResult, Mode=OneWay}"
+                      AutomationProperties.Name="另存处理结果" />
+                  </Grid>
+
+                  <Grid
+                    Grid.Row="1"
+                    MinHeight="280">
+                    <Border
+                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                      CornerRadius="4"
+                      Visibility="{x:Bind ViewModel.TextTools.ShowEmptyResultState, Mode=OneWay}">
+                      <TextBlock
+                        Text="选择文件并运行操作"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+                    </Border>
+
+                    <Border
+                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                      CornerRadius="4"
+                      Visibility="{x:Bind ViewModel.TextTools.ShowProcessingState, Mode=OneWay}">
+                      <StackPanel
+                        Spacing="10"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                        <ProgressRing
+                          Width="24"
+                          Height="24"
+                          IsActive="{x:Bind ViewModel.TextTools.ShowProcessingState, Mode=OneWay}"
+                          AutomationProperties.Name="正在处理文件" />
+                        <TextBlock
+                          Text="{x:Bind ViewModel.TextTools.BusyMessage, Mode=OneWay}"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          Style="{StaticResource CaptionTextBlockStyle}" />
+                      </StackPanel>
+                    </Border>
+
+                    <Border
+                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                      CornerRadius="4"
+                      Padding="12"
+                      Visibility="{x:Bind ViewModel.TextTools.HasResult, Mode=OneWay}">
+                      <ScrollViewer
+                        MaxHeight="440"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled"
+                        AutomationProperties.Name="处理结果预览">
+                        <TextBlock
+                          Text="{x:Bind ViewModel.TextTools.ResultPreview, Mode=OneWay}"
+                          FontFamily="Consolas"
+                          FontSize="13"
+                          LineHeight="20"
+                          TextWrapping="Wrap"
+                          IsTextSelectionEnabled="True"
+                          AutomationProperties.Name="处理结果文本" />
+                      </ScrollViewer>
+                    </Border>
+                  </Grid>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
         <!-- Settings View -->
         <Grid
           Grid.Row="1"
@@ -1292,7 +1511,7 @@
                   BorderThickness="1"
                   CornerRadius="8">
                   <StackPanel>
-                    <Grid Padding="24,16,16,16" ColumnSpacing="20">
+                    <Grid Padding="18,16,16,16" ColumnSpacing="20">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -1335,7 +1554,7 @@
                               Margin="20,0,16,0"
                               VerticalAlignment="Top"
                               Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                            <Grid Padding="60,10,16,10" ColumnSpacing="12">
+                            <Grid Padding="58,10,16,10" ColumnSpacing="12">
                               <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -1464,116 +1683,20 @@
                   </StackPanel>
                 </controls:SettingsCard>
 
-                <!-- Composite settings card: user-defined text replacement rules applied to translated subtitles. -->
-                <Border
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  BorderThickness="1"
+                <controls:SettingsCard
+                  Header="自定义文本替换"
+                  Description="{x:Bind ViewModel.Settings.TextReplacementRulesDescription, Mode=OneWay}"
+                  Padding="16"
+                  MinHeight="0"
                   CornerRadius="8">
-                  <StackPanel>
-                    <Grid Padding="24,16,16,16" ColumnSpacing="20">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                      </Grid.ColumnDefinitions>
-                      <FontIcon
-                        Glyph="&#xE70F;"
-                        FontSize="20"
-                        VerticalAlignment="Center" />
-                      <StackPanel
-                        Grid.Column="1"
-                        Spacing="2"
-                        VerticalAlignment="Center">
-                        <TextBlock
-                          Text="自定义文本替换"
-                          Style="{StaticResource BodyTextBlockStyle}" />
-                        <TextBlock
-                          Text="{x:Bind ViewModel.Settings.TextReplacementRulesDescription, Mode=OneWay}"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                          Style="{StaticResource CaptionTextBlockStyle}"
-                          TextWrapping="Wrap" />
-                      </StackPanel>
-                      <Button
-                        Grid.Column="2"
-                        Content="添加词条"
-                        Click="OnAddTextReplacementClick"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="添加文本替换词条" />
-                    </Grid>
-
-                    <ItemsControl
-                      ItemsSource="{x:Bind ViewModel.Settings.TextReplacementRules}"
-                      Visibility="{x:Bind ViewModel.Settings.HasTextReplacementRules, Mode=OneWay}"
-                      AutomationProperties.Name="自定义文本替换词条列表">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:TextReplacementListItemViewModel">
-                          <Grid>
-                            <Border
-                              Height="1"
-                              Margin="20,0,16,0"
-                              VerticalAlignment="Top"
-                              Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                            <Grid Padding="60,10,16,10" ColumnSpacing="12">
-                              <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                              </Grid.ColumnDefinitions>
-                              <StackPanel Spacing="2" VerticalAlignment="Center">
-                                <TextBlock
-                                  Text="{x:Bind Source}"
-                                  Style="{StaticResource BodyTextBlockStyle}"
-                                  TextTrimming="CharacterEllipsis"
-                                  ToolTipService.ToolTip="{x:Bind Source}" />
-                                <TextBlock
-                                  Text="{x:Bind ReplacementSummary}"
-                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                  Style="{StaticResource CaptionTextBlockStyle}"
-                                  TextWrapping="Wrap" />
-                              </StackPanel>
-                              <StackPanel
-                                Grid.Column="1"
-                                Orientation="Horizontal"
-                                Spacing="4"
-                                VerticalAlignment="Center">
-                                <Button
-                                  Width="32"
-                                  Height="32"
-                                  Padding="0"
-                                  CornerRadius="4"
-                                  Tag="{x:Bind}"
-                                  Click="OnEditTextReplacementClick"
-                                  ToolTipService.ToolTip="编辑文本替换"
-                                  AutomationProperties.Name="{x:Bind EditAutomationName}">
-                                  <FontIcon Glyph="&#xE70F;" FontSize="16" />
-                                </Button>
-                                <Button
-                                  Width="32"
-                                  Height="32"
-                                  Padding="0"
-                                  CornerRadius="4"
-                                  Tag="{x:Bind}"
-                                  Click="OnDeleteTextReplacementClick"
-                                  ToolTipService.ToolTip="删除文本替换"
-                                  AutomationProperties.Name="{x:Bind DeleteAutomationName}">
-                                  <FontIcon Glyph="&#xE74D;" FontSize="16" />
-                                </Button>
-                              </StackPanel>
-                            </Grid>
-                          </Grid>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <TextBlock
-                      Text="{x:Bind ViewModel.Settings.TextReplacementRulesError, Mode=OneWay}"
-                      Visibility="{x:Bind ViewModel.Settings.HasTextReplacementRulesError, Mode=OneWay}"
-                      Margin="60,0,16,12"
-                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                      Style="{StaticResource CaptionTextBlockStyle}"
-                      TextWrapping="Wrap" />
-                  </StackPanel>
-                </Border>
+                  <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE70F;" />
+                  </controls:SettingsCard.HeaderIcon>
+                  <Button
+                    Content="管理词条…"
+                    Click="OnManageTextReplacementClick"
+                    AutomationProperties.Name="管理自定义文本替换词条" />
+                </controls:SettingsCard>
               </StackPanel>
 
               <StackPanel Spacing="12">
@@ -1623,7 +1746,7 @@
                   AutomationProperties.HeadingLevel="Level2" />
                 <controls:SettingsCard
                   Header="备份文件"
-                  Description="导出或导入所选播放列表，可选择包含它们的任务日志"
+                  Description="导出或导入所选播放列表，可选择包含任务日志与替换词表"
                   Padding="16"
                   MinHeight="0"
                   CornerRadius="8">

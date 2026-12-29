@@ -26,14 +26,24 @@ internal static class FocusDismissalBehavior
                     return;
                 }
 
-                if (!fallbackFocusTarget.Focus(FocusState.Pointer))
+                // WinUI moves focus to the first editable field when a pointer press
+                // lands on a non-focusable surface. Queue the dismissal for after that
+                // native focus pass so clearing focus actually sticks.
+                root.DispatcherQueue.TryEnqueue(() =>
                 {
+                    if (FocusManager.GetFocusedElement(xamlRoot) is not
+                        (TextBox or PasswordBox or RichEditBox or AutoSuggestBox))
+                    {
+                        return;
+                    }
+
                     // A plain container is not programmatically focusable in WinUI. The
                     // dedicated sink Button is used instead of TryMoveFocus, which would
                     // jump to the first editable field in the page.
                     fallbackFocusTarget.IsTabStop = true;
-                    fallbackFocusTarget.Focus(FocusState.Pointer);
-                }
+                    fallbackFocusTarget.Focus(FocusState.Programmatic);
+                    fallbackFocusTarget.IsTabStop = false;
+                });
             }),
             handledEventsToo: true);
     }

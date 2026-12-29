@@ -39,6 +39,7 @@ public sealed partial class MainPage : Page
     private bool _initializationScheduled;
     private bool _isSynchronizingNavigationSelection;
     private bool _isLogDialogOpen;
+    private bool _isTextReplacementDialogOpen;
 
     public MainPageViewModel ViewModel { get; }
 
@@ -57,6 +58,7 @@ public sealed partial class MainPage : Page
     {
         UpdateSettingsContentWidth();
         UpdateLogsContentWidth();
+        UpdateTextToolsContentWidth();
 
         if (_initializationScheduled)
         {
@@ -122,6 +124,11 @@ public sealed partial class MainPage : Page
         if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) && ViewModel.IsLogsSectionVisible)
         {
             DispatcherQueue.TryEnqueue(UpdateLogsContentWidth);
+        }
+
+        if (e.PropertyName == nameof(MainPageViewModel.ActiveSection) && ViewModel.IsTextToolsSectionVisible)
+        {
+            DispatcherQueue.TryEnqueue(UpdateTextToolsContentWidth);
         }
     }
 
@@ -333,6 +340,30 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private void OnTextToolsSectionSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateTextToolsContentWidth();
+    }
+
+    private void OnTextToolsScrollViewerSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateTextToolsContentWidth();
+    }
+
+    private void UpdateTextToolsContentWidth()
+    {
+        var width = TextToolsScrollViewer.ViewportWidth;
+        if (width <= 0)
+        {
+            width = TextToolsScrollViewer.ActualWidth;
+        }
+
+        if (width > 0)
+        {
+            TextToolsContent.Width = Math.Min(width, MaxContentColumnWidth);
+        }
+    }
+
     public void ToggleNavigationPane()
     {
         ViewModel.IsNavigationPaneOpen = !ViewModel.IsNavigationPaneOpen;
@@ -492,6 +523,7 @@ public sealed partial class MainPage : Page
     {
         AppSection.Logs => LogsNavigationItem,
         AppSection.Settings => SettingsNavigationItem,
+        AppSection.TextTools => TextToolsNavigationItem,
         _ when ViewModel.SelectedPlaylistItem is { } selected => _playlistNavigationItems
             .FirstOrDefault(item => item.Tag is Guid id && id == selected.Id),
         _ => ViewModel.IsNavigationPaneOpen ? PlaylistNavigationGroup : AllPlaylistsNavigationItem
@@ -539,6 +571,10 @@ public sealed partial class MainPage : Page
             else if (ReferenceEquals(item, SettingsNavigationItem))
             {
                 ViewModel.NavigateToSettingsCommand.Execute(null);
+            }
+            else if (ReferenceEquals(item, TextToolsNavigationItem))
+            {
+                ViewModel.NavigateToTextToolsCommand.Execute(null);
             }
             else if (item.Tag is Guid playlistId)
             {
@@ -1069,39 +1105,30 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async void OnAddTextReplacementClick(object sender, RoutedEventArgs e) =>
-        await ShowTextReplacementEditorAsync(null);
+    private async void OnManageTextReplacementClick(object sender, RoutedEventArgs e) =>
+        await ShowTextReplacementRulesDialogAsync();
 
-    private async void OnEditTextReplacementClick(object sender, RoutedEventArgs e)
+    private async Task ShowTextReplacementRulesDialogAsync()
     {
-        if (sender is Button { Tag: TextReplacementListItemViewModel rule })
-        {
-            await ShowTextReplacementEditorAsync(rule.Source);
-        }
-    }
-
-    private async Task ShowTextReplacementEditorAsync(string? originalSource)
-    {
-        var editor = ViewModel.Settings.CreateTextReplacementEditor(originalSource);
-        var dialog = new TextReplacementRuleEditorDialog(editor)
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme
-        };
-        await dialog.ShowAsync();
-    }
-
-    private async void OnDeleteTextReplacementClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: TextReplacementListItemViewModel rule })
+        if (_isTextReplacementDialogOpen)
         {
             return;
         }
 
-        var result = await ViewModel.Settings.DeleteTextReplacementRuleAsync(rule.Source);
-        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.GeneralError))
+        _isTextReplacementDialogOpen = true;
+        try
         {
-            ViewModel.ShowError(result.GeneralError);
+            var editor = ViewModel.Settings.CreateTextReplacementRulesEditor();
+            var dialog = new TextReplacementRulesDialog(editor)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme
+            };
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            _isTextReplacementDialogOpen = false;
         }
     }
 

@@ -21,14 +21,17 @@
 - **视频行**：复制模板简介、章节时间戳、URL / 标题 / 原始说明；打开视频、原始说明与中英文字幕；自定义二位代码、手动状态、移除条目与发起任务。
 - **任务**：下载、转录、翻译可任意组合，各自使用独立有界队列；翻译支持中文字幕后处理（自定义文本替换、内置标点清洗与繁体转简体，可在翻译页分别开关）；显示进度与剩余时间，支持取消、重试与异常退出后的启动恢复。
 - **日志与提醒**：每次任务尝试一份日志，可在应用内查看、交给系统程序打开或随任务删除；任务完成或失败时可选发 Windows 系统通知。
-- **设置与备份**：yt-dlp、faster-whisper-xxl、VideoCaptioner 路径；LLM 配置、翻译批处理 / 并发参数与自定义文本替换词表；浅色 / 深色主题；`.dioritebackup` 导出与导入。
+- **文本处理**：选择本地文本或字幕文件，单独运行自定义文本替换、标点清洗或繁体转简体，预览后另存为新文件，不自动覆盖源文件。
+- **设置与备份**：yt-dlp、faster-whisper-xxl、VideoCaptioner 路径；LLM 配置、翻译批处理 / 并发参数与自定义文本替换词表（对话框内集中管理）；浅色 / 深色主题；`.dioritebackup` 导出与导入（可包含任务日志与替换词表）。
 
 界面行为与数据规则的细节见 [ARCHITECTURE.md](ARCHITECTURE.md)，技术选型见 [TECH_STACK.md](TECH_STACK.md)。
 
 ## 环境要求
 
+安装发行版 MSIX 不需要单独安装 .NET 运行时或 Windows App SDK 运行时：应用以 .NET 自包含方式发布，运行时已打包在安装包内。
+
 - Windows 10 2004（`10.0.19041.0`）或更高版本；Windows 11 使用 Mica 背景，不支持时回退纯色
-- .NET SDK `10.0.405`（由 `global.json` 固定）与 Windows SDK `10.0.26100.0`
+- 从源码构建：.NET SDK `10.0.405`（由 `global.json` 固定）与 Windows SDK `10.0.26100.0`
 - 本地运行 / 调试：启用 Windows Developer Mode，并安装 WinApp CLI（`winapp`）；只还原、构建或运行测试时可不装
 - 可选外部工具（可在设置中指定路径，或加入 `PATH`）：`yt-dlp`（同步与下载）、`faster-whisper-xxl`（转录）、`VideoCaptioner`（仅 LLM 翻译）
 

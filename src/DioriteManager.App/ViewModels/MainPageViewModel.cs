@@ -22,7 +22,8 @@ public enum AppSection
 {
     Playlists = 0,
     Logs = 1,
-    Settings = 2
+    Settings = 2,
+    TextTools = 3
 }
 
 /// <summary>
@@ -63,6 +64,8 @@ public sealed partial class MainPageViewModel : ObservableObject
     private Guid? _metadataPrefetchPlaylistId;
 
     public SettingsViewModel Settings { get; }
+
+    public TextToolsViewModel TextTools { get; }
 
     public ObservableCollection<PlaylistListItemViewModel> Playlists { get; } = [];
 
@@ -115,6 +118,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     public bool IsPlaylistsSectionVisible => ActiveSection == AppSection.Playlists;
     public bool IsLogsSectionVisible => ActiveSection == AppSection.Logs;
     public bool IsSettingsSectionVisible => ActiveSection == AppSection.Settings;
+    public bool IsTextToolsSectionVisible => ActiveSection == AppSection.TextTools;
 
     public bool ShowPlaylistsOverviewState =>
         ActiveSection == AppSection.Playlists && SelectedPlaylistItem is null && !IsLoading;
@@ -228,7 +232,8 @@ public sealed partial class MainPageViewModel : ObservableObject
         IFolderLauncher folderLauncher,
         IAppBackupService appBackupService,
         DatabaseInitializer databaseInitializer,
-        SettingsViewModel settings)
+        SettingsViewModel settings,
+        TextToolsViewModel textTools)
     {
         _playlistService = playlistService;
         _playlistSyncService = playlistSyncService;
@@ -244,7 +249,9 @@ public sealed partial class MainPageViewModel : ObservableObject
         _appBackupService = appBackupService;
         _databaseInitializer = databaseInitializer;
         Settings = settings;
+        TextTools = textTools;
         Settings.ErrorNotificationRequested += ShowError;
+        TextTools.NotificationRequested += (message, severity) => ShowStatus(message, severity);
         _downloadJobService.PlaylistChanged += OnDownloadJobsPlaylistChanged;
     }
 
@@ -255,6 +262,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlaylistsSectionVisible));
         OnPropertyChanged(nameof(IsLogsSectionVisible));
         OnPropertyChanged(nameof(IsSettingsSectionVisible));
+        OnPropertyChanged(nameof(IsTextToolsSectionVisible));
         OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
         OnPropertyChanged(nameof(ShowPlaylistDetailState));
@@ -387,7 +395,10 @@ public sealed partial class MainPageViewModel : ObservableObject
                 return;
             }
 
-            ShowInfo($"已导出 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件。");
+            var ruleSummary = result.TextReplacementRuleCount > 0
+                ? $"、{result.TextReplacementRuleCount} 条替换词条"
+                : string.Empty;
+            ShowInfo($"已导出 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件{ruleSummary}。");
         }
         catch (Exception exception)
         {
@@ -440,6 +451,10 @@ public sealed partial class MainPageViewModel : ObservableObject
             {
                 await RefreshPlaylistsAsync(selectedId: null);
                 await LoadJobsAsync();
+                if (result.TextReplacementRuleCount > 0)
+                {
+                    await Settings.LoadAsync();
+                }
             }
             catch (Exception exception)
             {
@@ -447,10 +462,22 @@ public sealed partial class MainPageViewModel : ObservableObject
                 return;
             }
 
+            var ruleParts = new List<string>();
+            if (result.TextReplacementRuleCount > 0)
+            {
+                ruleParts.Add($"新增 {result.TextReplacementRuleCount} 条替换词条");
+            }
+
+            if (result.SkippedTextReplacementRuleCount > 0)
+            {
+                ruleParts.Add($"跳过 {result.SkippedTextReplacementRuleCount} 条重复词条");
+            }
+
+            var ruleText = ruleParts.Count > 0 ? $"、{string.Join("、", ruleParts)}" : string.Empty;
             var overwriteText = result.OverwrittenPlaylistCount > 0
                 ? $"（覆盖 {result.OverwrittenPlaylistCount} 个本地播放列表）"
                 : string.Empty;
-            ShowInfo($"已导入 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件{overwriteText}。");
+            ShowInfo($"已导入 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件{ruleText}{overwriteText}。");
         }
         catch (Exception exception)
         {
@@ -712,6 +739,12 @@ public sealed partial class MainPageViewModel : ObservableObject
     private void NavigateToSettings()
     {
         ActiveSection = AppSection.Settings;
+    }
+
+    [RelayCommand]
+    private void NavigateToTextTools()
+    {
+        ActiveSection = AppSection.TextTools;
     }
 
 

@@ -8,6 +8,7 @@ using DioriteManager.Application.Settings;
 using DioriteManager.Application.Synchronization;
 using DioriteManager.Application.Thumbnails;
 using DioriteManager.Application.Transcription;
+using DioriteManager.Application.TextProcessing;
 using DioriteManager.Application.Translation;
 using DioriteManager.Infrastructure.Processes;
 using DioriteManager.Infrastructure.Backups;
@@ -20,6 +21,7 @@ using DioriteManager.Infrastructure.Thumbnails;
 using DioriteManager.Infrastructure.Tools;
 using DioriteManager.Infrastructure.Transcription;
 using DioriteManager.Infrastructure.Translation;
+using DioriteManager.Infrastructure.TextProcessing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -74,6 +76,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IFasterWhisperTranscriber, FasterWhisperAdapter>();
         services.AddSingleton<IVideoCaptionerExecutor, VideoCaptionerExecutor>();
         services.AddSingleton<ITraditionalToSimplifiedConverter, OpenCcTraditionalToSimplifiedConverter>();
+        services.AddSingleton<ITextFileProcessingService, TextFileProcessingService>();
         services.AddSingleton<ISubtitleTranslationService, SubtitleTranslationService>();
         services.AddSingleton<ILlmConnectionChecker>(_ =>
             new OpenAiCompatibleLlmConnectionChecker(

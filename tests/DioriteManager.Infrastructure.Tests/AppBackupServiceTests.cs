@@ -1,6 +1,9 @@
 using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
 using DioriteManager.Application.Backups;
 using DioriteManager.Application.Data;
+using DioriteManager.Application.Settings;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
 using DioriteManager.Core.Videos;
@@ -698,6 +701,174 @@ public sealed class AppBackupServiceTests
             File.ReadAllText(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
     }
 
+    [Fact]
+    public async Task ExportImport_IncludesReplacementRules_MergesNewAndSkipsExistingSources()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var sourceSettings = await source.Settings.LoadAsync();
+        await source.Settings.SaveAsync(sourceSettings with
+        {
+            TextReplacementRules =
+            [
+                new TextReplacementRule("奥利弗", "Oliver"),
+                new TextReplacementRule("他妈的", string.Empty),
+                new TextReplacementRule("动物之井", "动物井")
+            ]
+        });
+        var targetSettings = await target.Settings.LoadAsync();
+        await target.Settings.SaveAsync(targetSettings with
+        {
+            YtDlpPath = "C:\\Tools\\yt-dlp.exe",
+            Theme = AppThemePreference.Dark,
+            TextReplacementRules =
+            [
+                new TextReplacementRule("奥利弗", "本地值"),
+                new TextReplacementRule("已有词条", "保留")
+            ]
+        });
+        var backupPath = Path.Combine(source.Root, "exports", "rules.dioritebackup");
+
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection(
+                [seeded.FirstPlaylistId],
+                IncludeLogs: false,
+                IncludeTextReplacementRules: true));
+
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+        Assert.Equal(3, export.TextReplacementRuleCount);
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        Assert.Equal(2, import.TextReplacementRuleCount);
+        Assert.Equal(1, import.SkippedTextReplacementRuleCount);
+        var mergedSettings = await target.Settings.LoadAsync();
+        Assert.Equal("C:\\Tools\\yt-dlp.exe", mergedSettings.YtDlpPath);
+        Assert.Equal(AppThemePreference.Dark, mergedSettings.Theme);
+        Assert.Equal(
+            [
+                new TextReplacementRule("奥利弗", "本地值"),
+                new TextReplacementRule("已有词条", "保留"),
+                new TextReplacementRule("他妈的", string.Empty),
+                new TextReplacementRule("动物之井", "动物井")
+            ],
+            mergedSettings.TextReplacementRules);
+    }
+
+    [Fact]
+    public async Task Export_WithoutReplacementRules_LeavesLocalRulesUntouchedOnImport()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var sourceSettings = await source.Settings.LoadAsync();
+        await source.Settings.SaveAsync(sourceSettings with
+        {
+            TextReplacementRules = [new TextReplacementRule("奥利弗", "Oliver")]
+        });
+        var targetSettings = await target.Settings.LoadAsync();
+        await target.Settings.SaveAsync(targetSettings with
+        {
+            TextReplacementRules = [new TextReplacementRule("本地词条", "保留")]
+        });
+        var backupPath = Path.Combine(source.Root, "exports", "no-rules.dioritebackup");
+
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection(
+                [seeded.FirstPlaylistId],
+                IncludeLogs: false,
+                IncludeTextReplacementRules: false));
+
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+        Assert.Equal(0, export.TextReplacementRuleCount);
+        using (var archive = ZipFile.OpenRead(backupPath))
+        {
+            var entry = Assert.Single(archive.Entries, candidate => candidate.FullName == "backup.json");
+            using var reader = new StreamReader(entry.Open());
+            using var manifest = JsonDocument.Parse(await reader.ReadToEndAsync());
+            Assert.False(manifest.RootElement.GetProperty("includesTextReplacementRules").GetBoolean());
+            Assert.Equal(0, manifest.RootElement.GetProperty("textReplacementRules").GetArrayLength());
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        Assert.Equal(0, import.TextReplacementRuleCount);
+        Assert.Equal(0, import.SkippedTextReplacementRuleCount);
+        var loadedSettings = await target.Settings.LoadAsync();
+        Assert.Equal(
+            [new TextReplacementRule("本地词条", "保留")],
+            loadedSettings.TextReplacementRules);
+    }
+
+    [Fact]
+    public async Task Import_RulesInManifestWithFlagDisabled_IsRejectedBeforeChangingSettings()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        var sourceSettings = await source.Settings.LoadAsync();
+        await source.Settings.SaveAsync(sourceSettings with
+        {
+            TextReplacementRules = [new TextReplacementRule("奥利弗", "Oliver")]
+        });
+        var exportPath = Path.Combine(source.Root, "exports", "rules-flag.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            exportPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+        var invalidPath = Path.Combine(source.Root, "exports", "invalid-rules-flag.dioritebackup");
+        string manifestJson;
+        using (var archive = ZipFile.OpenRead(exportPath))
+        {
+            var entry = Assert.Single(archive.Entries, candidate => candidate.FullName == "backup.json");
+            using var reader = new StreamReader(entry.Open());
+            manifestJson = await reader.ReadToEndAsync();
+        }
+
+        var patchedManifest = manifestJson.Replace(
+            "\"includesTextReplacementRules\": true",
+            "\"includesTextReplacementRules\": false",
+            StringComparison.Ordinal);
+        Assert.NotEqual(manifestJson, patchedManifest);
+        using (var sourceArchive = ZipFile.OpenRead(exportPath))
+        using (var targetArchive = ZipFile.Open(invalidPath, ZipArchiveMode.Create))
+        {
+            foreach (var entry in sourceArchive.Entries.Where(candidate => candidate.FullName != "backup.json"))
+            {
+                var copy = targetArchive.CreateEntry(entry.FullName);
+                await using var input = entry.Open();
+                await using var output = copy.Open();
+                await input.CopyToAsync(output);
+            }
+
+            var manifestEntry = targetArchive.CreateEntry("backup.json");
+            await using var writer = new StreamWriter(manifestEntry.Open(), new UTF8Encoding(false));
+            await writer.WriteAsync(patchedManifest);
+        }
+
+        var targetSettings = await target.Settings.LoadAsync();
+        await target.Settings.SaveAsync(targetSettings with
+        {
+            TextReplacementRules = [new TextReplacementRule("本地词条", "保留")]
+        });
+
+        var import = await target.Backups.ImportAsync(invalidPath);
+
+        Assert.False(import.IsSuccess);
+        Assert.Contains("未启用替换词表", import.ErrorMessage);
+        var settingsAfterImport = await target.Settings.LoadAsync();
+        Assert.Equal(
+            [new TextReplacementRule("本地词条", "保留")],
+            settingsAfterImport.TextReplacementRules);
+        await using var db = await target.Factory.CreateDbContextAsync();
+        Assert.Empty(await db.Playlists.ToListAsync());
+    }
+
     private sealed class BackupEnvironment : IAsyncDisposable
     {
         private BackupEnvironment(string root, ServiceProvider provider)
@@ -709,6 +880,7 @@ public sealed class AppBackupServiceTests
         public string Root { get; }
         public ServiceProvider Provider { get; }
         public IAppBackupService Backups => Provider.GetRequiredService<IAppBackupService>();
+        public IAppSettingsService Settings => Provider.GetRequiredService<IAppSettingsService>();
         public IDbContextFactory<DioriteDbContext> Factory =>
             Provider.GetRequiredService<IDbContextFactory<DioriteDbContext>>();
 

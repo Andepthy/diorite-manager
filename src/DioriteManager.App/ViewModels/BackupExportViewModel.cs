@@ -29,6 +29,9 @@ public sealed partial class BackupExportViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IncludeLogs { get; set; }
 
+    [ObservableProperty]
+    public partial bool IncludeTextReplacementRules { get; set; } = true;
+
     public bool CanIncludeLogs => Playlists.Any(playlist => playlist.IsSelected);
 
     public bool CanExport => CanIncludeLogs;
@@ -50,7 +53,10 @@ public sealed partial class BackupExportViewModel : ObservableObject
             .Where(playlist => playlist.IsSelected)
             .Select(playlist => playlist.Id)
             .ToList();
-        return new BackupSelection(selectedIds, IncludeLogs && selectedIds.Count > 0);
+        return new BackupSelection(
+            selectedIds,
+            IncludeLogs && selectedIds.Count > 0,
+            IncludeTextReplacementRules);
     }
 
     partial void OnIncludeLogsChanged(bool value) => OnPropertyChanged(nameof(CanExport));

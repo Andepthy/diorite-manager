@@ -72,28 +72,22 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial string LlmThreadCountError { get; set; } = string.Empty;
 
-    [ObservableProperty]
-    public partial string TextReplacementRulesError { get; set; } = string.Empty;
-
     public ObservableCollection<LlmProfileListItemViewModel> LlmProfiles { get; } = [];
-
-    public ObservableCollection<TextReplacementListItemViewModel> TextReplacementRules { get; } = [];
 
     public bool HasYtDlpPathError => !string.IsNullOrEmpty(YtDlpPathError);
     public bool HasFasterWhisperPathError => !string.IsNullOrEmpty(FasterWhisperPathError);
     public bool HasVideoCaptionerPathError => !string.IsNullOrEmpty(VideoCaptionerPathError);
     public bool HasLlmBatchSizeError => !string.IsNullOrEmpty(LlmBatchSizeError);
     public bool HasLlmThreadCountError => !string.IsNullOrEmpty(LlmThreadCountError);
-    public bool HasTextReplacementRulesError => !string.IsNullOrEmpty(TextReplacementRulesError);
     public string LlmBatchSizeText => Math.Round(LlmBatchSize).ToString("0");
     public string LlmThreadCountText => Math.Round(LlmThreadCount).ToString("0");
     public bool HasLlmProfiles => LlmProfiles.Count > 0;
     public bool HasNoLlmProfiles => LlmProfiles.Count == 0;
-    public bool HasTextReplacementRules => TextReplacementRules.Count > 0;
-    public bool HasNoTextReplacementRules => TextReplacementRules.Count == 0;
-    public string TextReplacementRulesDescription => HasNoTextReplacementRules
-        ? "还没有替换词条"
-        : "按列表顺序替换翻译字幕中的文本";
+    public bool HasTextReplacementRules => TextReplacementRuleCount > 0;
+    public int TextReplacementRuleCount => _settings.TextReplacementRules.Length;
+    public string TextReplacementRulesDescription => HasTextReplacementRules
+        ? $"已添加 {TextReplacementRuleCount} 条词条，按列表顺序替换"
+        : "还没有替换词条";
     public string LlmProfilesDescription => HasNoLlmProfiles
         ? "还没有 LLM 配置"
         : "字幕翻译使用的 API 配置";
@@ -174,8 +168,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnVideoCaptionerPathErrorChanged(string value) => OnPropertyChanged(nameof(HasVideoCaptionerPathError));
     partial void OnLlmBatchSizeErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmBatchSizeError));
     partial void OnLlmThreadCountErrorChanged(string value) => OnPropertyChanged(nameof(HasLlmThreadCountError));
-    partial void OnTextReplacementRulesErrorChanged(string value) =>
-        OnPropertyChanged(nameof(HasTextReplacementRulesError));
 
     partial void OnTaskCompletionNotificationEnabledChanged(bool value) => ScheduleAutoSave();
 
@@ -205,7 +197,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             Apply(settings);
             RefreshLlmProfiles();
             RefreshTextReplacementRules();
-            TextReplacementRulesError = string.Empty;
             _themeApplier.Apply(settings.Theme);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -217,7 +208,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             Apply(AppSettings.Default);
             RefreshLlmProfiles();
             RefreshTextReplacementRules();
-            TextReplacementRulesError = string.Empty;
             _themeApplier.Apply(AppSettings.Default.Theme);
             NotifyError($"读取设置失败：{exception.Message}");
         }
@@ -352,9 +342,14 @@ public sealed partial class SettingsViewModel : ObservableObject
             VideoCaptionerPathError = errors.GetValueOrDefault(SettingsValidation.VideoCaptionerPathField, string.Empty);
             LlmBatchSizeError = errors.GetValueOrDefault(LlmTranslationSettingsValidation.BatchSizeField, string.Empty);
             LlmThreadCountError = errors.GetValueOrDefault(LlmTranslationSettingsValidation.ThreadCountField, string.Empty);
-            TextReplacementRulesError = errors.GetValueOrDefault(SettingsValidation.TextReplacementRulesField, string.Empty);
             if (errors.Count > 0)
             {
+                if (errors.TryGetValue(SettingsValidation.TextReplacementRulesField, out var rulesError) &&
+                    !string.IsNullOrWhiteSpace(rulesError))
+                {
+                    NotifyError($"保存设置失败：{rulesError}");
+                }
+
                 return;
             }
 
@@ -398,13 +393,11 @@ public sealed partial class SettingsViewModel : ObservableObject
                 profile.Model))
             .ToList();
 
-    public TextReplacementRuleEditorViewModel CreateTextReplacementEditor(string? originalSource = null)
-    {
-        var existing = originalSource is null
-            ? null
-            : _settings.TextReplacementRules.FirstOrDefault(rule => rule.Source == originalSource);
-        return new TextReplacementRuleEditorViewModel(this, existing);
-    }
+    public TextReplacementRulesViewModel CreateTextReplacementRulesEditor() =>
+        new(this);
+
+    public IReadOnlyList<TextReplacementRule> GetTextReplacementRules() =>
+        _settings.TextReplacementRules.ToArray();
 
     public async Task<TextReplacementSaveResult> SaveTextReplacementRuleAsync(
         TextReplacementEditRequest request,
@@ -472,7 +465,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
 
             _settings = updated;
-            TextReplacementRulesError = string.Empty;
             RefreshTextReplacementRules();
             return TextReplacementSaveResult.Success();
         }
@@ -510,7 +502,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
 
             _settings = updated;
-            TextReplacementRulesError = string.Empty;
             RefreshTextReplacementRules();
             return TextReplacementSaveResult.Success();
         }
@@ -522,14 +513,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private void RefreshTextReplacementRules()
     {
-        TextReplacementRules.Clear();
-        foreach (var rule in _settings.TextReplacementRules)
-        {
-            TextReplacementRules.Add(new TextReplacementListItemViewModel(rule.Source, rule.Replacement));
-        }
-
+        OnPropertyChanged(nameof(TextReplacementRuleCount));
         OnPropertyChanged(nameof(HasTextReplacementRules));
-        OnPropertyChanged(nameof(HasNoTextReplacementRules));
         OnPropertyChanged(nameof(TextReplacementRulesDescription));
     }
 

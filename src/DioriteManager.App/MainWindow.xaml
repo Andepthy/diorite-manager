@@ -17,16 +17,7 @@
       x:Name="AppTitleBar"
       Title="Diorite Manager"
       IsPaneToggleButtonVisible="True"
-      PaneToggleRequested="OnTitleBarPaneToggleRequested">
-      <TitleBar.IconSource>
-        <!-- Vector source: the ICO's first frame is 16 px, which blurs when scaled to 24 px at 150% DPI. -->
-        <ImageIconSource>
-          <ImageIconSource.ImageSource>
-            <SvgImageSource UriSource="ms-appx:///Assets/AppIcon.svg" />
-          </ImageIconSource.ImageSource>
-        </ImageIconSource>
-      </TitleBar.IconSource>
-    </TitleBar>
+      PaneToggleRequested="OnTitleBarPaneToggleRequested" />
 
     <Frame x:Name="RootFrame" Grid.Row="1" />
 

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using DioriteManager.Application.Backups;
 using DioriteManager.Application.Data;
+using DioriteManager.Application.Settings;
 using DioriteManager.Core.Jobs;
 using DioriteManager.Core.Playlists;
 using DioriteManager.Core.Videos;
@@ -18,6 +19,7 @@ namespace DioriteManager.Infrastructure.Backups;
 public sealed class FileAppBackupService(
     IDbContextFactory<DioriteDbContext> contextFactory,
     DatabaseOptions options,
+    IAppSettingsService settingsService,
     TimeProvider? timeProvider = null) : IAppBackupService
 {
     private const string ManifestEntryName = "backup.json";
@@ -110,12 +112,25 @@ public sealed class FileAppBackupService(
                 thumbnailFiles.Add(new ThumbnailFile(thumbnailPath, entryName));
             }
 
+            TextReplacementRule[] exportedRules = [];
+            if (selection.IncludeTextReplacementRules)
+            {
+                var settings = await settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
+                exportedRules = TextReplacementRuleValidation.NormalizeAll(settings.TextReplacementRules);
+                if (TextReplacementRuleValidation.ValidateRuleSet(exportedRules) is { } rulesError)
+                {
+                    return new BackupOperationResult(false, $"当前替换词表无效，无法导出：{rulesError}");
+                }
+            }
+
             var manifest = new BackupManifest
             {
                 FormatVersion = AppDataVersion.BackupFormatVersion,
                 DataVersion = AppDataVersion.Current,
                 CreatedAtUtc = _timeProvider.GetUtcNow(),
                 IncludesLogs = selection.IncludeLogs,
+                IncludesTextReplacementRules = selection.IncludeTextReplacementRules,
+                TextReplacementRules = exportedRules.ToList(),
                 Playlists = playlists.OrderBy(playlist => playlist.CreatedAtUtc).Select(playlist =>
                     MapPlaylist(
                         playlist,
@@ -164,7 +179,10 @@ public sealed class FileAppBackupService(
             }
 
             File.Move(temporaryPath, fullPath, overwrite: true);
-            return new BackupOperationResult(true, null, manifest.Playlists.Count, logFiles.Count);
+            return new BackupOperationResult(true, null, manifest.Playlists.Count, logFiles.Count)
+            {
+                TextReplacementRuleCount = exportedRules.Length
+            };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -253,6 +271,7 @@ public sealed class FileAppBackupService(
                 }
 
                 manifest.Playlists ??= [];
+                manifest.TextReplacementRules ??= [];
                 foreach (var playlist in manifest.Playlists)
                 {
                     playlist.Items ??= [];
@@ -405,6 +424,31 @@ public sealed class FileAppBackupService(
                 }
             }
 
+            AppSettings? originalSettings = null;
+            AppSettings? updatedSettings = null;
+            var addedRuleCount = 0;
+            var skippedRuleCount = 0;
+            if (manifest.TextReplacementRules.Count > 0)
+            {
+                originalSettings = await settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
+                var mergedRules = MergeTextReplacementRules(
+                    originalSettings.TextReplacementRules,
+                    manifest.TextReplacementRules,
+                    out addedRuleCount,
+                    out skippedRuleCount);
+                if (addedRuleCount > 0)
+                {
+                    if (TextReplacementRuleValidation.ValidateRuleSet(mergedRules) is { } mergedRuleError)
+                    {
+                        return new BackupOperationResult(
+                            false,
+                            $"导入已取消，未修改任何内容：合并后的替换词表无效：{mergedRuleError}");
+                    }
+
+                    updatedSettings = originalSettings with { TextReplacementRules = mergedRules };
+                }
+            }
+
             await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await dbContext.Database
                 .BeginTransactionAsync(cancellationToken)
@@ -445,6 +489,7 @@ public sealed class FileAppBackupService(
             var movedLogs = new List<string>();
             var replacedLogBackups = new List<(string TargetPath, string BackupPath)>();
             var movedThumbnails = new List<string>();
+            var settingsSaved = false;
             var thumbnailTargets = stagedThumbnails.ToDictionary(
                 thumbnail => thumbnail.PlaylistId,
                 thumbnail => thumbnail.TargetPath);
@@ -475,6 +520,14 @@ public sealed class FileAppBackupService(
                     movedThumbnails.Add(thumbnail.TargetPath);
                 }
 
+                if (updatedSettings is not null)
+                {
+                    // Write the merged rules before committing the database transaction; if
+                    // the commit fails the catch block restores the previous settings file.
+                    await settingsService.SaveAsync(updatedSettings, cancellationToken).ConfigureAwait(false);
+                    settingsSaved = true;
+                }
+
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                 foreach (var (_, backupPath) in replacedLogBackups)
                 {
@@ -498,6 +551,18 @@ public sealed class FileAppBackupService(
                     TryDeleteFile(movedThumbnail);
                 }
 
+                if (settingsSaved && originalSettings is not null)
+                {
+                    try
+                    {
+                        await settingsService.SaveAsync(originalSettings, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception restoreException)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Unable to restore settings after failed backup import: {restoreException}");
+                    }
+                }
+
                 throw;
             }
 
@@ -507,7 +572,9 @@ public sealed class FileAppBackupService(
                 manifest.Playlists.Count,
                 stagedLogs.Count)
             {
-                OverwrittenPlaylistCount = overwrittenPlaylistCount
+                OverwrittenPlaylistCount = overwrittenPlaylistCount,
+                TextReplacementRuleCount = addedRuleCount,
+                SkippedTextReplacementRuleCount = skippedRuleCount
             };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -601,6 +668,25 @@ public sealed class FileAppBackupService(
         if (manifest.Playlists.Count == 0)
         {
             return "备份中没有播放列表。";
+        }
+
+        if (!manifest.IncludesTextReplacementRules && manifest.TextReplacementRules.Count > 0)
+        {
+            return "备份清单未启用替换词表，但包含替换词条。";
+        }
+
+        foreach (var rawRule in manifest.TextReplacementRules)
+        {
+            if (rawRule is null)
+            {
+                return "备份包含空的替换词条。";
+            }
+
+            var errors = TextReplacementRuleValidation.Validate(TextReplacementRuleValidation.Normalize(rawRule));
+            if (errors.Count > 0)
+            {
+                return $"备份包含无效的替换词条：{errors.Values.First()}";
+            }
         }
 
         var playlistIds = new HashSet<Guid>();
@@ -701,6 +787,47 @@ public sealed class FileAppBackupService(
         }
 
         return null;
+    }
+
+    private static TextReplacementRule[] MergeTextReplacementRules(
+        IReadOnlyList<TextReplacementRule>? localRules,
+        IReadOnlyList<TextReplacementRule> importedRules,
+        out int addedCount,
+        out int skippedCount)
+    {
+        var merged = new List<TextReplacementRule>();
+        var sources = new HashSet<string>(StringComparer.Ordinal);
+        if (localRules is not null)
+        {
+            foreach (var rawRule in localRules)
+            {
+                if (rawRule is null)
+                {
+                    continue;
+                }
+
+                var rule = TextReplacementRuleValidation.Normalize(rawRule);
+                merged.Add(rule);
+                sources.Add(rule.Source);
+            }
+        }
+
+        addedCount = 0;
+        skippedCount = 0;
+        foreach (var rawRule in importedRules)
+        {
+            var rule = TextReplacementRuleValidation.Normalize(rawRule);
+            if (!sources.Add(rule.Source))
+            {
+                skippedCount++;
+                continue;
+            }
+
+            merged.Add(rule);
+            addedCount++;
+        }
+
+        return merged.ToArray();
     }
 
     private static async Task<List<BackupPlaylistConflict>> FindPlaylistConflictsAsync(

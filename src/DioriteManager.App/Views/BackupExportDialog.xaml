@@ -54,5 +54,17 @@
         IsEnabled="{x:Bind ViewModel.CanIncludeLogs, Mode=OneWay}"
         AutomationProperties.Name="包括所选播放列表的任务日志" />
     </Grid>
+    <Grid ColumnSpacing="12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <TextBlock Text="包括自定义替换词表" VerticalAlignment="Center" />
+      <ToggleSwitch
+        Grid.Column="1"
+        Style="{StaticResource DioriteToggleSwitchStyle}"
+        IsOn="{x:Bind ViewModel.IncludeTextReplacementRules, Mode=TwoWay}"
+        AutomationProperties.Name="包括自定义替换词表" />
+    </Grid>
   </StackPanel>
 </ContentDialog>

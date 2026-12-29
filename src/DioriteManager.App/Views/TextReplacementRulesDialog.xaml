@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+  x:Class="DioriteManager.App.Views.TextReplacementRulesDialog"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:vm="using:DioriteManager.App.ViewModels"
+  Title="自定义文本替换"
+  CornerRadius="{ThemeResource OverlayCornerRadius}"
+  Opened="OnDialogOpened"
+  mc:Ignorable="d">
+  <ContentDialog.Resources>
+    <x:Double x:Key="ContentDialogMaxWidth">640</x:Double>
+  </ContentDialog.Resources>
+
+  <Grid x:Name="DialogRoot" Width="520" RowSpacing="12">
+    <Grid.KeyboardAccelerators>
+      <KeyboardAccelerator Key="Escape" Invoked="OnEscapeInvoked" />
+    </Grid.KeyboardAccelerators>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <Button
+      x:Name="FocusSink"
+      Width="1"
+      Height="1"
+      Opacity="0"
+      IsTabStop="False"
+      IsHitTestVisible="False"
+      HorizontalAlignment="Left"
+      VerticalAlignment="Top"
+      AutomationProperties.AccessibilityView="Raw" />
+
+    <TextBlock
+      Text="按列表顺序依次替换，区分大小写"
+      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+      Style="{StaticResource CaptionTextBlockStyle}" />
+
+    <InfoBar
+      Grid.Row="1"
+      IsOpen="{x:Bind ViewModel.HasGeneralError, Mode=OneWay}"
+      IsClosable="False"
+      Severity="Error"
+      Message="{x:Bind ViewModel.GeneralError, Mode=OneWay}" />
+
+    <StackPanel Grid.Row="2" Spacing="4">
+      <Grid ColumnSpacing="8">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBox
+          x:Name="SourceTextBox"
+          Header="原文"
+          PlaceholderText="例如：奥利弗"
+          Text="{x:Bind ViewModel.Source, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+          AutomationProperties.Name="替换原文"
+          MaxLength="200" />
+        <TextBox
+          x:Name="ReplacementTextBox"
+          Grid.Column="1"
+          Header="替换为"
+          PlaceholderText="留空则删除"
+          Text="{x:Bind ViewModel.Replacement, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+          AutomationProperties.Name="替换为"
+          MaxLength="200" />
+        <StackPanel
+          Grid.Column="2"
+          Orientation="Horizontal"
+          Spacing="8"
+          VerticalAlignment="Bottom">
+          <Button
+            Content="取消"
+            Visibility="{x:Bind ViewModel.IsEditing, Mode=OneWay}"
+            Click="OnCancelEditClick"
+            AutomationProperties.Name="取消编辑词条" />
+          <Button
+            Content="{x:Bind ViewModel.SubmitButtonText, Mode=OneWay}"
+            Style="{StaticResource AccentButtonStyle}"
+            Click="OnSubmitClick"
+            AutomationProperties.Name="{x:Bind ViewModel.SubmitButtonText, Mode=OneWay}" />
+        </StackPanel>
+      </Grid>
+      <TextBlock
+        Text="{x:Bind ViewModel.SourceError, Mode=OneWay}"
+        Visibility="{x:Bind ViewModel.HasSourceError, Mode=OneWay}"
+        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+        Style="{StaticResource CaptionTextBlockStyle}"
+        TextWrapping="Wrap" />
+      <TextBlock
+        Text="{x:Bind ViewModel.ReplacementError, Mode=OneWay}"
+        Visibility="{x:Bind ViewModel.HasReplacementError, Mode=OneWay}"
+        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+        Style="{StaticResource CaptionTextBlockStyle}"
+        TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Border
+      Grid.Row="3"
+      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+      BorderThickness="1"
+      CornerRadius="8"
+      Visibility="{x:Bind ViewModel.HasRules, Mode=OneWay}">
+      <ScrollViewer
+        MaxHeight="240"
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled"
+        AutomationProperties.Name="自定义文本替换词条列表">
+        <ItemsControl ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TextReplacementRuleItemViewModel">
+              <Grid>
+                <Border
+                  Height="1"
+                  Margin="12,0,12,0"
+                  VerticalAlignment="Top"
+                  Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                <Border
+                  Width="2"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Stretch"
+                  Background="{ThemeResource AccentFillColorDefaultBrush}"
+                  Visibility="{x:Bind IsEditing, Mode=OneWay}" />
+                <Grid Padding="12,8" ColumnSpacing="8">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <Grid ColumnSpacing="6" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                      Text="{x:Bind Source}"
+                      Style="{StaticResource BodyTextBlockStyle}"
+                      TextWrapping="NoWrap"
+                      TextTrimming="CharacterEllipsis"
+                      ToolTipService.ToolTip="{x:Bind Source}" />
+                    <TextBlock
+                      Grid.Column="1"
+                      Text="→"
+                      Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                      Style="{StaticResource BodyTextBlockStyle}"
+                      VerticalAlignment="Center" />
+                    <TextBlock
+                      Grid.Column="2"
+                      Text="{x:Bind ReplacementDisplay}"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                      Style="{StaticResource BodyTextBlockStyle}"
+                      TextWrapping="NoWrap"
+                      TextTrimming="CharacterEllipsis"
+                      ToolTipService.ToolTip="{x:Bind ReplacementToolTip}" />
+                  </Grid>
+                  <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="4"
+                    VerticalAlignment="Center">
+                    <Button
+                      Width="32"
+                      Height="32"
+                      Padding="0"
+                      CornerRadius="4"
+                      Tag="{x:Bind}"
+                      Click="OnEditRuleClick"
+                      ToolTipService.ToolTip="编辑文本替换"
+                      AutomationProperties.Name="{x:Bind EditAutomationName}">
+                      <FontIcon Glyph="&#xE70F;" FontSize="16" />
+                    </Button>
+                    <Button
+                      Width="32"
+                      Height="32"
+                      Padding="0"
+                      CornerRadius="4"
+                      Tag="{x:Bind}"
+                      Click="OnDeleteRuleClick"
+                      ToolTipService.ToolTip="删除文本替换"
+                      AutomationProperties.Name="{x:Bind DeleteAutomationName}">
+                      <FontIcon Glyph="&#xE74D;" FontSize="16" />
+                    </Button>
+                  </StackPanel>
+                </Grid>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <Border
+      Grid.Row="3"
+      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+      BorderThickness="1"
+      CornerRadius="8"
+      Padding="16,24"
+      Visibility="{x:Bind ViewModel.HasNoRules, Mode=OneWay}">
+      <TextBlock
+        Text="还没有词条"
+        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+        Style="{StaticResource CaptionTextBlockStyle}"
+        HorizontalAlignment="Center" />
+    </Border>
+
+    <Button
+      Grid.Row="4"
+      Content="完成"
+      Style="{StaticResource AccentButtonStyle}"
+      HorizontalAlignment="Right"
+      Click="OnDoneClick"
+      AutomationProperties.Name="完成编辑词条" />
+  </Grid>
+</ContentDialog>
