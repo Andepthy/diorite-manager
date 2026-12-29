@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using DioriteManager.Application.Backups;
 using DioriteManager.Application.Data;
 using DioriteManager.Core.Jobs;
@@ -26,14 +25,6 @@ public sealed class FileAppBackupService(
     private const string ThumbnailsEntryPrefix = "thumbnails/";
     private static readonly HashSet<string> AllowedThumbnailExtensions =
         new([".jpg", ".jpeg", ".png", ".webp", ".gif"], StringComparer.OrdinalIgnoreCase);
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
     private readonly string _logsDirectory = Path.Combine(ResolveAppDataDirectory(options.DatabasePath), "logs");
     private readonly string _thumbnailDirectory = Path.Combine(
         ResolveAppDataDirectory(options.DatabasePath),
@@ -149,7 +140,7 @@ public sealed class FileAppBackupService(
                     await JsonSerializer.SerializeAsync(
                         manifestStream,
                         manifest,
-                        JsonOptions,
+                        BackupJsonContext.Default.BackupManifest,
                         cancellationToken).ConfigureAwait(false);
                 }
 
@@ -233,9 +224,9 @@ public sealed class FileAppBackupService(
 
                 await using (var manifestStream = manifestEntry.Open())
                 {
-                    manifest = await JsonSerializer.DeserializeAsync<BackupManifest>(
+                    manifest = await JsonSerializer.DeserializeAsync(
                         manifestStream,
-                        JsonOptions,
+                        BackupJsonContext.Default.BackupManifest,
                         cancellationToken).ConfigureAwait(false)
                         ?? throw new InvalidDataException("备份清单为空或格式无效。");
                 }

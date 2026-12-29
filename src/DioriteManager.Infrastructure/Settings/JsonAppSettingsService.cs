@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using DioriteManager.Application.Settings;
 
 namespace DioriteManager.Infrastructure.Settings;
@@ -11,13 +10,6 @@ namespace DioriteManager.Infrastructure.Settings;
 /// </summary>
 public sealed class JsonAppSettingsService : IAppSettingsService
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
     public JsonAppSettingsService(string settingsFilePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsFilePath);
@@ -43,7 +35,10 @@ public sealed class JsonAppSettingsService : IAppSettingsService
                 bufferSize: 8192,
                 useAsync: true);
             var settings = await JsonSerializer
-                .DeserializeAsync<AppSettings>(stream, SerializerOptions, cancellationToken)
+                .DeserializeAsync(
+                    stream,
+                    AppSettingsJsonContext.Default.AppSettings,
+                    cancellationToken)
                 .ConfigureAwait(false);
             return settings ?? throw new InvalidDataException("设置文件为空或格式无效。");
         }
@@ -66,7 +61,9 @@ public sealed class JsonAppSettingsService : IAppSettingsService
         var temporaryPath = $"{SettingsFilePath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            var json = JsonSerializer.Serialize(settings, SerializerOptions);
+            var json = JsonSerializer.Serialize(
+                settings,
+                AppSettingsJsonContext.Default.AppSettings);
             await File.WriteAllTextAsync(temporaryPath, json, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
             File.Move(temporaryPath, SettingsFilePath, overwrite: true);
         }

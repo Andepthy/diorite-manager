@@ -65,7 +65,14 @@ dotnet test DioriteManager.sln --no-build
 dotnet build DioriteManager.sln -p:Platform=x64 --no-restore
 ```
 
-Release 构建为 .NET 自包含并保留 ReadyToRun，但禁用 IL trimming。WinUI 3、EF Core 与 CommunityToolkit 依赖反射所需的元数据，开启 `PublishTrimmed` 会导致安装包启动即崩溃。
+Release 构建为 .NET 自包含并启用 IL trimming（不使用 Native AOT），禁用 ReadyToRun。ReadyToRun 会让安装包增大约 20–30 MB 而收益有限；应用只引用 `Microsoft.WindowsAppSDK.WinUI` 分包，不引用会带入 AI / ML / Search / Widgets / DWrite 组件的 `Microsoft.WindowsAppSDK` 元包。
+
+Trimming 依赖以下约束，改动相关代码后必须重新发布 Release 包并做启动回归：
+
+- JSON 序列化全部使用源生成上下文（`AppSettingsJsonContext`、`TextReplacementSnapshotJsonContext`、`BackupJsonContext`），不要改回反射式 `JsonSerializer` 调用。
+- EF Core 使用 `Persistence/CompiledModels` 下的编译模型；修改实体或 `OnModelCreating` 后重新运行 `dotnet ef dbcontext optimize --output-dir Persistence/CompiledModels --namespace DioriteManager.Infrastructure.Persistence.CompiledModels`。EF Core 的查询表达式仍会输出 IL2026/IL2104 裁剪分析警告，这是已知限制。
+- `DioriteManager.App`、`WinRT.Runtime`、三个业务程序集以及 EF Core / SQLite 程序集通过 `TrimmerRootAssembly` 保留，避免 CsWinRT 反射查找 ABI 辅助类型、EF 迁移校验反射构建模型时崩溃。
+- XAML 使用 `x:Bind`，不要用 `DisplayMemberPath` 等依赖运行时反射的绑定方式。
 
 还原本地 EF Core 工具并管理数据库迁移：
 
@@ -79,11 +86,11 @@ dotnet ef migrations add <MigrationName> --project src/DioriteManager.Infrastruc
 | 工作流 | 触发 | 内容 |
 |---|---|---|
 | `.github/workflows/ci.yml` | push / Pull Request 到 `main`，或手动触发；仅 Markdown 变更时跳过 | 在 `windows-latest` 上还原、构建并运行全部测试 |
-| `.github/workflows/release.yml` | 推送三段式版本标签（如 `1.3.0`），或手动指定已有标签 | 校验版本与说明、重新构建并测试、生成已签名的 x64 / x86 / ARM64 MSIX 与测试证书、发布正式 Release |
+| `.github/workflows/release.yml` | 推送三段式版本标签（如 `1.3.1`），或手动指定已有标签 | 校验版本与说明、重新构建并测试、生成已签名的 x64 / x86 / ARM64 MSIX 与测试证书、发布正式 Release |
 
 版本号规则：
 
-- 应用版本、关于文本和标签使用三段式版本号（当前 `1.3.0`）；`Package.appxmanifest` 强制四段数字，内部包版本写 `1.3.0.0`。
+- 应用版本、关于文本和标签使用三段式版本号（当前 `1.3.1`）；`Package.appxmanifest` 强制四段数字，内部包版本写 `1.3.1.0`。
 - 关于文本读取程序集版本，不写死。发布脚本会校验 csproj、清单、`release-notes/<版本>.md` 与标签一致。
 
 发布步骤：
@@ -94,8 +101,8 @@ dotnet ef migrations add <MigrationName> --project src/DioriteManager.Infrastruc
 4. 提交后打标签并推送，无需在本地打包或上传：
 
 ```powershell
-git tag 1.3.0
-git push origin main 1.3.0
+git tag 1.3.1
+git push origin main 1.3.1
 ```
 
 发布脚本位于 `eng/ci/Build-Release.ps1`。工作流会校验版本，安装固定版本 WinApp CLI `0.9.0`，核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与证书的 SHA-256。Release 只包含 MSIX 安装包与测试证书 `.cer`，不附带 ZIP、安装脚本或证书安装器。

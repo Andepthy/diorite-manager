@@ -6,15 +6,15 @@ namespace DioriteManager.Application.Settings;
 /// </summary>
 public sealed record LlmTranslationProfile
 {
-    public Guid Id { get; init; }
+    public Guid Id { get; set; }
 
-    public string Name { get; init; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
 
-    public string ApiBase { get; init; } = string.Empty;
+    public string ApiBase { get; set; } = string.Empty;
 
-    public string Model { get; init; } = string.Empty;
+    public string Model { get; set; } = string.Empty;
 
-    public string ApiKey { get; init; } = string.Empty;
+    public string ApiKey { get; set; } = string.Empty;
 }
 
 public static class LlmProfileValidation

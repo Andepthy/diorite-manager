@@ -1,5 +1,8 @@
+using System.Text.Json.Serialization;
+
 namespace DioriteManager.Application.Settings;
 
+[JsonConverter(typeof(CamelCaseEnumConverter<AppThemePreference>))]
 public enum AppThemePreference
 {
     System = 0,
@@ -13,28 +16,28 @@ public enum AppThemePreference
 /// </summary>
 public sealed record AppSettings
 {
-    public string? YtDlpPath { get; init; }
+    public string? YtDlpPath { get; set; }
 
-    public string? FasterWhisperPath { get; init; }
+    public string? FasterWhisperPath { get; set; }
 
-    public string? VideoCaptionerPath { get; init; }
+    public string? VideoCaptionerPath { get; set; }
 
-    public LlmTranslationProfile[] LlmProfiles { get; init; } = [];
+    public LlmTranslationProfile[] LlmProfiles { get; set; } = [];
 
-    public int LlmBatchSize { get; init; } = LlmTranslationSettingsValidation.DefaultBatchSize;
+    public int LlmBatchSize { get; set; } = LlmTranslationSettingsValidation.DefaultBatchSize;
 
-    public int LlmThreadCount { get; init; } = LlmTranslationSettingsValidation.DefaultThreadCount;
+    public int LlmThreadCount { get; set; } = LlmTranslationSettingsValidation.DefaultThreadCount;
 
-    public AppThemePreference Theme { get; init; } = AppThemePreference.System;
+    public AppThemePreference Theme { get; set; } = AppThemePreference.System;
 
     /// <summary>
     /// Shows a Windows system notification when a task finishes (completed or failed).
     /// Defaults to on so users notice completion while working in other applications.
     /// </summary>
-    public bool TaskCompletionNotificationEnabled { get; init; } = true;
+    public bool TaskCompletionNotificationEnabled { get; set; } = true;
 
     /// <summary>Global custom replacement list applied to translated subtitle lines in order.</summary>
-    public TextReplacementRule[] TextReplacementRules { get; init; } = [];
+    public TextReplacementRule[] TextReplacementRules { get; set; } = [];
 
     public static AppSettings Default { get; } = new();
 }

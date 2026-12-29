@@ -4,8 +4,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- WinUI 3 / Windows App SDK -->
-    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <!-- WinUI 3 / Windows App SDK.
+         Reference the WinUI component package instead of the Microsoft.WindowsAppSDK
+         metapackage so the packaged app does not pull in unused AI / ML / Search /
+         Widgets / DWrite component payloads. The metapackage adds roughly 40 MB of
+         compressed payload that this app never loads. -->
+    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.3.261208" />

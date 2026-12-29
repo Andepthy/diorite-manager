@@ -98,7 +98,6 @@ try {
             --arch $architecture `
             --self-contained `
             -p:SelfContained=true `
-            -p:PublishTrimmed=false `
             --cert $temporaryCertificate `
             --cert-password $certificatePassword `
             --output $packagePath

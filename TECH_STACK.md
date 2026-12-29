@@ -31,7 +31,7 @@
 | 应用实例 | Windows App SDK `AppInstance` + 自定义 `Program.Main` | 自定义入口在 WinUI 启动前注册实例键；再次启动只重定向激活并退出，主实例恢复并聚焦已有窗口，不创建第二个主窗口 |
 | 主语言 | C# | 应用逻辑、任务管理、进程管理和数据访问 |
 | 运行时 | .NET 10 LTS | 长期支持的运行时基线 |
-| Windows UI 平台 | Windows App SDK Stable | 提供 WinUI 3；使用稳定通道，不使用 Preview / Experimental API |
+| Windows UI 平台 | Windows App SDK Stable（仅 `Microsoft.WindowsAppSDK.WinUI` 分包） | 提供 WinUI 3；使用稳定通道，不使用 Preview / Experimental API；不引用会带入 AI / ML / Search / Widgets / DWrite 组件的 `Microsoft.WindowsAppSDK` 元包；Release 为自包含 + IL trimming（不使用 Native AOT、关闭 ReadyToRun），依赖 EF 编译模型、JSON 源生成与 `TrimmerRootAssembly` 根化 `DioriteManager.App` / `WinRT.Runtime`，以减小安装包体积 |
 | UI 模式 | MVVM | 分离 View、ViewModel 和业务逻辑 |
 | MVVM 工具 | CommunityToolkit.Mvvm | ObservableProperty、RelayCommand 等 |
 | 设置项卡片 | CommunityToolkit.WinUI.Controls.SettingsControls | 微软 Windows Community Toolkit 的 `SettingsCard`（MIT）；按 Windows 11 设置页的原生布局提供标题、描述、图标、右侧控件、窄宽度换行和无障碍分组；设置页设置行（外部工具、翻译批处理大小、翻译并发数、颜色模式、任务完成时发送系统通知、备份文件、关于）统一使用该控件，各占一张卡片；“LLM 配置”是唯一的手写复合卡片（头行 + 卡内带分隔线的配置列表），不要改回每配置一张 `SettingsCard` |

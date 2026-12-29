@@ -1592,9 +1592,14 @@
                   <ComboBox
                     MinWidth="180"
                     ItemsSource="{x:Bind ViewModel.Settings.ThemeOptions}"
-                    DisplayMemberPath="Label"
                     SelectedIndex="{x:Bind ViewModel.Settings.SelectedThemeIndex, Mode=TwoWay}"
-                    AutomationProperties.Name="颜色模式" />
+                    AutomationProperties.Name="颜色模式">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ThemeOption">
+                        <TextBlock Text="{x:Bind Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                 </controls:SettingsCard>
                 <controls:SettingsCard
                   Header="任务完成时发送系统通知"

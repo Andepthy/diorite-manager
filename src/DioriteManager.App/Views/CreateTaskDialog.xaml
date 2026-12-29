@@ -5,6 +5,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:vm="using:DioriteManager.App.ViewModels"
   Title="创建任务"
   PrimaryButtonText="创建"
   CloseButtonText="取消"
@@ -386,10 +387,15 @@
             Header="LLM 配置"
             HorizontalAlignment="Stretch"
             ItemsSource="{x:Bind ViewModel.TranslationProfiles}"
-            DisplayMemberPath="DisplayName"
             SelectedIndex="{x:Bind ViewModel.SelectedTranslationProfileIndex, Mode=TwoWay}"
             IsEnabled="{x:Bind ViewModel.EnableTranslation, Mode=OneWay}"
-            AutomationProperties.Name="LLM 配置" />
+            AutomationProperties.Name="LLM 配置">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LlmTranslationProfileOption">
+                <TextBlock Text="{x:Bind DisplayName}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
           <InfoBar
             IsOpen="{x:Bind ViewModel.HasTranslationPrerequisiteError, Mode=OneWay}"
             Visibility="{x:Bind ViewModel.HasTranslationPrerequisiteError, Mode=OneWay}"

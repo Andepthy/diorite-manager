@@ -93,6 +93,34 @@ public sealed class JsonAppSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LoadAsync_MissingMembersKeepModelDefaults()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        var settingsPath = Path.Combine(_tempDirectory, "appsettings.json");
+        await File.WriteAllTextAsync(
+            settingsPath,
+            """{"theme":"dark","llmProfiles":[{"name":"DeepSeek"}]}""");
+        var service = new JsonAppSettingsService(settingsPath);
+
+        var loaded = await service.LoadAsync();
+
+        Assert.True(loaded.TaskCompletionNotificationEnabled);
+        Assert.Equal(AppThemePreference.Dark, loaded.Theme);
+        Assert.Equal(LlmTranslationSettingsValidation.DefaultBatchSize, loaded.LlmBatchSize);
+        Assert.Equal(LlmTranslationSettingsValidation.DefaultThreadCount, loaded.LlmThreadCount);
+        Assert.Empty(loaded.TextReplacementRules);
+        var profile = Assert.Single(loaded.LlmProfiles);
+        Assert.Equal("DeepSeek", profile.Name);
+        Assert.Equal(string.Empty, profile.ApiBase);
+        Assert.Equal(string.Empty, profile.Model);
+        Assert.Equal(string.Empty, profile.ApiKey);
+
+        await service.SaveAsync(loaded);
+        var savedJson = await File.ReadAllTextAsync(settingsPath);
+        Assert.Contains("\"Theme\": \"dark\"", savedJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task LoadAsync_InvalidJsonThrowsInvalidDataExceptionWithPath()
     {
         Directory.CreateDirectory(_tempDirectory);

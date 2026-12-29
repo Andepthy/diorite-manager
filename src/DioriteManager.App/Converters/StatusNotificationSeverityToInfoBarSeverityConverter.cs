@@ -7,7 +7,7 @@ namespace DioriteManager.App.Converters;
 /// <summary>
 /// Maps a <see cref="StatusNotificationSeverity"/> to the corresponding <see cref="InfoBarSeverity"/>.
 /// </summary>
-public sealed class StatusNotificationSeverityToInfoBarSeverityConverter : IValueConverter
+public sealed partial class StatusNotificationSeverityToInfoBarSeverityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, string language)
     {
