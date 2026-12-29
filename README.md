@@ -80,4 +80,4 @@ tests/
 
 ## 发布
 
-推送到 `main` 或提交 Pull Request 时，GitHub Actions 构建并运行测试；推送三段式版本标签（如 `1.3.1`）会构建 x64 / x86 / ARM64 的 MSIX、创建正式 Release，并附带测试证书。版本号、发布步骤与安装方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+推送到 `main` 或提交 Pull Request 时，GitHub Actions 构建并运行测试；推送三段式版本标签（`X.Y.Z`）会构建 x64 / x86 / ARM64 的 MSIX、创建正式 Release，并附带测试证书。版本号、发布步骤与安装方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。
