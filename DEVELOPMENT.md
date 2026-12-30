@@ -105,6 +105,8 @@ git tag <版本>
 git push origin main <版本>
 ```
 
+5. 推送后同步更新本机开发版：关闭运行中的 `DioriteManager.App`，再执行 `winapp run src\DioriteManager.App\DioriteManager.App.csproj -p:Platform=x64 --no-restore --devtools off --detach`，并用 `Get-AppxPackage DioriteManager.App` 确认已注册包版本为新版本（`X.Y.Z.0`）。
+
 发布脚本位于 `eng/ci/Build-Release.ps1`。工作流会校验版本，安装固定版本 WinApp CLI `0.9.0`，核验每个架构 MSIX 的清单、证书与清单发布者一致，并输出安装包与证书的 SHA-256。Release 只包含 MSIX 安装包与测试证书 `.cer`，不附带 ZIP、安装脚本或证书安装器。
 
 安装：
