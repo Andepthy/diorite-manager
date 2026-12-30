@@ -29,4 +29,15 @@ public interface ITextFileProcessingService
         string encodingName,
         bool emitBom,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Backs up the current source file to "{sourcePath}.bak" (replacing any
+    /// previous backup) and replaces the source with the processed text.
+    /// </summary>
+    Task SaveInPlaceAsync(
+        string sourcePath,
+        string processedText,
+        string encodingName,
+        bool emitBom,
+        CancellationToken cancellationToken = default);
 }

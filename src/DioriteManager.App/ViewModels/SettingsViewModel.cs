@@ -230,7 +230,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            NotifyError($"无法选择 yt-dlp 文件：{exception.Message}");
+            NotifyError($"选择 yt-dlp 失败：{exception.Message}");
         }
     }
 
@@ -247,7 +247,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            NotifyError($"无法选择 faster-whisper-xxl 文件：{exception.Message}");
+            NotifyError($"选择 faster-whisper-xxl 失败：{exception.Message}");
         }
     }
 
@@ -264,7 +264,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            NotifyError($"无法选择 VideoCaptioner 文件：{exception.Message}");
+            NotifyError($"选择 VideoCaptioner 失败：{exception.Message}");
         }
     }
 
@@ -616,7 +616,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             var existing = _settings.LlmProfiles.FirstOrDefault(profile => profile.Id == profileId);
             if (existing is null)
             {
-                return LlmProfileSaveResult.Failure(generalError: "要删除的 LLM 配置已不存在。");
+                return LlmProfileSaveResult.Failure(generalError: "LLM 配置不存在");
             }
 
             var updated = _settings with
@@ -629,7 +629,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
             catch (Exception exception)
             {
-                return LlmProfileSaveResult.Failure(generalError: $"删除 LLM 配置失败：{exception.Message}");
+                return LlmProfileSaveResult.Failure(generalError: $"删除配置失败：{exception.Message}");
             }
 
             _settings = updated;

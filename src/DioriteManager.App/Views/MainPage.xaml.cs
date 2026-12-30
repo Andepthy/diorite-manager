@@ -82,7 +82,7 @@ public sealed partial class MainPage : Page
         }))
         {
             _initializationScheduled = false;
-            ViewModel.ShowError("无法调度本地数据初始化，请重新打开应用后再试。");
+            ViewModel.ShowError("初始化失败，请重新打开应用");
         }
     }
 
@@ -648,12 +648,12 @@ public sealed partial class MainPage : Page
             if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } created)
             {
                 await ViewModel.RefreshPlaylistsAsync(created.Id);
-                ViewModel.ShowInfo($"已创建播放列表“{created.Name}”。");
+                ViewModel.ShowInfo($"已创建播放列表“{created.Name}”");
             }
         }
         catch (Exception exception)
         {
-            ViewModel.ShowError($"打开新建播放列表窗口失败：{exception.Message}");
+            ViewModel.ShowError($"打开新建播放列表失败：{exception.Message}");
         }
         finally
         {
@@ -715,7 +715,7 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editor.CreatedJobId.HasValue)
         {
             await ViewModel.RefreshCurrentPlaylistAsync();
-            ViewModel.ShowInfo($"已创建任务（{item.Title}）。");
+            ViewModel.ShowInfo($"已创建任务：{item.Title}");
         }
     }
 
@@ -776,7 +776,7 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editor.SavedDetail is { } updated)
         {
             ViewModel.ApplyPlaylistDetail(updated);
-            ViewModel.ShowInfo("已保存视频元数据。");
+            ViewModel.ShowInfo("已保存视频元数据");
         }
     }
 
@@ -784,7 +784,7 @@ public sealed partial class MainPage : Page
     {
         if (sender is MenuFlyoutItem { Tag: PlaylistVideoRowViewModel item })
         {
-            await CopyVideoTextAsync(item.Url, "该视频没有可用的 URL。", "已复制视频 URL。");
+            await CopyVideoTextAsync(item.Url, "视频缺少 URL", "已复制 URL");
         }
     }
 
@@ -797,11 +797,11 @@ public sealed partial class MainPage : Page
 
         if (string.Equals(item.Title, "(未知标题)", StringComparison.Ordinal))
         {
-            ViewModel.ShowError("该视频尚未获取有效标题，请先执行“重新获取数据”。");
+            ViewModel.ShowError("视频缺少标题，请先重新获取数据");
             return;
         }
 
-        await CopyVideoTextAsync(item.Title, "该视频没有可用的标题。", "已复制视频标题。");
+        await CopyVideoTextAsync(item.Title, "视频缺少标题", "已复制标题");
     }
 
     private async void OnCopyVideoDescriptionMenuClick(object sender, RoutedEventArgs e)
@@ -819,7 +819,7 @@ public sealed partial class MainPage : Page
             }
         }
 
-        await CopyVideoTextAsync(item.Description, "该视频没有可复制的原始说明。", "已复制视频原始说明。");
+        await CopyVideoTextAsync(item.Description, "视频没有原始说明", "已复制原始说明");
     }
 
     private async void OnCopyGeneratedDescriptionMenuClick(object sender, RoutedEventArgs e)
@@ -844,11 +844,11 @@ public sealed partial class MainPage : Page
 
         if (!rendered.IsSuccess)
         {
-            ViewModel.ShowError(rendered.ErrorMessage ?? "无法生成视频简介。");
+            ViewModel.ShowError(rendered.ErrorMessage ?? "生成视频简介失败");
             return;
         }
 
-        await CopyVideoTextAsync(rendered.Text, "模板生成的简介为空。", "已复制由模板生成的简介。");
+        await CopyVideoTextAsync(rendered.Text, "模板简介为空", "已复制模板简介");
     }
 
     private async void OnCopyChaptersMenuClick(object sender, RoutedEventArgs e)
@@ -868,8 +868,8 @@ public sealed partial class MainPage : Page
 
         await CopyVideoTextAsync(
             item.Chapters.Count == 0 ? null : VideoChapterTextFormatter.Format(item.Chapters),
-            "该视频没有章节目录。",
-            "已复制章节时间戳。");
+            "视频没有章节",
+            "已复制章节时间戳");
     }
 
     private async void OnRefreshVideoMetadataMenuClick(object sender, RoutedEventArgs e)
@@ -915,7 +915,7 @@ public sealed partial class MainPage : Page
             }
         }
 
-        ViewModel.ShowError($"复制到剪贴板失败：{DescribeException(lastException!)}");
+        ViewModel.ShowError($"复制失败：{DescribeException(lastException!)}");
     }
 
     private static string DescribeException(Exception exception)
@@ -1194,7 +1194,7 @@ public sealed partial class MainPage : Page
         if (result == ContentDialogResult.Primary && editorVm.SavedPlaylist is { } updated)
         {
             await ViewModel.RefreshPlaylistsAsync(updated.Id);
-            ViewModel.ShowInfo($"已更新播放列表“{updated.Name}”。");
+            ViewModel.ShowInfo($"已保存播放列表“{updated.Name}”");
         }
     }
 

@@ -3,6 +3,7 @@
     x:Class="DioriteManager.App.Views.BackupExportDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:appControls="using:DioriteManager.App.Controls"
     xmlns:vm="using:DioriteManager.App.ViewModels"
     Title="导出备份"
     PrimaryButtonText="导出"
@@ -31,9 +32,8 @@
                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                   Style="{StaticResource CaptionTextBlockStyle}" />
               </StackPanel>
-              <ToggleSwitch
+              <appControls:StateToggleSwitch
                 Grid.Column="1"
-                Style="{StaticResource DioriteToggleSwitchStyle}"
                 IsOn="{x:Bind IsSelected, Mode=TwoWay}"
                 AutomationProperties.Name="{x:Bind Name}" />
             </Grid>
@@ -47,9 +47,8 @@
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <TextBlock Text="包括所选播放列表的任务日志" VerticalAlignment="Center" />
-      <ToggleSwitch
+      <appControls:StateToggleSwitch
         Grid.Column="1"
-        Style="{StaticResource DioriteToggleSwitchStyle}"
         IsOn="{x:Bind ViewModel.IncludeLogs, Mode=TwoWay}"
         IsEnabled="{x:Bind ViewModel.CanIncludeLogs, Mode=OneWay}"
         AutomationProperties.Name="包括所选播放列表的任务日志" />
@@ -60,9 +59,8 @@
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <TextBlock Text="包括自定义替换词表" VerticalAlignment="Center" />
-      <ToggleSwitch
+      <appControls:StateToggleSwitch
         Grid.Column="1"
-        Style="{StaticResource DioriteToggleSwitchStyle}"
         IsOn="{x:Bind ViewModel.IncludeTextReplacementRules, Mode=TwoWay}"
         AutomationProperties.Name="包括自定义替换词表" />
     </Grid>

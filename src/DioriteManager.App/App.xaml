@@ -8,6 +8,14 @@
       <ResourceDictionary.MergedDictionaries>
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
       </ResourceDictionary.MergedDictionaries>
+      <!-- NavigationView paints its content region with LayerFillColorDefaultBrush
+           and a 1 DIP card-stroke border by default, which reads as a grey inner
+           layer over Mica. Keep the shell transparent so the pane and content
+           share the same system backdrop; cards still provide their own contrast. -->
+      <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+      <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />
+      <Thickness x:Key="NavigationViewBorderThickness">0</Thickness>
       <!-- Destructive confirmation actions keep the native AccentButtonStyle template,
            rounded corners, focus visuals and interaction states. Only the critical
            fill and inverse foreground are substituted. -->
@@ -24,22 +32,6 @@
         x:Key="DioriteCancelButtonStyle"
         TargetType="Button"
         BasedOn="{StaticResource DefaultButtonStyle}" />
-      <!-- Keep the native ToggleSwitch template and visual states, but constrain
-           the control to the 40 DIP switch itself. The default template's inner
-           layout is left-aligned and reserves space for On / Off content; without
-           an explicit width the control stays wide and the switch floats away
-           from the right edge of its Grid column. -->
-      <Style
-        x:Key="DioriteToggleSwitchStyle"
-        TargetType="ToggleSwitch"
-        BasedOn="{StaticResource DefaultToggleSwitchStyle}">
-        <Setter Property="MinWidth" Value="0" />
-        <Setter Property="Width" Value="40" />
-        <Setter Property="OnContent" Value="" />
-        <Setter Property="OffContent" Value="" />
-        <Setter Property="HorizontalAlignment" Value="Right" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-      </Style>
       <!-- Same determinate ProgressBar brushes/geometry as the WinUI template,
            without its Updating -> Determinate RepositionThemeAnimation. Job
            progress arrives every 250 ms; restarting that transition each time

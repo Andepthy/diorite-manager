@@ -160,6 +160,28 @@ public sealed class TextFileProcessingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveInPlaceAsync_ReplacesSourceAndKeepsSingleBakBackup()
+    {
+        var sourcePath = Path.Combine(_directory, "source.txt");
+        var utf8 = new UTF8Encoding(false);
+        await File.WriteAllTextAsync(sourcePath, "舊內容\r\n", utf8);
+
+        await _service.SaveInPlaceAsync(sourcePath, "新內容\r\n", "utf-8", emitBom: false);
+
+        Assert.Equal("新內容\r\n", await File.ReadAllTextAsync(sourcePath, utf8));
+        Assert.Equal("舊內容\r\n", await File.ReadAllTextAsync(sourcePath + ".bak", utf8));
+        Assert.Single(Directory.GetFiles(_directory, "*.bak"));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+
+        await _service.SaveInPlaceAsync(sourcePath, "再改\r\n", "utf-8", emitBom: false);
+
+        Assert.Equal("再改\r\n", await File.ReadAllTextAsync(sourcePath, utf8));
+        Assert.Equal("新內容\r\n", await File.ReadAllTextAsync(sourcePath + ".bak", utf8));
+        Assert.Single(Directory.GetFiles(_directory, "*.bak"));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    [Fact]
     public async Task SaveAsync_ReplacesExistingFileAndLeavesNoTemporaryFiles()
     {
         var outputPath = Path.Combine(_directory, "output.txt");

@@ -57,7 +57,7 @@ public sealed partial class MainPageViewModel : ObservableObject
     private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
     private bool _isInitialized;
-    private CancellationTokenSource? _syncCancellation;
+    private readonly PlaylistSyncTracker _syncTracker = new();
     private CancellationTokenSource? _statusDismissal;
     private CancellationTokenSource? _metadataPrefetchCancellation;
     private Task? _metadataPrefetchTask;
@@ -101,9 +101,6 @@ public sealed partial class MainPageViewModel : ObservableObject
     public partial bool IsStatusOpen { get; set; }
 
     [ObservableProperty]
-    public partial bool IsSyncing { get; set; }
-
-    [ObservableProperty]
     public partial bool IsPlaylistGridView { get; set; } = true;
 
     [ObservableProperty]
@@ -136,6 +133,9 @@ public sealed partial class MainPageViewModel : ObservableObject
 
     public string CurrentPlaylistTitle => CurrentPlaylist?.Name ?? string.Empty;
 
+    public string CurrentPlaylistVideoCountBadge =>
+        CurrentPlaylist is null ? string.Empty : $"{CurrentPlaylist.Items.Count} 个视频";
+
     public string CurrentPlaylistMetadata
     {
         get
@@ -149,7 +149,7 @@ public sealed partial class MainPageViewModel : ObservableObject
                 ? FormatRelativeSyncTime(CurrentPlaylist.LastSyncedAtUtc.Value)
                 : "尚未同步";
 
-            return $"上次同步时间：{syncText} · {CurrentPlaylist.Items.Count} 个视频";
+            return $"上次同步时间：{syncText}";
         }
     }
 
@@ -167,9 +167,17 @@ public sealed partial class MainPageViewModel : ObservableObject
             ? $"打开字幕文件夹：{CurrentPlaylist!.SubtitleDirectory}"
             : "尚未配置字幕文件夹，可在“编辑播放列表”中设置";
 
+    /// <summary>
+    /// Whether the playlist currently shown in the detail view is syncing. Sync state is
+    /// tracked per playlist so switching playlists never shows another playlist's busy state.
+    /// </summary>
+    public bool IsSyncing =>
+        SelectedPlaylistItem is { } selected && _syncTracker.IsSyncing(selected.Id);
+
     public bool CanSyncCurrentPlaylist =>
         CurrentPlaylist is not null &&
         !IsSyncing &&
+        SelectedPlaylistItem?.Id == CurrentPlaylist.Id &&
         !string.IsNullOrWhiteSpace(CurrentPlaylist.SourceUrl);
 
     public bool CanCancelSync => IsSyncing;
@@ -286,8 +294,9 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlaylistListView));
     }
 
-    partial void OnIsSyncingChanged(bool value)
+    private void NotifySyncStateChanged()
     {
+        OnPropertyChanged(nameof(IsSyncing));
         OnPropertyChanged(nameof(CanSyncCurrentPlaylist));
         OnPropertyChanged(nameof(CanCancelSync));
         OnPropertyChanged(nameof(SyncButtonToolTip));
@@ -300,6 +309,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowPlaylistDetailState));
         OnPropertyChanged(nameof(ShowNoVideosState));
         OnPropertyChanged(nameof(CurrentPlaylistTitle));
+        OnPropertyChanged(nameof(CurrentPlaylistVideoCountBadge));
         OnPropertyChanged(nameof(CurrentPlaylistMetadata));
         OnPropertyChanged(nameof(CanOpenWorkingDirectory));
         OnPropertyChanged(nameof(CanOpenSubtitleDirectory));
@@ -308,10 +318,12 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentPlaylistThumbnail));
         OnPropertyChanged(nameof(ShowThumbnailPlaceholder));
         OnPropertyChanged(nameof(CanSyncCurrentPlaylist));
+        OnPropertyChanged(nameof(CanCancelSync));
         OnPropertyChanged(nameof(SyncButtonToolTip));
         OpenWorkingDirectoryCommand.NotifyCanExecuteChanged();
         OpenSubtitleDirectoryCommand.NotifyCanExecuteChanged();
         SyncCurrentPlaylistCommand.NotifyCanExecuteChanged();
+        CancelSyncCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedPlaylistItemChanged(PlaylistListItemViewModel? value)
@@ -328,6 +340,7 @@ public sealed partial class MainPageViewModel : ObservableObject
 
         OnPropertyChanged(nameof(ShowPlaylistsOverviewState));
         OnPropertyChanged(nameof(ShowEmptyPlaylistsState));
+        NotifySyncStateChanged();
         _ = LoadSelectedPlaylistDetailSafelyAsync(value?.Id);
     }
 
@@ -350,7 +363,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
             catch (Exception ex)
             {
-                ShowError($"初始化本地数据库失败：{ex.Message}");
+                ShowError($"数据库初始化失败：{ex.Message}");
                 return;
             }
 
@@ -360,7 +373,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
             catch (Exception ex)
             {
-                ShowError($"初始化任务队列失败：{ex.Message}");
+                ShowError($"任务队列初始化失败：{ex.Message}");
             }
         }
         finally
@@ -391,14 +404,14 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _appBackupService.ExportAsync(path, selection);
             if (!result.IsSuccess)
             {
-                ShowError(result.ErrorMessage ?? "导出备份失败。");
+                ShowError(result.ErrorMessage ?? "导出备份失败");
                 return;
             }
 
             var ruleSummary = result.TextReplacementRuleCount > 0
                 ? $"、{result.TextReplacementRuleCount} 条替换词条"
                 : string.Empty;
-            ShowInfo($"已导出 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件{ruleSummary}。");
+            ShowInfo($"已导出 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志{ruleSummary}");
         }
         catch (Exception exception)
         {
@@ -432,7 +445,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             {
                 if (!await confirmOverwriteAsync(result.PlaylistConflicts))
                 {
-                    ShowInformational("已取消导入备份。");
+                    ShowInformational("已取消导入");
                     return;
                 }
 
@@ -443,7 +456,7 @@ public sealed partial class MainPageViewModel : ObservableObject
 
             if (!result.IsSuccess)
             {
-                ShowError(result.ErrorMessage ?? "导入备份失败。");
+                ShowError(result.ErrorMessage ?? "导入备份失败");
                 return;
             }
 
@@ -458,26 +471,31 @@ public sealed partial class MainPageViewModel : ObservableObject
             }
             catch (Exception exception)
             {
-                ShowError($"备份已导入，但刷新列表失败：{exception.Message}");
+                ShowError($"已导入，但刷新列表失败：{exception.Message}");
                 return;
             }
 
-            var ruleParts = new List<string>();
+            var summaryParts = new List<string>
+            {
+                $"{result.PlaylistCount} 个播放列表",
+                $"{result.LogFileCount} 个日志"
+            };
             if (result.TextReplacementRuleCount > 0)
             {
-                ruleParts.Add($"新增 {result.TextReplacementRuleCount} 条替换词条");
+                summaryParts.Add($"新增 {result.TextReplacementRuleCount} 条替换词条");
             }
 
             if (result.SkippedTextReplacementRuleCount > 0)
             {
-                ruleParts.Add($"跳过 {result.SkippedTextReplacementRuleCount} 条重复词条");
+                summaryParts.Add($"跳过 {result.SkippedTextReplacementRuleCount} 条重复词条");
             }
 
-            var ruleText = ruleParts.Count > 0 ? $"、{string.Join("、", ruleParts)}" : string.Empty;
-            var overwriteText = result.OverwrittenPlaylistCount > 0
-                ? $"（覆盖 {result.OverwrittenPlaylistCount} 个本地播放列表）"
-                : string.Empty;
-            ShowInfo($"已导入 {result.PlaylistCount} 个播放列表、{result.LogFileCount} 个日志文件{ruleText}{overwriteText}。");
+            if (result.OverwrittenPlaylistCount > 0)
+            {
+                summaryParts.Add($"覆盖 {result.OverwrittenPlaylistCount} 个播放列表");
+            }
+
+            ShowInfo($"已导入 {string.Join("、", summaryParts)}");
         }
         catch (Exception exception)
         {
@@ -560,12 +578,12 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _playlistService.SetVideoStatusAsync(playlist.Id, item.ItemId, status);
             if (!result.IsSuccess || result.Value is null)
             {
-                ShowError(result.ErrorMessage ?? "更改视频状态失败。");
+                ShowError(result.ErrorMessage ?? "更改视频状态失败");
                 return;
             }
 
             ApplyPlaylistDetail(result.Value);
-            ShowInfo($"已将“{item.Title}”的状态更改为{(status == PlaylistItemStatus.Completed ? "已完成" : "未下载")}。");
+            ShowInfo($"“{item.Title}”已标记为{(status == PlaylistItemStatus.Completed ? "已完成" : "未下载")}");
         }
         catch (Exception ex)
         {
@@ -585,13 +603,13 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _playlistService.RemoveVideoAsync(playlist.Id, item.ItemId);
             if (!result.IsSuccess || result.Value is null)
             {
-                ShowError(result.ErrorMessage ?? "移除视频失败。");
+                ShowError(result.ErrorMessage ?? "移除视频失败");
                 return;
             }
 
             ApplyPlaylistDetail(result.Value);
             await RefreshPlaylistsAsync(playlist.Id);
-            ShowInfo($"已从播放列表移除“{item.Title}”（未删除磁盘文件）。");
+            ShowInfo($"已移除“{item.Title}”");
         }
         catch (Exception ex)
         {
@@ -643,7 +661,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ShowError($"读取播放列表详情失败：{ex.Message}");
+            ShowError($"读取播放列表失败：{ex.Message}");
             return null;
         }
     }
@@ -655,12 +673,12 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _playlistService.DeletePlaylistAsync(id, cancellationToken);
             if (!result.IsSuccess)
             {
-                ShowError(result.ErrorMessage ?? "删除播放列表失败。");
+                ShowError(result.ErrorMessage ?? "删除播放列表失败");
                 return;
             }
 
             await RefreshPlaylistsAsync(selectedId: null, cancellationToken);
-            ShowInfo($"已删除播放列表“{name}”的数据库记录（未删除磁盘文件）。");
+            ShowInfo($"已删除“{name}”");
         }
         catch (Exception ex)
         {
@@ -816,7 +834,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            ShowError($"读取任务历史失败：{exception.Message}");
+            ShowError($"读取任务失败：{exception.Message}");
         }
         finally
         {
@@ -838,16 +856,16 @@ public sealed partial class MainPageViewModel : ObservableObject
             {
                 if (job.StatusText == "排队中")
                 {
-                    ShowInfo("已取消排队中的任务。");
+                    ShowInfo("已取消排队任务");
                 }
                 else
                 {
-                    ShowInformational("正在取消下载任务…");
+                    ShowInformational("正在取消任务…");
                 }
             }
             else
             {
-                ShowError(result.ErrorMessage ?? "取消任务失败。");
+                ShowError(result.ErrorMessage ?? "取消任务失败");
             }
 
             await LoadJobsAsync();
@@ -869,11 +887,11 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _downloadJobService.RetryJobAsync(job.Id);
             if (result.IsSuccess)
             {
-                ShowInfo($"已重新排队任务（第 {result.AttemptNumber} 次尝试）。");
+                ShowInfo($"已重新排队（第 {result.AttemptNumber} 次）");
             }
             else
             {
-                ShowError(result.ErrorMessage ?? "重试任务失败。");
+                ShowError(result.ErrorMessage ?? "重试任务失败");
             }
 
             await LoadJobsAsync();
@@ -895,11 +913,11 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _downloadJobService.DeleteJobAsync(job.Id);
             if (result.IsSuccess)
             {
-                ShowInfo("已删除任务记录及其日志文件。");
+                ShowInfo("已删除任务及日志");
             }
             else
             {
-                ShowError(result.ErrorMessage ?? "删除任务失败。");
+                ShowError(result.ErrorMessage ?? "删除任务失败");
             }
 
             await LoadJobsAsync();
@@ -913,30 +931,32 @@ public sealed partial class MainPageViewModel : ObservableObject
     public JobLogViewModel CreateJobLogViewModel(Guid jobId, string logPath, string dialogTitle) =>
         new(_jobLogReader, _fileLauncher, _downloadJobService, jobId, logPath, dialogTitle);
 
-    [RelayCommand(CanExecute = nameof(CanSyncCurrentPlaylist))]
+    [RelayCommand(CanExecute = nameof(CanSyncCurrentPlaylist), AllowConcurrentExecutions = true)]
     private async Task SyncCurrentPlaylistAsync()
     {
-        if (CurrentPlaylist is not { } playlist)
+        if (CurrentPlaylist is not { } playlist ||
+            SelectedPlaylistItem?.Id != playlist.Id ||
+            !_syncTracker.TryStart(playlist.Id, out var cancellationToken))
         {
             return;
         }
 
-        using var cancellation = new CancellationTokenSource();
-        _syncCancellation = cancellation;
-        IsSyncing = true;
+        NotifySyncStateChanged();
         try
         {
-            var result = await _playlistSyncService.SyncPlaylistAsync(playlist.Id, cancellation.Token);
+            var result = await _playlistSyncService.SyncPlaylistAsync(playlist.Id, cancellationToken);
             if (!result.IsSuccess)
             {
-                ShowError(result.ErrorMessage ?? "同步播放列表失败。");
+                ShowError(result.ErrorMessage ?? "同步失败");
                 return;
             }
 
-            await RefreshPlaylistsAsync(playlist.Id);
+            // Refresh summaries without switching away from the playlist the user is viewing.
+            await RefreshPlaylistsAsync(SelectedPlaylistItem?.Id);
+            var playlistName = string.IsNullOrWhiteSpace(playlist.Name) ? "播放列表" : $"“{playlist.Name}”";
             var message = result.AddedCount > 0
-                ? $"同步完成，新增 {result.AddedCount} 个视频，共 {result.TotalItemCount} 个视频。"
-                : $"同步完成，没有新增视频，共 {result.TotalItemCount} 个视频。";
+                ? $"{playlistName}已同步，新增 {result.AddedCount} 个视频（共 {result.TotalItemCount} 个）"
+                : $"{playlistName}已同步，共 {result.TotalItemCount} 个视频";
             if (!string.IsNullOrWhiteSpace(result.WarningMessage))
             {
                 message = $"{message} {result.WarningMessage}";
@@ -944,29 +964,28 @@ public sealed partial class MainPageViewModel : ObservableObject
 
             ShowInfo(message);
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ShowInformational("已取消同步。");
+            ShowInformational("已取消同步");
         }
         catch (Exception exception)
         {
-            ShowError($"同步播放列表失败：{exception.Message}");
+            ShowError($"同步失败：{exception.Message}");
         }
         finally
         {
-            if (ReferenceEquals(_syncCancellation, cancellation))
-            {
-                _syncCancellation = null;
-            }
-
-            IsSyncing = false;
+            _syncTracker.Complete(playlist.Id);
+            NotifySyncStateChanged();
         }
     }
 
     [RelayCommand(CanExecute = nameof(CanCancelSync))]
     private void CancelSync()
     {
-        _syncCancellation?.Cancel();
+        if (SelectedPlaylistItem is { } selected)
+        {
+            _syncTracker.Cancel(selected.Id);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanOpenWorkingDirectory))]
@@ -1115,7 +1134,7 @@ public sealed partial class MainPageViewModel : ObservableObject
             SelectedPlaylistItem?.Id != playlist.Id ||
             !CurrentVideos.Contains(item))
         {
-            ShowError("当前播放列表已更改，请重新选择该视频后再复制。");
+            ShowError("播放列表已切换，请重新选择视频");
             return false;
         }
 
@@ -1125,13 +1144,13 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _videoMetadataService.RefreshVideoMetadataAsync(playlist.Id, item.ItemId);
             if (!result.IsSuccess || result.Value is null)
             {
-                ShowError(result.ErrorMessage ?? "获取视频数据失败：工具没有返回结果。");
+                ShowError(result.ErrorMessage ?? "获取视频数据失败：无返回结果");
                 return false;
             }
 
             if (SelectedPlaylistItem?.Id != playlist.Id || !CurrentVideos.Contains(item))
             {
-                ShowError("当前播放列表已更改，请重新选择该视频后再复制。");
+                ShowError("播放列表已切换，请重新选择视频");
                 return false;
             }
 
@@ -1185,7 +1204,7 @@ public sealed partial class MainPageViewModel : ObservableObject
                 cancellation.Token);
             if (result.FailedCount > 0)
             {
-                ShowError($"自动补全视频信息失败：{result.ErrorMessage ?? $"有 {result.FailedCount} 个视频未能获取。"}");
+                ShowError($"补全视频信息失败：{result.ErrorMessage ?? $"{result.FailedCount} 个视频未获取"}");
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -1194,7 +1213,7 @@ public sealed partial class MainPageViewModel : ObservableObject
         }
         catch (Exception exception)
         {
-            ShowError($"自动补全视频信息失败：{exception.Message}");
+            ShowError($"补全视频信息失败：{exception.Message}");
         }
         finally
         {
@@ -1262,12 +1281,12 @@ public sealed partial class MainPageViewModel : ObservableObject
             var result = await _videoMetadataService.RefreshVideoMetadataAsync(playlist.Id, item.ItemId);
             if (!result.IsSuccess || result.Value is null)
             {
-                ShowError(result.ErrorMessage ?? "重新获取视频数据失败。");
+                ShowError(result.ErrorMessage ?? "重新获取视频数据失败");
                 return;
             }
 
             ApplyPlaylistDetail(result.Value);
-            ShowInfo($"已重新获取“{item.Title}”的视频数据。");
+            ShowInfo($"已更新“{item.Title}”的视频数据");
         }
         catch (Exception exception)
         {
@@ -1297,7 +1316,7 @@ public sealed partial class MainPageViewModel : ObservableObject
                     }
                     catch (Exception ex)
                     {
-                        ShowError($"刷新下载任务状态失败：{ex.Message}");
+                        ShowError($"刷新任务状态失败：{ex.Message}");
                     }
                 }
 

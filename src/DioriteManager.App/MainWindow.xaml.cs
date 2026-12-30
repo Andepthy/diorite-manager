@@ -20,10 +20,12 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // Enable Mica on supported systems (Windows 11+); gracefully fall back on Windows 10.
+        // Enable Mica on supported systems (Windows 11+); on Windows 10 fall back to
+        // the solid theme surface layer so transparent page content stays readable.
         if (MicaController.IsSupported())
         {
             SystemBackdrop = new MicaBackdrop();
+            BackdropFallback.Visibility = Visibility.Collapsed;
         }
 
         ExtendsContentIntoTitleBar = true;

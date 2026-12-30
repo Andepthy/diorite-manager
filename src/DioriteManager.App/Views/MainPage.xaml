@@ -4,6 +4,7 @@
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
+  xmlns:appControls="using:DioriteManager.App.Controls"
   xmlns:controls="using:CommunityToolkit.WinUI.Controls"
   xmlns:converters="using:DioriteManager.App.Converters"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -124,8 +125,7 @@
 
       <Grid
         x:Name="ContentRoot"
-        Padding="24,16,24,20"
-        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+        Padding="24,16,24,20">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
@@ -467,6 +467,20 @@
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                 </StackPanel>
+                <Border
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Bottom"
+                  Margin="0,0,8,8"
+                  Padding="8,4"
+                  CornerRadius="4"
+                  Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="1">
+                  <TextBlock
+                    Text="{x:Bind ViewModel.CurrentPlaylistVideoCountBadge, Mode=OneWay}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                </Border>
               </Grid>
             </Border>
 
@@ -1194,169 +1208,97 @@
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
                   <FontIcon
-                    Glyph="&#xE8A5;"
+                    Glyph="&#xE8AB;"
                     FontSize="20"
                     VerticalAlignment="Center" />
                   <TextBlock
                     Grid.Column="1"
-                    Text="{x:Bind ViewModel.TextTools.SourceFileSummary, Mode=OneWay}"
-                    Style="{StaticResource BodyTextBlockStyle}"
+                    Text="自定义替换"
                     VerticalAlignment="Center"
-                    TextWrapping="NoWrap"
-                    TextTrimming="CharacterEllipsis"
-                    ToolTipService.ToolTip="{x:Bind ViewModel.TextTools.SourceFileToolTip, Mode=OneWay}" />
+                    Style="{StaticResource BodyTextBlockStyle}" />
                   <Button
                     Grid.Column="2"
-                    Content="{x:Bind ViewModel.TextTools.PickFileButtonText, Mode=OneWay}"
-                    Command="{x:Bind ViewModel.TextTools.PickFileCommand}"
-                    IsEnabled="{x:Bind ViewModel.TextTools.CanPickFile, Mode=OneWay}"
-                    AutomationProperties.Name="选择要处理的文件" />
-                </Grid>
-              </Border>
-
-              <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button
-                    Content="自定义替换"
+                    Content="浏览…"
                     Command="{x:Bind ViewModel.TextTools.RunReplacementsCommand}"
                     IsEnabled="{x:Bind ViewModel.TextTools.CanRunReplacements, Mode=OneWay}"
-                    ToolTipService.ToolTip="使用替换词条处理文件"
-                    AutomationProperties.Name="运行自定义文本替换" />
-                  <Button
-                    Content="标点清洗"
-                    Command="{x:Bind ViewModel.TextTools.RunSanitizeCommand}"
-                    IsEnabled="{x:Bind ViewModel.TextTools.CanRunSanitize, Mode=OneWay}"
-                    ToolTipService.ToolTip="按字幕习惯处理中文标点并合并多余空格"
-                    AutomationProperties.Name="运行标点清洗" />
-                  <Button
-                    Content="繁体转简体"
-                    Command="{x:Bind ViewModel.TextTools.RunConversionCommand}"
-                    IsEnabled="{x:Bind ViewModel.TextTools.CanRunConversion, Mode=OneWay}"
-                    ToolTipService.ToolTip="将繁体中文转换为简体，不做地区词替换"
-                    AutomationProperties.Name="运行繁体转简体" />
-                </StackPanel>
-                <Button
-                  Grid.Column="1"
-                  Content="替换词条…"
-                  Click="OnManageTextReplacementClick"
-                  IsEnabled="{x:Bind ViewModel.TextTools.CanEditRules, Mode=OneWay}"
-                  AutomationProperties.Name="管理自定义文本替换词条" />
-              </Grid>
-
-              <InfoBar
-                IsOpen="{x:Bind ViewModel.TextTools.HasError, Mode=OneWay}"
-                Visibility="{x:Bind ViewModel.TextTools.HasError, Mode=OneWay}"
-                IsClosable="False"
-                Severity="Error"
-                Message="{x:Bind ViewModel.TextTools.ErrorMessage, Mode=OneWay}" />
+                    ToolTipService.ToolTip="选择文件并直接执行自定义替换（需先在设置中配置替换词条）"
+                    AutomationProperties.Name="浏览并执行自定义替换" />
+                </Grid>
+              </Border>
 
               <Border
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
-                CornerRadius="8">
-                <Grid Padding="16" RowSpacing="12">
-                  <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                  </Grid.RowDefinitions>
-                  <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Grid ColumnSpacing="8" VerticalAlignment="Center">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                      </Grid.ColumnDefinitions>
-                      <TextBlock
-                        Text="结果"
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        VerticalAlignment="Center" />
-                      <TextBlock
-                        Grid.Column="1"
-                        Text="{x:Bind ViewModel.TextTools.ResultStatusText, Mode=OneWay}"
-                        Visibility="{x:Bind ViewModel.TextTools.HasResult, Mode=OneWay}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        VerticalAlignment="Center"
-                        TextWrapping="NoWrap"
-                        TextTrimming="CharacterEllipsis" />
-                    </Grid>
-                    <Button
-                      Grid.Column="1"
-                      Content="另存为…"
-                      Command="{x:Bind ViewModel.TextTools.SaveResultCommand}"
-                      IsEnabled="{x:Bind ViewModel.TextTools.CanSaveResult, Mode=OneWay}"
-                      Visibility="{x:Bind ViewModel.TextTools.HasResult, Mode=OneWay}"
-                      AutomationProperties.Name="另存处理结果" />
-                  </Grid>
+                CornerRadius="8"
+                Padding="16,12">
+                <Grid ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <FontIcon
+                    Glyph="&#xE8C1;"
+                    FontSize="20"
+                    VerticalAlignment="Center" />
+                  <TextBlock
+                    Grid.Column="1"
+                    Text="标点清洗"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource BodyTextBlockStyle}" />
+                  <Button
+                    Grid.Column="2"
+                    Content="浏览…"
+                    Command="{x:Bind ViewModel.TextTools.RunSanitizeCommand}"
+                    IsEnabled="{x:Bind ViewModel.TextTools.CanRunSanitize, Mode=OneWay}"
+                    ToolTipService.ToolTip="选择文件并直接执行标点清洗"
+                    AutomationProperties.Name="浏览并执行标点清洗" />
+                </Grid>
+              </Border>
 
-                  <Grid
-                    Grid.Row="1"
-                    MinHeight="280">
-                    <Border
-                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                      CornerRadius="4"
-                      Visibility="{x:Bind ViewModel.TextTools.ShowEmptyResultState, Mode=OneWay}">
-                      <TextBlock
-                        Text="选择文件并运行操作"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center" />
-                    </Border>
-
-                    <Border
-                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                      CornerRadius="4"
-                      Visibility="{x:Bind ViewModel.TextTools.ShowProcessingState, Mode=OneWay}">
-                      <StackPanel
-                        Spacing="10"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
-                        <ProgressRing
-                          Width="24"
-                          Height="24"
-                          IsActive="{x:Bind ViewModel.TextTools.ShowProcessingState, Mode=OneWay}"
-                          AutomationProperties.Name="正在处理文件" />
-                        <TextBlock
-                          Text="{x:Bind ViewModel.TextTools.BusyMessage, Mode=OneWay}"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                          Style="{StaticResource CaptionTextBlockStyle}" />
-                      </StackPanel>
-                    </Border>
-
-                    <Border
-                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                      CornerRadius="4"
-                      Padding="12"
-                      Visibility="{x:Bind ViewModel.TextTools.HasResult, Mode=OneWay}">
-                      <ScrollViewer
-                        MaxHeight="440"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled"
-                        AutomationProperties.Name="处理结果预览">
-                        <TextBlock
-                          Text="{x:Bind ViewModel.TextTools.ResultPreview, Mode=OneWay}"
-                          FontFamily="Consolas"
-                          FontSize="13"
-                          LineHeight="20"
-                          TextWrapping="Wrap"
-                          IsTextSelectionEnabled="True"
-                          AutomationProperties.Name="处理结果文本" />
-                      </ScrollViewer>
-                    </Border>
-                  </Grid>
+              <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,12">
+                <Grid ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <FontIcon
+                    Glyph="&#xE8A5;"
+                    FontSize="20"
+                    VerticalAlignment="Center" />
+                  <TextBlock
+                    Grid.Column="1"
+                    Text="繁体转简体"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource BodyTextBlockStyle}" />
+                  <Button
+                    Grid.Column="2"
+                    Content="浏览…"
+                    Command="{x:Bind ViewModel.TextTools.RunConversionCommand}"
+                    IsEnabled="{x:Bind ViewModel.TextTools.CanRunConversion, Mode=OneWay}"
+                    ToolTipService.ToolTip="选择文件并直接执行繁体转简体"
+                    AutomationProperties.Name="浏览并执行繁体转简体" />
                 </Grid>
               </Border>
             </StackPanel>
           </ScrollViewer>
+
+          <ProgressRing
+            Grid.Row="1"
+            Width="32"
+            Height="32"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            IsActive="{x:Bind ViewModel.TextTools.IsBusy, Mode=OneWay}"
+            Visibility="{x:Bind ViewModel.TextTools.IsBusy, Mode=OneWay}"
+            AutomationProperties.Name="正在处理文件" />
         </Grid>
 
         <!-- Settings View -->
@@ -1732,8 +1674,7 @@
                   <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xEA8F;" />
                   </controls:SettingsCard.HeaderIcon>
-                  <ToggleSwitch
-                    Style="{StaticResource DioriteToggleSwitchStyle}"
+                  <appControls:StateToggleSwitch
                     IsOn="{x:Bind ViewModel.Settings.TaskCompletionNotificationEnabled, Mode=TwoWay}"
                     AutomationProperties.Name="任务完成时发送系统通知" />
                 </controls:SettingsCard>
@@ -1800,7 +1741,6 @@
     <Grid
       x:Name="StartupLoadingOverlay"
       Canvas.ZIndex="50"
-      Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
       Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}">
       <ProgressRing
         Width="48"

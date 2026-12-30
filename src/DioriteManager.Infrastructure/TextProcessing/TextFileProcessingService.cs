@@ -93,22 +93,64 @@ public sealed class TextFileProcessingService : ITextFileProcessingService
         }
         finally
         {
-            if (File.Exists(tempPath))
-            {
-                try
-                {
-                    File.Delete(tempPath);
-                }
-                catch (IOException exception)
-                {
-                    Debug.WriteLine($"Unable to delete temporary text file: {exception}");
-                }
-                catch (UnauthorizedAccessException exception)
-                {
-                    Debug.WriteLine($"Unable to delete temporary text file: {exception}");
-                }
-            }
+            DeleteTempFile(tempPath);
         }
+    }
+
+    private static void DeleteTempFile(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException exception)
+        {
+            Debug.WriteLine($"Unable to delete temporary text file: {exception}");
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            Debug.WriteLine($"Unable to delete temporary text file: {exception}");
+        }
+    }
+
+    public async Task SaveInPlaceAsync(
+        string sourcePath,
+        string processedText,
+        string encodingName,
+        bool emitBom,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        ArgumentNullException.ThrowIfNull(processedText);
+
+        var fullSourcePath = Path.GetFullPath(sourcePath);
+        if (!File.Exists(fullSourcePath))
+        {
+            throw new FileNotFoundException("找不到要处理的文件。", fullSourcePath);
+        }
+
+        var directory = Path.GetDirectoryName(fullSourcePath)
+            ?? throw new InvalidOperationException("无法确定源文件所在目录。");
+        var backupPath = $"{fullSourcePath}.bak";
+        var backupTempPath = Path.Combine(directory, $".{Path.GetFileName(backupPath)}.{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            File.Copy(fullSourcePath, backupTempPath, overwrite: true);
+            File.Move(backupTempPath, backupPath, overwrite: true);
+        }
+        finally
+        {
+            DeleteTempFile(backupTempPath);
+        }
+
+        await SaveAsync(fullSourcePath, processedText, encodingName, emitBom, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static (string Text, string EncodingName, bool EmitBom) Decode(byte[] bytes)

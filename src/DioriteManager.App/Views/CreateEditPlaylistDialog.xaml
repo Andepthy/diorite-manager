@@ -29,6 +29,20 @@
         Severity="Error"
         Message="{x:Bind ViewModel.GeneralError, Mode=OneWay}" />
 
+      <!-- Required YouTube URL -->
+      <StackPanel Spacing="4">
+        <TextBox
+          Header="YouTube URL"
+          PlaceholderText="https://www.youtube.com/playlist?list=..."
+          Text="{x:Bind ViewModel.SourceUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+          AutomationProperties.Name="YouTube URL" />
+        <TextBlock
+          Text="{x:Bind ViewModel.SourceUrlError, Mode=OneWay}"
+          Visibility="{x:Bind ViewModel.HasSourceUrlError, Mode=OneWay}"
+          Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+          Style="{StaticResource CaptionTextBlockStyle}" />
+      </StackPanel>
+
       <!-- Playlist name -->
       <StackPanel Spacing="4">
         <TextBox
@@ -90,20 +104,6 @@
         <TextBlock
           Text="{x:Bind ViewModel.SubtitleDirectoryError, Mode=OneWay}"
           Visibility="{x:Bind ViewModel.HasSubtitleDirectoryError, Mode=OneWay}"
-          Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-          Style="{StaticResource CaptionTextBlockStyle}" />
-      </StackPanel>
-
-      <!-- Required YouTube URL -->
-      <StackPanel Spacing="4">
-        <TextBox
-          Header="YouTube URL"
-          PlaceholderText="https://www.youtube.com/playlist?list=..."
-          Text="{x:Bind ViewModel.SourceUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-          AutomationProperties.Name="YouTube URL" />
-        <TextBlock
-          Text="{x:Bind ViewModel.SourceUrlError, Mode=OneWay}"
-          Visibility="{x:Bind ViewModel.HasSourceUrlError, Mode=OneWay}"
           Foreground="{ThemeResource SystemFillColorCriticalBrush}"
           Style="{StaticResource CaptionTextBlockStyle}" />
       </StackPanel>

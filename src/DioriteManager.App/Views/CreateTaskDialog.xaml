@@ -3,6 +3,7 @@
   x:Class="DioriteManager.App.Views.CreateTaskDialog"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:appControls="using:DioriteManager.App.Controls"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:vm="using:DioriteManager.App.ViewModels"
@@ -143,9 +144,8 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="下载视频" VerticalAlignment="Center" />
-            <ToggleSwitch
+            <appControls:StateToggleSwitch
               Grid.Column="1"
-              Style="{StaticResource DioriteToggleSwitchStyle}"
               IsOn="{x:Bind ViewModel.DownloadVideo, Mode=TwoWay}"
               AutomationProperties.Name="下载视频" />
           </Grid>
@@ -155,9 +155,8 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="下载缩略图" VerticalAlignment="Center" />
-            <ToggleSwitch
+            <appControls:StateToggleSwitch
               Grid.Column="1"
-              Style="{StaticResource DioriteToggleSwitchStyle}"
               IsOn="{x:Bind ViewModel.DownloadThumbnail, Mode=TwoWay}"
               AutomationProperties.Name="下载缩略图" />
           </Grid>
@@ -167,9 +166,8 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="下载说明" VerticalAlignment="Center" />
-            <ToggleSwitch
+            <appControls:StateToggleSwitch
               Grid.Column="1"
-              Style="{StaticResource DioriteToggleSwitchStyle}"
               IsOn="{x:Bind ViewModel.DownloadDescription, Mode=TwoWay}"
               AutomationProperties.Name="下载说明" />
           </Grid>
@@ -180,9 +178,8 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="保留中间文件" VerticalAlignment="Center" />
-            <ToggleSwitch
+            <appControls:StateToggleSwitch
               Grid.Column="1"
-              Style="{StaticResource DioriteToggleSwitchStyle}"
               IsEnabled="{x:Bind ViewModel.DownloadVideo, Mode=OneWay}"
               IsOn="{x:Bind ViewModel.KeepIntermediateFiles, Mode=TwoWay}"
               AutomationProperties.Name="保留中间文件" />
@@ -204,9 +201,8 @@
                   <FontIcon Glyph="&#xE714;" FontSize="16" />
                   <TextBlock Text="视频流" VerticalAlignment="Center" />
                 </StackPanel>
-                <ToggleSwitch
+                <appControls:StateToggleSwitch
                   Grid.Column="1"
-                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.IsVideoStreamToggleEnabled, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.IncludeVideoStream, Mode=TwoWay}"
                   AutomationProperties.Name="视频流" />
@@ -249,9 +245,8 @@
                   <FontIcon Glyph="&#xE8D6;" FontSize="16" />
                   <TextBlock Text="音频流" VerticalAlignment="Center" />
                 </StackPanel>
-                <ToggleSwitch
+                <appControls:StateToggleSwitch
                   Grid.Column="1"
-                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.IsAudioStreamToggleEnabled, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.IncludeAudioStream, Mode=TwoWay}"
                   AutomationProperties.Name="音频流" />
@@ -299,9 +294,8 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="转录视频为字幕" VerticalAlignment="Center" />
-            <ToggleSwitch
+            <appControls:StateToggleSwitch
               Grid.Column="1"
-              Style="{StaticResource DioriteToggleSwitchStyle}"
               IsOn="{x:Bind ViewModel.EnableTranscription, Mode=TwoWay}"
               AutomationProperties.Name="转录视频为字幕" />
           </Grid>
@@ -346,18 +340,16 @@
                   IsEnabled="{x:Bind ViewModel.EnableTranscription, Mode=OneWay}"
                   AutomationProperties.Name="转录语言" />
                 <TextBlock Grid.Row="2" Text="VAD 过滤" VerticalAlignment="Center" />
-                <ToggleSwitch
+                <appControls:StateToggleSwitch
                   Grid.Row="2"
                   Grid.Column="1"
-                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranscription, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.VadFilter, Mode=TwoWay}"
                   AutomationProperties.Name="VAD 过滤" />
                 <TextBlock Grid.Row="3" Text="批量推理" VerticalAlignment="Center" />
-                <ToggleSwitch
+                <appControls:StateToggleSwitch
                   Grid.Row="3"
                   Grid.Column="1"
-                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranscription, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.UseBatched, Mode=TwoWay}"
                   AutomationProperties.Name="批量推理" />
@@ -376,9 +368,8 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="翻译字幕（LLM）" VerticalAlignment="Center" />
-            <ToggleSwitch
+            <appControls:StateToggleSwitch
               Grid.Column="1"
-              Style="{StaticResource DioriteToggleSwitchStyle}"
               IsEnabled="{x:Bind ViewModel.CanEnableTranslation, Mode=OneWay}"
               IsOn="{x:Bind ViewModel.EnableTranslation, Mode=TwoWay}"
               AutomationProperties.Name="翻译字幕（LLM）" />
@@ -416,9 +407,8 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="自定义文本替换" VerticalAlignment="Center" />
-                <ToggleSwitch
+                <appControls:StateToggleSwitch
                   Grid.Column="1"
-                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranslation, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.ApplyCustomReplacements, Mode=TwoWay}"
                   AutomationProperties.Name="自定义文本替换" />
@@ -429,9 +419,8 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="内置标点清洗" VerticalAlignment="Center" />
-                <ToggleSwitch
+                <appControls:StateToggleSwitch
                   Grid.Column="1"
-                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranslation, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.ApplySanitize, Mode=TwoWay}"
                   AutomationProperties.Name="内置标点清洗" />
@@ -442,9 +431,8 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="繁体转简体" VerticalAlignment="Center" />
-                <ToggleSwitch
+                <appControls:StateToggleSwitch
                   Grid.Column="1"
-                  Style="{StaticResource DioriteToggleSwitchStyle}"
                   IsEnabled="{x:Bind ViewModel.EnableTranslation, Mode=OneWay}"
                   IsOn="{x:Bind ViewModel.ConvertTraditionalToSimplified, Mode=TwoWay}"
                   AutomationProperties.Name="繁体转简体" />
