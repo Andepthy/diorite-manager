@@ -109,6 +109,8 @@ public sealed partial class PlaylistVideoRowViewModel : ObservableObject
         PlaylistItemStatus.Downloading when downloadProgress.HasValue =>
             $"下载中 ({downloadProgress.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)",
         PlaylistItemStatus.Downloading => "下载中",
+        PlaylistItemStatus.Transcribing when downloadProgress.HasValue =>
+            $"转录中 ({downloadProgress.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)",
         PlaylistItemStatus.Transcribing => "转录中",
         PlaylistItemStatus.Translating => "翻译中",
         PlaylistItemStatus.Completed => "已完成",

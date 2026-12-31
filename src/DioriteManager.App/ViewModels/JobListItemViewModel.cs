@@ -36,6 +36,9 @@ public sealed partial class JobListItemViewModel : ObservableObject
     public partial string EtaText { get; set; }
 
     [ObservableProperty]
+    public partial string ProgressDetailText { get; set; } = string.Empty;
+
+    [ObservableProperty]
     public partial string ErrorSummary { get; set; }
 
     [ObservableProperty]
@@ -73,6 +76,7 @@ public sealed partial class JobListItemViewModel : ObservableObject
         : $"状态：{StatusText}";
 
     public bool HasEta => !string.IsNullOrWhiteSpace(EtaText);
+    public bool HasProgressDetail => !string.IsNullOrWhiteSpace(ProgressDetailText);
     public bool HasErrorSummary => !string.IsNullOrWhiteSpace(ErrorSummary);
     public bool HasWarningSummary => !string.IsNullOrWhiteSpace(WarningSummary);
 
@@ -94,8 +98,9 @@ public sealed partial class JobListItemViewModel : ObservableObject
         ProgressValue = summary.ProgressPercent ?? 0;
         ShowProgress = summary.Status is DownloadJobStatus.Running or DownloadJobStatus.CancelRequested &&
                        summary.ProgressPercent.HasValue &&
-                       activeStep?.StepType == JobStepType.Download;
+                       activeStep?.StepType is JobStepType.Download or JobStepType.Transcribe;
         EtaText = summary.EtaText is { Length: > 0 } eta ? $"剩余 {eta}" : string.Empty;
+        ProgressDetailText = FormatProgressDetail(summary);
         ErrorSummary = summary.ErrorSummary ?? string.Empty;
         WarningSummary = string.Join(
             " ",
@@ -123,6 +128,7 @@ public sealed partial class JobListItemViewModel : ObservableObject
         OnPropertyChanged(nameof(MetadataText));
         OnPropertyChanged(nameof(StatusAutomationText));
         OnPropertyChanged(nameof(HasEta));
+        OnPropertyChanged(nameof(HasProgressDetail));
         OnPropertyChanged(nameof(HasErrorSummary));
         OnPropertyChanged(nameof(HasWarningSummary));
     }
@@ -139,7 +145,10 @@ public sealed partial class JobListItemViewModel : ObservableObject
             ? $"下载中 ({summary.ProgressPercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)"
             : "下载中",
         DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Translate => "翻译中",
-        DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Transcribe => "转录中",
+        DownloadJobStatus.Running when activeStep?.StepType == JobStepType.Transcribe =>
+            summary.ProgressPercent.HasValue
+            ? $"转录中 ({summary.ProgressPercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%)"
+            : "转录中",
         DownloadJobStatus.Running => "运行中",
         DownloadJobStatus.CancelRequested => "正在取消…",
         DownloadJobStatus.Completed => "已完成",
@@ -148,6 +157,16 @@ public sealed partial class JobListItemViewModel : ObservableObject
         DownloadJobStatus.Interrupted => "已中断",
         _ => summary.Status.ToString()
     };
+
+    private static string FormatProgressDetail(DownloadJobSummary summary)
+    {
+        if (summary.VideoProgressPercent is not { } video || summary.AudioProgressPercent is not { } audio)
+        {
+            return string.Empty;
+        }
+
+        return $"视频 {video.ToString("0.0", CultureInfo.InvariantCulture)}% · 音频 {audio.ToString("0.0", CultureInfo.InvariantCulture)}%";
+    }
 
     private static string FormatStepTitle(JobStepType stepType) => stepType switch
     {

@@ -1083,6 +1083,11 @@
                           Style="{StaticResource DioriteDeterminateProgressBarStyle}"
                           Height="4" />
                         <TextBlock
+                          Text="{x:Bind ProgressDetailText, Mode=OneWay}"
+                          Visibility="{x:Bind HasProgressDetail, Mode=OneWay}"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          Style="{StaticResource CaptionTextBlockStyle}" />
+                        <TextBlock
                           Text="{x:Bind EtaText, Mode=OneWay}"
                           Visibility="{x:Bind HasEta, Mode=OneWay}"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"

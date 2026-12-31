@@ -11,7 +11,19 @@ public sealed record YtDlpDownloadRequest(
     DownloadJobOptions Options,
     string? ConfiguredYtDlpPath);
 
-public sealed record YtDlpDownloadProgress(double Percent, string? EtaText);
+public enum DownloadStreamKind
+{
+    Unknown = 0,
+    Video = 1,
+    Audio = 2
+}
+
+public sealed record YtDlpDownloadProgress(
+    double Percent,
+    string? EtaText,
+    DownloadStreamKind Stream = DownloadStreamKind.Unknown,
+    double? VideoPercent = null,
+    double? AudioPercent = null);
 
 public sealed record YtDlpDownloadResult(
     bool IsSuccess,

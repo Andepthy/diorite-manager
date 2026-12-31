@@ -435,6 +435,23 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.True(await repository.UpdateProgressAsync(job.Id, 35, "2:00", now.AddSeconds(1)));
         Assert.Equal(35, (await GetItemAsync(seeded.ItemIds[0])).DownloadProgressPercent);
 
+        Assert.True(await repository.UpdateProgressAsync(
+            job.Id,
+            62.5,
+            "0:07",
+            now.AddSeconds(1),
+            videoProgressPercent: 100,
+            audioProgressPercent: 25));
+        var itemWhileDownloading = await GetItemAsync(seeded.ItemIds[0]);
+        Assert.Equal(62.5, itemWhileDownloading.DownloadProgressPercent);
+        Assert.Equal(100, itemWhileDownloading.VideoProgressPercent);
+        Assert.Equal(25, itemWhileDownloading.AudioProgressPercent);
+        Assert.Equal("0:07", itemWhileDownloading.EtaText);
+        var summaryWhileDownloading = Assert.Single(await repository.GetRecentSummariesAsync(5));
+        Assert.Equal(62.5, summaryWhileDownloading.ProgressPercent);
+        Assert.Equal(100, summaryWhileDownloading.VideoProgressPercent);
+        Assert.Equal(25, summaryWhileDownloading.AudioProgressPercent);
+
         downloadStep.Complete(JobStepStatus.Succeeded, now.AddSeconds(2), 0, null);
         transcriptionStep.Begin(now.AddSeconds(3));
         job.ProgressPercent = null;
@@ -442,6 +459,8 @@ public sealed class JobRepositoryTests : IDisposable
         var itemWhileTranscribing = await GetItemAsync(seeded.ItemIds[0]);
         Assert.Equal(PlaylistItemStatus.Transcribing, itemWhileTranscribing.Status);
         Assert.Null(itemWhileTranscribing.DownloadProgressPercent);
+        Assert.Null(itemWhileTranscribing.VideoProgressPercent);
+        Assert.Null(itemWhileTranscribing.AudioProgressPercent);
         Assert.Null(itemWhileTranscribing.EtaText);
 
         transcriptionStep.Complete(JobStepStatus.Succeeded, now.AddMinutes(1), 0, null);

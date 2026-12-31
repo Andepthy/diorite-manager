@@ -377,6 +377,8 @@ public sealed class PlaylistRepository(IDbContextFactory<DioriteDbContext> conte
 
         item.Status = status;
         item.DownloadProgressPercent = null;
+        item.VideoProgressPercent = null;
+        item.AudioProgressPercent = null;
         item.EtaText = null;
         playlist.UpdatedAtUtc = updatedAtUtc;
 

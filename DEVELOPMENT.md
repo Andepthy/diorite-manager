@@ -51,6 +51,8 @@ Get-Process DioriteManager.App -ErrorAction SilentlyContinue                    
 
 本地调试只使用开发模式 loose 注册：不生成或签名 MSIX，不需要证书，不运行 `eng\ci\Build-Release.ps1`。`winapp run` 会更新开发模式注册的包（`DioriteManager.App`）；应用数据位于 `%LOCALAPPDATA%\DioriteManager`，不要删除，也不要给 `winapp run` 加 `--clean`。
 
+重新部署前先确认应用没有正在进行的任务（下载、转录或翻译的 Pending / Queued / Running / CancelRequested 状态）；存在活动任务时不要关闭应用，否则会中断用户任务。可只读查询本机数据库 `database\diorite-manager.db` 的 `DownloadJobs` 表确认，或等用户任务结束后再部署。
+
 ## 常用命令
 
 ```powershell

@@ -26,6 +26,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<int>("AttemptNumber")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double?>("AudioProgressPercent")
+                        .HasColumnType("REAL");
+
                     b.Property<long>("CreatedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -152,6 +155,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("VideoId")
                         .HasColumnType("TEXT");
 
+                    b.Property<double?>("VideoProgressPercent")
+                        .HasColumnType("REAL");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PlaylistItemId");
@@ -274,6 +280,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                     b.Property<long>("AddedAtUtc")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double?>("AudioProgressPercent")
+                        .HasColumnType("REAL");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -304,6 +313,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("VideoId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double?>("VideoProgressPercent")
+                        .HasColumnType("REAL");
 
                     b.HasKey("Id");
 

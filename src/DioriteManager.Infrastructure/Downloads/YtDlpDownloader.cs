@@ -50,6 +50,7 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         Directory.CreateDirectory(request.OutputDirectory);
 
         var arguments = BuildArguments(request);
+        var tracker = new ProgressTracker(request.Options);
         var result = await processRunner.RunAsync(
             new ProcessRunRequest(
                 executablePath,
@@ -62,7 +63,7 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
             {
                 var text = StripTerminalControlSequences(line.Text);
                 onOutputLine?.Invoke(line with { Text = text });
-                if (onProgress is not null && TryParseProgress(text, out var progress))
+                if (onProgress is not null && tracker.TryProcess(text, out var progress))
                 {
                     onProgress(progress);
                 }
@@ -294,6 +295,9 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
     private static string StripTerminalControlSequences(string text) =>
         string.IsNullOrEmpty(text) ? text : AnsiCsiRegex().Replace(text, string.Empty);
 
+    [GeneratedRegex(@"^\[download\]\s+Destination:\s*(.+)$")]
+    private static partial Regex DestinationRegex();
+
     [GeneratedRegex(@"^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\b")]
     private static partial Regex DownloadPercentRegex();
 
@@ -302,4 +306,132 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
 
     [GeneratedRegex(@"\x1B\[[0-?]*[ -/]*[@-~]")]
     private static partial Regex AnsiCsiRegex();
+
+    /// <summary>
+    /// Follows yt-dlp's per-stream progress output. Split formats download the
+    /// video stream first and the audio stream second, each restarting at 0%.
+    /// The tracker keeps one monotonic percentage per stream and reports an
+    /// overall percentage that weights the two streams as equal stages, so the
+    /// visible progress keeps moving through the audio download instead of
+    /// sticking at 100%.
+    /// </summary>
+    private sealed class ProgressTracker(DownloadJobOptions options)
+    {
+        private readonly bool _hasVideoStream = options.DownloadVideo && options.IncludeVideoStream;
+        private readonly bool _hasAudioStream = options.DownloadVideo && options.IncludeAudioStream;
+        private DownloadStreamKind _currentStream = DownloadStreamKind.Unknown;
+        private double? _videoPercent;
+        private double? _audioPercent;
+        private int _mediaDestinationCount;
+
+        public bool TryProcess(string text, out YtDlpDownloadProgress progress)
+        {
+            progress = new YtDlpDownloadProgress(0, null);
+
+            var destination = DestinationRegex().Match(text.Trim());
+            if (destination.Success)
+            {
+                _currentStream = ResolveStream(destination.Groups[1].Value.Trim());
+                if (_currentStream != DownloadStreamKind.Unknown)
+                {
+                    _mediaDestinationCount++;
+                }
+
+                return false;
+            }
+
+            if (!YtDlpDownloader.TryParseProgress(text, out var parsed))
+            {
+                return false;
+            }
+
+            if (_currentStream == DownloadStreamKind.Video && _hasVideoStream)
+            {
+                _videoPercent = Math.Max(_videoPercent ?? 0, parsed.Percent);
+            }
+            else if (_currentStream == DownloadStreamKind.Audio && _hasAudioStream)
+            {
+                _audioPercent = Math.Max(_audioPercent ?? 0, parsed.Percent);
+            }
+            else
+            {
+                progress = parsed with { Stream = DownloadStreamKind.Unknown };
+                return true;
+            }
+
+            var eta = _currentStream == DownloadStreamKind.Video
+                ? (_videoPercent >= 100 ? null : parsed.EtaText)
+                : (_audioPercent >= 100 ? null : parsed.EtaText);
+
+            if (_hasVideoStream && _hasAudioStream)
+            {
+                var video = _videoPercent ?? 0;
+                var audio = _audioPercent ?? 0;
+                progress = new YtDlpDownloadProgress(
+                    (video + audio) / 2,
+                    eta,
+                    _currentStream,
+                    _videoPercent,
+                    _audioPercent);
+                return true;
+            }
+
+            if (_hasVideoStream && _currentStream == DownloadStreamKind.Video)
+            {
+                progress = new YtDlpDownloadProgress(
+                    parsed.Percent,
+                    eta,
+                    DownloadStreamKind.Video,
+                    parsed.Percent,
+                    null);
+                return true;
+            }
+
+            if (_hasAudioStream && _currentStream == DownloadStreamKind.Audio)
+            {
+                progress = new YtDlpDownloadProgress(
+                    parsed.Percent,
+                    eta,
+                    DownloadStreamKind.Audio,
+                    null,
+                    parsed.Percent);
+                return true;
+            }
+
+            progress = parsed with { Stream = DownloadStreamKind.Unknown };
+            return true;
+        }
+
+        private DownloadStreamKind ResolveStream(string destinationPath)
+        {
+            if (!_hasVideoStream && !_hasAudioStream)
+            {
+                return DownloadStreamKind.Unknown;
+            }
+
+            if (_hasVideoStream && !_hasAudioStream)
+            {
+                return DownloadStreamKind.Video;
+            }
+
+            if (!_hasVideoStream && _hasAudioStream)
+            {
+                return DownloadStreamKind.Audio;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.VideoFormatId) &&
+                destinationPath.Contains($".f{options.VideoFormatId}.", StringComparison.OrdinalIgnoreCase))
+            {
+                return DownloadStreamKind.Video;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.AudioFormatId) &&
+                destinationPath.Contains($".f{options.AudioFormatId}.", StringComparison.OrdinalIgnoreCase))
+            {
+                return DownloadStreamKind.Audio;
+            }
+
+            return _mediaDestinationCount == 0 ? DownloadStreamKind.Video : DownloadStreamKind.Audio;
+        }
+    }
 }

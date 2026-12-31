@@ -63,6 +63,8 @@ public interface IJobRepository
         double progressPercent,
         string? etaText,
         DateTimeOffset updatedAtUtc,
+        double? videoProgressPercent = null,
+        double? audioProgressPercent = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

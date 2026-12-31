@@ -187,6 +187,10 @@ public sealed class DownloadJob
 
     public double? ProgressPercent { get; set; }
 
+    public double? VideoProgressPercent { get; set; }
+
+    public double? AudioProgressPercent { get; set; }
+
     public string? EtaText { get; set; }
 
     public string? ErrorSummary { get; set; }
@@ -253,4 +257,6 @@ public sealed record DownloadJobSummary(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? FinishedAtUtc,
-    Guid? RetryOfJobId);
+    Guid? RetryOfJobId,
+    double? VideoProgressPercent = null,
+    double? AudioProgressPercent = null);

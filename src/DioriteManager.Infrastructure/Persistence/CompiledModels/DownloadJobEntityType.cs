@@ -21,7 +21,7 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 "DioriteManager.Core.Jobs.DownloadJob",
                 typeof(DownloadJob),
                 baseEntityType,
-                propertyCount: 34,
+                propertyCount: 36,
                 navigationCount: 1,
                 foreignKeyCount: 2,
                 unnamedIndexCount: 4,
@@ -42,6 +42,13 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 propertyInfo: typeof(DownloadJob).GetProperty("AttemptNumber", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 fieldInfo: typeof(DownloadJob).GetField("<AttemptNumber>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 sentinel: 0);
+
+            var audioProgressPercent = runtimeEntityType.AddProperty(
+                "AudioProgressPercent",
+                typeof(double?),
+                propertyInfo: typeof(DownloadJob).GetProperty("AudioProgressPercent", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                fieldInfo: typeof(DownloadJob).GetField("<AudioProgressPercent>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                nullable: true);
 
             var createdAtUtc = runtimeEntityType.AddProperty(
                 "CreatedAtUtc",
@@ -302,6 +309,13 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 propertyInfo: typeof(DownloadJob).GetProperty("VideoId", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 fieldInfo: typeof(DownloadJob).GetField("<VideoId>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 sentinel: new Guid("00000000-0000-0000-0000-000000000000"));
+
+            var videoProgressPercent = runtimeEntityType.AddProperty(
+                "VideoProgressPercent",
+                typeof(double?),
+                propertyInfo: typeof(DownloadJob).GetProperty("VideoProgressPercent", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                fieldInfo: typeof(DownloadJob).GetField("<VideoProgressPercent>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                nullable: true);
 
             var key = runtimeEntityType.AddKey(
                 new[] { id });

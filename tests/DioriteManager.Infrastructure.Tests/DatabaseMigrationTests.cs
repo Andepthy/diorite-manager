@@ -173,7 +173,11 @@ public sealed class DatabaseMigrationTests : IDisposable
                 "ALTER TABLE DownloadJobs ADD COLUMN TranslationCustomReplacementsEnabled INTEGER NOT NULL DEFAULT 0;",
                 "ALTER TABLE DownloadJobs ADD COLUMN TranslationSanitizeEnabled INTEGER NOT NULL DEFAULT 0;",
                 "ALTER TABLE DownloadJobs ADD COLUMN TranslationTraditionalToSimplifiedEnabled INTEGER NOT NULL DEFAULT 0;",
-                "ALTER TABLE DownloadJobs ADD COLUMN TranslationCustomReplacements TEXT NULL;"
+                "ALTER TABLE DownloadJobs ADD COLUMN TranslationCustomReplacements TEXT NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN VideoProgressPercent REAL NULL;",
+                "ALTER TABLE DownloadJobs ADD COLUMN AudioProgressPercent REAL NULL;",
+                "ALTER TABLE PlaylistItems ADD COLUMN VideoProgressPercent REAL NULL;",
+                "ALTER TABLE PlaylistItems ADD COLUMN AudioProgressPercent REAL NULL;"
             };
             foreach (var statement in newerColumns)
             {
@@ -195,7 +199,11 @@ public sealed class DatabaseMigrationTests : IDisposable
                          "ALTER TABLE DownloadJobs DROP COLUMN TranslationCustomReplacementsEnabled;",
                          "ALTER TABLE DownloadJobs DROP COLUMN TranslationSanitizeEnabled;",
                          "ALTER TABLE DownloadJobs DROP COLUMN TranslationTraditionalToSimplifiedEnabled;",
-                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationCustomReplacements;"
+                         "ALTER TABLE DownloadJobs DROP COLUMN TranslationCustomReplacements;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN VideoProgressPercent;",
+                         "ALTER TABLE DownloadJobs DROP COLUMN AudioProgressPercent;",
+                         "ALTER TABLE PlaylistItems DROP COLUMN VideoProgressPercent;",
+                         "ALTER TABLE PlaylistItems DROP COLUMN AudioProgressPercent;"
                      })
             {
                 await context.Database.ExecuteSqlRawAsync(statement);

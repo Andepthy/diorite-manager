@@ -166,6 +166,51 @@ public sealed class YtDlpDownloaderTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadAsync_TracksVideoAndAudioStreamsSeparately()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        var progress = new List<YtDlpDownloadProgress>();
+        var runner = new ScriptedOutputRunner(
+        [
+            "[download] Destination: video.f137.mp4",
+            "[download]  50.0% of 100.00MiB at 1.00MiB/s ETA 00:50",
+            "[download] 100% of 100.00MiB in 00:50",
+            "[download] Destination: video.f140.m4a",
+            "[download]  25.0% of 10.00MiB at 1.00MiB/s ETA 00:07",
+        ]);
+        var downloader = new YtDlpDownloader(runner);
+        var request = new YtDlpDownloadRequest(
+            "https://www.youtube.com/watch?v=split-stream",
+            "split-stream",
+            "Split stream",
+            _tempDirectory,
+            new DownloadJobOptions
+            {
+                VideoFormatId = "137",
+                AudioFormatId = "140"
+            },
+            FakeProcessLocator.ExecutablePath);
+
+        await downloader.DownloadAsync(request, progress.Add);
+
+        var videoProgress = progress.First(item => item.Stream == DownloadStreamKind.Video && item.VideoPercent == 50);
+        Assert.Equal(25, videoProgress.Percent);
+        Assert.Null(videoProgress.AudioPercent);
+        Assert.Equal("0:50", videoProgress.EtaText);
+
+        var videoComplete = progress.First(item => item.Stream == DownloadStreamKind.Video && item.VideoPercent == 100);
+        Assert.Equal(50, videoComplete.Percent);
+        Assert.Null(videoComplete.AudioPercent);
+
+        var audioProgress = progress.Last();
+        Assert.Equal(DownloadStreamKind.Audio, audioProgress.Stream);
+        Assert.Equal(62.5, audioProgress.Percent);
+        Assert.Equal(100, audioProgress.VideoPercent);
+        Assert.Equal(25, audioProgress.AudioPercent);
+        Assert.Equal("0:07", audioProgress.EtaText);
+    }
+
+    [Fact]
     public void BuildFormatSelector_UsesExactProbedFormatIdsForNewTasks()
     {
         var both = new DownloadJobOptions { VideoFormatId = "313", AudioFormatId = "251" };
@@ -269,5 +314,34 @@ public sealed class YtDlpDownloaderTests : IDisposable
                 TimeSpan.FromMilliseconds(1),
                 false,
                 false));
+    }
+
+    private sealed class ScriptedOutputRunner(IReadOnlyList<string> lines) : DioriteManager.Application.Processes.IProcessRunner
+    {
+        public Task<DioriteManager.Application.Processes.ProcessRunResult> RunAsync(
+            DioriteManager.Application.Processes.ProcessRunRequest request,
+            CancellationToken cancellationToken = default) => RunAsync(request, null, cancellationToken);
+
+        public Task<DioriteManager.Application.Processes.ProcessRunResult> RunAsync(
+            DioriteManager.Application.Processes.ProcessRunRequest request,
+            Action<DioriteManager.Application.Processes.ProcessOutputLine>? onOutputLine,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (var line in lines)
+            {
+                onOutputLine?.Invoke(new DioriteManager.Application.Processes.ProcessOutputLine(
+                    DioriteManager.Application.Processes.ProcessOutputChannel.StandardOutput,
+                    line));
+            }
+
+            return Task.FromResult(new DioriteManager.Application.Processes.ProcessRunResult(
+                DioriteManager.Application.Processes.ProcessRunStatus.Completed,
+                0,
+                string.Empty,
+                string.Empty,
+                TimeSpan.FromMilliseconds(1),
+                false,
+                false));
+        }
     }
 }

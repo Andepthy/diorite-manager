@@ -636,6 +636,8 @@ public sealed class FileAppBackupService(
             Position = item.Position,
             Status = item.Status,
             DownloadProgressPercent = item.DownloadProgressPercent,
+            VideoProgressPercent = item.VideoProgressPercent,
+            AudioProgressPercent = item.AudioProgressPercent,
             EtaText = item.EtaText,
             AddedAtUtc = item.AddedAtUtc,
             Video = MapVideo(item.Video ?? throw new InvalidDataException("播放列表条目缺少视频记录。"))
@@ -1083,6 +1085,8 @@ public sealed class FileAppBackupService(
                     Position = sourceItem.Position,
                     Status = sourceItem.Status,
                     DownloadProgressPercent = sourceItem.DownloadProgressPercent,
+                    VideoProgressPercent = sourceItem.VideoProgressPercent,
+                    AudioProgressPercent = sourceItem.AudioProgressPercent,
                     EtaText = sourceItem.EtaText,
                     AddedAtUtc = sourceItem.AddedAtUtc
                 });

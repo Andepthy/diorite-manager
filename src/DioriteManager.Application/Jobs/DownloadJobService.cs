@@ -387,6 +387,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 job.Status = DownloadJobStatus.Cancelled;
                 job.FinishedAtUtc = _timeProvider.GetUtcNow();
                 job.ProgressPercent = null;
+                job.VideoProgressPercent = null;
+                job.AudioProgressPercent = null;
                 job.EtaText = null;
                 job.ErrorSummary = "用户已取消任务。";
                 var steps = (await _jobRepository.GetStepsAsync(jobId, cancellationToken).ConfigureAwait(false))
@@ -416,6 +418,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                     job.Status = DownloadJobStatus.Cancelled;
                     job.FinishedAtUtc = finishedAt;
                     job.ProgressPercent = null;
+                    job.VideoProgressPercent = null;
+                    job.AudioProgressPercent = null;
                     job.EtaText = null;
                     job.ErrorSummary = "用户已取消任务。";
                     var steps = (await _jobRepository.GetStepsAsync(jobId, cancellationToken).ConfigureAwait(false))
@@ -810,6 +814,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 job.StartedAtUtc = startedAt;
                 job.FinishedAtUtc = null;
                 job.ProgressPercent = 0;
+                job.VideoProgressPercent = null;
+                job.AudioProgressPercent = null;
                 job.EtaText = null;
                 job.ErrorSummary = null;
                 job.ExitCode = null;
@@ -973,18 +979,24 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 {
                     latest.Status = DownloadJobStatus.Cancelled;
                     latest.ProgressPercent = null;
+                    latest.VideoProgressPercent = null;
+                    latest.AudioProgressPercent = null;
                     latest.ErrorSummary = "用户已取消任务。";
                 }
                 else if (failure is not null || result is not { IsSuccess: true })
                 {
                     latest.Status = DownloadJobStatus.Failed;
                     latest.ProgressPercent = null;
+                    latest.VideoProgressPercent = null;
+                    latest.AudioProgressPercent = null;
                     latest.ErrorSummary = Truncate(failure ?? result?.ErrorMessage ?? "yt-dlp 下载失败。", 1800);
                 }
                 else
                 {
                     latest.Status = DownloadJobStatus.Completed;
                     latest.ProgressPercent = 100;
+                    latest.VideoProgressPercent = null;
+                    latest.AudioProgressPercent = null;
                     latest.ErrorSummary = null;
                 }
 
@@ -1013,6 +1025,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                             Debug.WriteLine($"Unable to append download stage footer: {exception}");
                             latest.Status = DownloadJobStatus.Failed;
                             latest.ProgressPercent = null;
+                            latest.VideoProgressPercent = null;
+                            latest.AudioProgressPercent = null;
                             latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
                             failure = latest.ErrorSummary;
                         }
@@ -1021,6 +1035,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                         {
                             latest.Status = DownloadJobStatus.Running;
                             latest.ProgressPercent = null;
+                            latest.VideoProgressPercent = null;
+                            latest.AudioProgressPercent = null;
                             latest.EtaText = null;
                             latest.ErrorSummary = null;
                             latest.FinishedAtUtc = null;
@@ -1052,6 +1068,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                         {
                             latest.Status = DownloadJobStatus.Failed;
                             latest.ProgressPercent = null;
+                            latest.VideoProgressPercent = null;
+                            latest.AudioProgressPercent = null;
                             latest.ErrorSummary = Truncate($"写入任务日志失败：{exception.Message}", 1800);
                         }
                     }
@@ -1180,6 +1198,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
                 job.FinishedAtUtc = null;
                 job.ProgressPercent = null;
+                job.VideoProgressPercent = null;
+                job.AudioProgressPercent = null;
                 job.EtaText = null;
                 job.ErrorSummary = null;
                 job.ExitCode = null;
@@ -1265,20 +1285,40 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                                 SingleWriter = false,
                                 AllowSynchronousContinuations = false
                             });
+                        var progressChannel = Channel.CreateUnbounded<FasterWhisperTranscriptionProgress>(
+                            new UnboundedChannelOptions
+                            {
+                                SingleReader = true,
+                                SingleWriter = false,
+                                AllowSynchronousContinuations = false
+                            });
                         var outputPumpTask = PumpOutputToLogsAsync(
                             outputChannel.Reader,
                             logPath);
+                        var progressPumpTask = PumpTranscriptionProgressAsync(
+                            job.Id,
+                            job.PlaylistId,
+                            progressChannel.Reader);
                         try
                         {
                             result = await transcriber.TranscribeAsync(
                                 request,
-                                line => outputChannel.Writer.TryWrite(line),
+                                line =>
+                                {
+                                    outputChannel.Writer.TryWrite(line);
+                                    if (FasterWhisperProgressParser.TryParse(line.Text, out var progress))
+                                    {
+                                        progressChannel.Writer.TryWrite(progress);
+                                    }
+                                },
                                 jobToken).ConfigureAwait(false);
                         }
                         finally
                         {
                             outputChannel.Writer.TryComplete();
+                            progressChannel.Writer.TryComplete();
                             outputLogFailure = await outputPumpTask.ConfigureAwait(false);
+                            await progressPumpTask.ConfigureAwait(false);
                         }
 
                         if (!result.IsSuccess)
@@ -1369,6 +1409,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 latest.FinishedAtUtc = finishedAt;
                 latest.EtaText = null;
                 latest.ProgressPercent = null;
+                latest.VideoProgressPercent = null;
+                latest.AudioProgressPercent = null;
                 latest.LogPath = logPath;
                 latest.ExitCode = skippedExistingSubtitle ? 0 : result?.ExitCode;
                 latest.TranscriptionOutputPath = failure is null && targetPath is not null ? targetPath : null;
@@ -1583,6 +1625,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
 
                 job.FinishedAtUtc = null;
                 job.ProgressPercent = null;
+                job.VideoProgressPercent = null;
+                job.AudioProgressPercent = null;
                 job.EtaText = null;
                 job.ErrorSummary = null;
                 job.ExitCode = null;
@@ -1803,6 +1847,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 latest.FinishedAtUtc = finishedAt;
                 latest.EtaText = null;
                 latest.ProgressPercent = null;
+                latest.VideoProgressPercent = null;
+                latest.AudioProgressPercent = null;
                 latest.LogPath = logPath;
                 latest.ExitCode = skippedExistingSubtitle ? 0 : result?.ExitCode;
                 latest.TranslationOutputPath = failure is null && targetPath is not null ? targetPath : null;
@@ -1935,7 +1981,9 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                         jobId,
                         progress.Percent,
                         progress.EtaText,
-                        now).ConfigureAwait(false);
+                        now,
+                        progress.VideoPercent,
+                        progress.AudioPercent).ConfigureAwait(false);
                     if (saved)
                     {
                         NotifyPlaylistChanged(playlistId);
@@ -1950,6 +1998,54 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         catch (Exception exception)
         {
             Debug.WriteLine($"Download progress pump stopped for job {jobId}: {exception}");
+        }
+    }
+
+    private async Task PumpTranscriptionProgressAsync(
+        Guid jobId,
+        Guid playlistId,
+        ChannelReader<FasterWhisperTranscriptionProgress> reader)
+    {
+        var lastWriteAt = DateTimeOffset.MinValue;
+        var highestPercent = -1d;
+        try
+        {
+            await foreach (var progress in reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                if (progress.Percent < highestPercent)
+                {
+                    continue;
+                }
+
+                highestPercent = progress.Percent;
+                var now = _timeProvider.GetUtcNow();
+                if (progress.Percent < 100 && now - lastWriteAt < ProgressWriteInterval)
+                {
+                    continue;
+                }
+
+                lastWriteAt = now;
+                try
+                {
+                    var saved = await _jobRepository.UpdateProgressAsync(
+                        jobId,
+                        progress.Percent,
+                        progress.EtaText,
+                        now).ConfigureAwait(false);
+                    if (saved)
+                    {
+                        NotifyPlaylistChanged(playlistId);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.WriteLine($"Unable to persist transcription progress for job {jobId}: {exception}");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Transcription progress pump stopped for job {jobId}: {exception}");
         }
     }
 
@@ -2252,6 +2348,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         job.Status = DownloadJobStatus.Cancelled;
         job.FinishedAtUtc = finishedAt;
         job.ProgressPercent = null;
+        job.VideoProgressPercent = null;
+        job.AudioProgressPercent = null;
         job.EtaText = null;
         job.ErrorSummary = "用户已取消任务。";
         foreach (var step in steps.Where(step => step.Status is JobStepStatus.Queued or JobStepStatus.Running))

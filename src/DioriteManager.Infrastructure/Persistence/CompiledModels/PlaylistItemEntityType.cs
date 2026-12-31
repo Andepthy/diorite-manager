@@ -23,7 +23,7 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 "DioriteManager.Core.Playlists.PlaylistItem",
                 typeof(PlaylistItem),
                 baseEntityType,
-                propertyCount: 11,
+                propertyCount: 13,
                 navigationCount: 2,
                 foreignKeyCount: 2,
                 unnamedIndexCount: 3,
@@ -47,6 +47,13 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 long (DateTimeOffset v) => v.UtcTicks,
                 DateTimeOffset (long v) => new DateTimeOffset(v, TimeSpan.Zero)));
             addedAtUtc.SetSentinelFromProviderValue(0L);
+
+            var audioProgressPercent = runtimeEntityType.AddProperty(
+                "AudioProgressPercent",
+                typeof(double?),
+                propertyInfo: typeof(PlaylistItem).GetProperty("AudioProgressPercent", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                fieldInfo: typeof(PlaylistItem).GetField("<AudioProgressPercent>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                nullable: true);
 
             var code = runtimeEntityType.AddProperty(
                 "Code",
@@ -112,6 +119,13 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 propertyInfo: typeof(PlaylistItem).GetProperty("VideoId", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 fieldInfo: typeof(PlaylistItem).GetField("<VideoId>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 sentinel: new Guid("00000000-0000-0000-0000-000000000000"));
+
+            var videoProgressPercent = runtimeEntityType.AddProperty(
+                "VideoProgressPercent",
+                typeof(double?),
+                propertyInfo: typeof(PlaylistItem).GetProperty("VideoProgressPercent", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                fieldInfo: typeof(PlaylistItem).GetField("<VideoProgressPercent>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                nullable: true);
 
             var key = runtimeEntityType.AddKey(
                 new[] { id });

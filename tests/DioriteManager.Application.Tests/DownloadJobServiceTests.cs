@@ -124,6 +124,61 @@ public sealed class DownloadJobServiceTests
     }
 
     [Fact]
+    public async Task InitializeAsync_PersistsSplitVideoAndAudioProgressAndClearsOnCompletion()
+    {
+        var repository = new InMemoryJobRepository();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new StubDownloader(async (_, report, _, cancellationToken) =>
+        {
+            report?.Invoke(new YtDlpDownloadProgress(
+                62.5,
+                "0:07",
+                DownloadStreamKind.Audio,
+                VideoPercent: 100,
+                AudioPercent: 25));
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            return new YtDlpDownloadResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, 1);
+        });
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings(),
+            handler,
+            new MemoryLogWriter());
+        var seeded = repository.Seed();
+        await service.InitializeAsync();
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            DownloadWorkflow(ValidOptions()));
+        try
+        {
+            var observed = await WaitUntilAsync(() =>
+                repository.Items[seeded.ItemId].DownloadProgressPercent == 62.5 &&
+                repository.Items[seeded.ItemId].VideoProgressPercent == 100 &&
+                repository.Items[seeded.ItemId].AudioProgressPercent == 25 &&
+                repository.Items[seeded.ItemId].EtaText == "0:07");
+
+            Assert.True(observed, "Expected split video / audio progress to be persisted while running.");
+            var runningJob = repository.Jobs[created.JobId];
+            Assert.Equal(100, runningJob.VideoProgressPercent);
+            Assert.Equal(25, runningJob.AudioProgressPercent);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await WaitUntilAsync(() =>
+            repository.Jobs[created.JobId].Status == DownloadJobStatus.Completed));
+        Assert.Null(repository.Items[seeded.ItemId].DownloadProgressPercent);
+        Assert.Null(repository.Items[seeded.ItemId].VideoProgressPercent);
+        Assert.Null(repository.Items[seeded.ItemId].AudioProgressPercent);
+        Assert.Null(repository.Jobs[created.JobId].VideoProgressPercent);
+        Assert.Null(repository.Jobs[created.JobId].AudioProgressPercent);
+    }
+
+    [Fact]
     public async Task InitializeAsync_PublishesCompletionNotificationWhenEnabled()
     {
         var repository = new InMemoryJobRepository();
@@ -668,6 +723,59 @@ public sealed class DownloadJobServiceTests
         Assert.Equal(PlaylistItemStatus.Completed, repository.Items[seeded.ItemId].Status);
         Assert.False(Directory.Exists(Path.Combine(
             Path.GetTempPath(), "DioriteManager", "transcription", created.JobId.ToString("N"))));
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ReportsTranscriptionProgressAndEta()
+    {
+        using var workspace = new TranscriptionWorkspace();
+        var repository = new InMemoryJobRepository();
+        var transcriber = new StubTranscriber(async (request, output, cancellationToken) =>
+        {
+            output?.Invoke(new ProcessOutputLine(
+                ProcessOutputChannel.StandardOutput,
+                " 45% | 2046/4564 | 01:52<<02:18 | 18.13 audio seconds/s"));
+            await Task.Delay(400, cancellationToken);
+            output?.Invoke(new ProcessOutputLine(
+                ProcessOutputChannel.StandardOutput,
+                " 78% | 3554/4564 | 01:23<<00:23 | 42.41 audio seconds/s"));
+            await Task.Delay(300, cancellationToken);
+            var outputPath = Path.Combine(
+                request.OutputDirectory,
+                Path.GetFileNameWithoutExtension(request.VideoPath) + ".srt");
+            File.WriteAllText(outputPath, "1\n00:00:00,000 --> 00:00:01,500\nHello world\n");
+            return new FasterWhisperTranscriptionResult(
+                true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(2), null, null, outputPath);
+        });
+        var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        await using var service = new DownloadJobService(
+            repository,
+            new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
+            new StubDownloader(),
+            new MemoryLogWriter(),
+            transcriber);
+        await service.InitializeAsync();
+
+        var created = await service.CreateTaskAsync(
+            seeded.PlaylistId,
+            seeded.ItemId,
+            TranscriptionOnly(new TranscriptionJobOptions()));
+
+        var sawFirstProgress = await WaitUntilAsync(() =>
+            repository.Items[seeded.ItemId].DownloadProgressPercent == 45 &&
+            repository.Items[seeded.ItemId].EtaText == "02:18");
+        var sawSecondProgress = await WaitUntilAsync(() =>
+            repository.Items[seeded.ItemId].DownloadProgressPercent == 78 &&
+            repository.Items[seeded.ItemId].EtaText == "00:23");
+        var completed = await WaitUntilAsync(() =>
+            repository.Jobs.TryGetValue(created.JobId, out var job) &&
+            job.Status == DownloadJobStatus.Completed);
+
+        Assert.True(sawFirstProgress, "Expected transcribed progress 45% with ETA 02:18 while running.");
+        Assert.True(sawSecondProgress, "Expected transcribed progress 78% with ETA 00:23 while running.");
+        Assert.True(completed);
+        Assert.Null(repository.Items[seeded.ItemId].DownloadProgressPercent);
+        Assert.Null(repository.Items[seeded.ItemId].EtaText);
     }
 
     [Fact]
@@ -1868,6 +1976,10 @@ public sealed class DownloadJobServiceTests
                 var isDownloadActive = activeStep?.StepType == JobStepType.Download;
                 item.DownloadProgressPercent =
                     isDownloadActive && job.Status == DownloadJobStatus.Running ? job.ProgressPercent : null;
+                item.VideoProgressPercent =
+                    isDownloadActive && job.Status == DownloadJobStatus.Running ? job.VideoProgressPercent : null;
+                item.AudioProgressPercent =
+                    isDownloadActive && job.Status == DownloadJobStatus.Running ? job.AudioProgressPercent : null;
                 item.EtaText =
                     isDownloadActive && job.Status == DownloadJobStatus.Running ? job.EtaText : null;
             }
@@ -1928,7 +2040,14 @@ public sealed class DownloadJobServiceTests
                         step.FinishedAtUtc))
                     .ToList());
 
-        public Task<bool> UpdateProgressAsync(Guid jobId, double progressPercent, string? etaText, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken = default)
+        public Task<bool> UpdateProgressAsync(
+            Guid jobId,
+            double progressPercent,
+            string? etaText,
+            DateTimeOffset updatedAtUtc,
+            double? videoProgressPercent = null,
+            double? audioProgressPercent = null,
+            CancellationToken cancellationToken = default)
         {
             if (!Jobs.TryGetValue(jobId, out var job) || job.Status != DownloadJobStatus.Running)
             {
@@ -1936,10 +2055,14 @@ public sealed class DownloadJobServiceTests
             }
 
             job.ProgressPercent = progressPercent;
+            job.VideoProgressPercent = videoProgressPercent;
+            job.AudioProgressPercent = audioProgressPercent;
             job.EtaText = etaText;
             if (Items.TryGetValue(job.PlaylistItemId, out var item))
             {
                 item.DownloadProgressPercent = progressPercent;
+                item.VideoProgressPercent = videoProgressPercent;
+                item.AudioProgressPercent = audioProgressPercent;
                 item.EtaText = etaText;
             }
 
@@ -1962,6 +2085,8 @@ public sealed class DownloadJobServiceTests
                 {
                     item.Status = PlaylistItemStatus.Interrupted;
                     item.DownloadProgressPercent = null;
+                    item.VideoProgressPercent = null;
+                    item.AudioProgressPercent = null;
                     item.EtaText = null;
                 }
             }
@@ -2021,6 +2146,8 @@ public sealed class DownloadJobServiceTests
             StartedAtUtc = source.StartedAtUtc,
             FinishedAtUtc = source.FinishedAtUtc,
             ProgressPercent = source.ProgressPercent,
+            VideoProgressPercent = source.VideoProgressPercent,
+            AudioProgressPercent = source.AudioProgressPercent,
             EtaText = source.EtaText,
             ErrorSummary = source.ErrorSummary,
             LogPath = source.LogPath,

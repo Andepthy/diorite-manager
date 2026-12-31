@@ -57,6 +57,10 @@ public sealed class PlaylistItem
 
     public double? DownloadProgressPercent { get; set; }
 
+    public double? VideoProgressPercent { get; set; }
+
+    public double? AudioProgressPercent { get; set; }
+
     public string? EtaText { get; set; }
 
     public DateTimeOffset AddedAtUtc { get; set; }

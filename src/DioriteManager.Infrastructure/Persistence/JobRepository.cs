@@ -68,6 +68,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
 
         item.Status = ToInitialItemStatus(initialSteps);
         item.DownloadProgressPercent = null;
+        item.VideoProgressPercent = null;
+        item.AudioProgressPercent = null;
         item.EtaText = null;
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -214,7 +216,9 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
                     job.CreatedAtUtc,
                     job.StartedAtUtc,
                     job.FinishedAtUtc,
-                    job.RetryOfJobId))
+                    job.RetryOfJobId,
+                    job.VideoProgressPercent,
+                    job.AudioProgressPercent))
             .Take(take)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -283,6 +287,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         existing.TranslationCustomReplacements = job.TranslationCustomReplacements;
         existing.TranslationOutputPath = job.TranslationOutputPath;
         existing.ProgressPercent = job.ProgressPercent;
+        existing.VideoProgressPercent = job.VideoProgressPercent;
+        existing.AudioProgressPercent = job.AudioProgressPercent;
         existing.EtaText = job.EtaText;
         existing.ErrorSummary = job.ErrorSummary;
         existing.LogPath = job.LogPath;
@@ -335,11 +341,15 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             if (existing.Status == DownloadJobStatus.Running && isDownloadActive)
             {
                 item.DownloadProgressPercent = existing.ProgressPercent;
+                item.VideoProgressPercent = existing.VideoProgressPercent;
+                item.AudioProgressPercent = existing.AudioProgressPercent;
                 item.EtaText = existing.EtaText;
             }
             else
             {
                 item.DownloadProgressPercent = null;
+                item.VideoProgressPercent = null;
+                item.AudioProgressPercent = null;
                 item.EtaText = null;
             }
         }
@@ -403,9 +413,17 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         double progressPercent,
         string? etaText,
         DateTimeOffset updatedAtUtc,
+        double? videoProgressPercent = null,
+        double? audioProgressPercent = null,
         CancellationToken cancellationToken = default)
     {
         var normalizedPercent = Math.Clamp(progressPercent, 0, 100);
+        double? normalizedVideo = videoProgressPercent.HasValue
+            ? Math.Clamp(videoProgressPercent.Value, 0, 100)
+            : null;
+        double? normalizedAudio = audioProgressPercent.HasValue
+            ? Math.Clamp(audioProgressPercent.Value, 0, 100)
+            : null;
 
         await using var dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var job = await dbContext.DownloadJobs
@@ -417,6 +435,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         }
 
         job.ProgressPercent = normalizedPercent;
+        job.VideoProgressPercent = normalizedVideo;
+        job.AudioProgressPercent = normalizedAudio;
         job.EtaText = etaText;
 
         var item = await dbContext.PlaylistItems
@@ -425,6 +445,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         if (item is not null)
         {
             item.DownloadProgressPercent = normalizedPercent;
+            item.VideoProgressPercent = normalizedVideo;
+            item.AudioProgressPercent = normalizedAudio;
             item.EtaText = etaText;
         }
 
@@ -455,6 +477,9 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         {
             job.Status = DownloadJobStatus.Interrupted;
             job.FinishedAtUtc = timestampUtc;
+            job.ProgressPercent = null;
+            job.VideoProgressPercent = null;
+            job.AudioProgressPercent = null;
             job.EtaText = null;
             job.RecoveryChecked = false;
             job.ErrorSummary = interruptedMessage;
@@ -462,6 +487,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
             {
                 item.Status = PlaylistItemStatus.Interrupted;
                 item.DownloadProgressPercent = null;
+                item.VideoProgressPercent = null;
+                item.AudioProgressPercent = null;
                 item.EtaText = null;
             }
         }

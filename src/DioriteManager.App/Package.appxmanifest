@@ -13,7 +13,7 @@
   <Identity
     Name="DioriteManager.App"
     Publisher="CN=DioriteManager"
-    Version="1.4.2.0" />
+    Version="1.4.3.0" />
 
   <mp:PhoneIdentity PhoneProductId="8a3f6e1c-4b2d-4f7a-9c5e-1d0b7e3a2f46" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
