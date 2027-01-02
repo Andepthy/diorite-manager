@@ -2190,6 +2190,8 @@ public sealed class DownloadJobServiceTests
                 AudioQuality = source.Options.AudioQuality,
                 VideoFormatId = source.Options.VideoFormatId,
                 AudioFormatId = source.Options.AudioFormatId,
+                VideoFormatSizeBytes = source.Options.VideoFormatSizeBytes,
+                AudioFormatSizeBytes = source.Options.AudioFormatSizeBytes,
                 KeepIntermediateFiles = source.Options.KeepIntermediateFiles
             }
         };

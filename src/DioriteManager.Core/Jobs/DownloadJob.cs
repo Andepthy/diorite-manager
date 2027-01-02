@@ -70,6 +70,12 @@ public sealed class DownloadJobOptions
     /// <summary>Exact yt-dlp audio-only format id selected from a live format probe.</summary>
     public string? AudioFormatId { get; set; }
 
+    /// <summary>Probed video stream size in bytes, used to weight split-stream progress.</summary>
+    public long? VideoFormatSizeBytes { get; set; }
+
+    /// <summary>Probed audio stream size in bytes, used to weight split-stream progress.</summary>
+    public long? AudioFormatSizeBytes { get; set; }
+
     /// <summary>Keep split video/audio streams after merging (yt-dlp -k / --keep-video).</summary>
     public bool KeepIntermediateFiles { get; set; }
 }

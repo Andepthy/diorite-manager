@@ -457,6 +457,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                                 .HasMaxLength(128)
                                 .HasColumnType("TEXT");
 
+                            b1.Property<long?>("AudioFormatSizeBytes")
+                                .HasColumnType("INTEGER");
+
                             b1.Property<int>("AudioQuality")
                                 .HasColumnType("INTEGER");
 
@@ -486,6 +489,9 @@ namespace DioriteManager.Infrastructure.Persistence.Migrations
                             b1.Property<string>("VideoFormatId")
                                 .HasMaxLength(128)
                                 .HasColumnType("TEXT");
+
+                            b1.Property<long?>("VideoFormatSizeBytes")
+                                .HasColumnType("INTEGER");
 
                             b1.Property<int>("VideoQuality")
                                 .HasColumnType("INTEGER");

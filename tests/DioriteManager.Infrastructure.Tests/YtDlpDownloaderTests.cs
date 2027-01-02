@@ -127,6 +127,33 @@ public sealed class YtDlpDownloaderTests : IDisposable
     }
 
     [Fact]
+    public void TryParseTotalBytes_ReadsSizeWithBinaryUnits()
+    {
+        Assert.True(YtDlpDownloader.TryParseTotalBytes(
+            "[download]  45.5% of 100.00MiB at 1.00MiB/s ETA 08:30",
+            out var mib));
+        Assert.Equal(100L * 1024 * 1024, mib);
+
+        Assert.True(YtDlpDownloader.TryParseTotalBytes(
+            "[download]   0.0% of ~ 10.00MiB at  Unknown B/s ETA Unknown",
+            out var approximate));
+        Assert.Equal(10L * 1024 * 1024, approximate);
+
+        Assert.True(YtDlpDownloader.TryParseTotalBytes(
+            "\u001b[K[download] 100% of 512.00KiB in 00:01",
+            out var kib));
+        Assert.Equal(512L * 1024, kib);
+
+        Assert.True(YtDlpDownloader.TryParseTotalBytes(
+            "[download]  50.0% of 2.00GiB at 1.00MiB/s ETA 10:00",
+            out var gib));
+        Assert.Equal(2L * 1024 * 1024 * 1024, gib);
+
+        Assert.False(YtDlpDownloader.TryParseTotalBytes("[download] Destination: video.mp4", out _));
+        Assert.False(YtDlpDownloader.TryParseTotalBytes("[download] 100% of total in 00:01", out _));
+    }
+
+    [Fact]
     public async Task DownloadAsync_UsesSharedProcessRunnerReportsProgressAndFindsOutputs()
     {
         Directory.CreateDirectory(_tempDirectory);
@@ -187,24 +214,68 @@ public sealed class YtDlpDownloaderTests : IDisposable
             new DownloadJobOptions
             {
                 VideoFormatId = "137",
+                AudioFormatId = "140",
+                VideoFormatSizeBytes = 100L * 1024 * 1024,
+                AudioFormatSizeBytes = 10L * 1024 * 1024
+            },
+            FakeProcessLocator.ExecutablePath);
+
+        await downloader.DownloadAsync(request, progress.Add);
+
+        // Overall progress weights the streams by their probed size: 100 MiB video vs 10 MiB audio.
+        var videoProgress = progress.First(item => item.Stream == DownloadStreamKind.Video && item.VideoPercent == 50);
+        Assert.Equal(50d * 100 / 110, videoProgress.Percent, 3);
+        Assert.Null(videoProgress.AudioPercent);
+        Assert.Equal("0:50", videoProgress.EtaText);
+
+        var videoComplete = progress.First(item => item.Stream == DownloadStreamKind.Video && item.VideoPercent == 100);
+        Assert.Equal(100d * 100 / 110, videoComplete.Percent, 3);
+        Assert.Null(videoComplete.AudioPercent);
+
+        var audioProgress = progress.Last();
+        Assert.Equal(DownloadStreamKind.Audio, audioProgress.Stream);
+        Assert.Equal((100d * 100 + 25d * 10) / 110, audioProgress.Percent, 3);
+        Assert.Equal(100, audioProgress.VideoPercent);
+        Assert.Equal(25, audioProgress.AudioPercent);
+        Assert.Equal("0:07", audioProgress.EtaText);
+    }
+
+    [Fact]
+    public async Task DownloadAsync_WeightsStreamsFromObservedTotalsWhenProbedSizesAreMissing()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        var progress = new List<YtDlpDownloadProgress>();
+        var runner = new ScriptedOutputRunner(
+        [
+            "[download] Destination: video.f137.mp4",
+            "[download]  50.0% of 100.00MiB at 1.00MiB/s ETA 00:50",
+            "[download] 100% of 100.00MiB in 00:50",
+            "[download] Destination: video.f140.m4a",
+            "[download]  25.0% of 10.00MiB at 1.00MiB/s ETA 00:07",
+        ]);
+        var downloader = new YtDlpDownloader(runner);
+        var request = new YtDlpDownloadRequest(
+            "https://www.youtube.com/watch?v=split-stream-no-sizes",
+            "split-stream-no-sizes",
+            "Split stream",
+            _tempDirectory,
+            new DownloadJobOptions
+            {
+                VideoFormatId = "137",
                 AudioFormatId = "140"
             },
             FakeProcessLocator.ExecutablePath);
 
         await downloader.DownloadAsync(request, progress.Add);
 
+        // Before the audio stream reports its total, the tracker falls back to equal weights.
         var videoProgress = progress.First(item => item.Stream == DownloadStreamKind.Video && item.VideoPercent == 50);
-        Assert.Equal(25, videoProgress.Percent);
-        Assert.Null(videoProgress.AudioPercent);
-        Assert.Equal("0:50", videoProgress.EtaText);
+        Assert.Equal(25, videoProgress.Percent, 3);
 
-        var videoComplete = progress.First(item => item.Stream == DownloadStreamKind.Video && item.VideoPercent == 100);
-        Assert.Equal(50, videoComplete.Percent);
-        Assert.Null(videoComplete.AudioPercent);
-
+        // Once both stream totals are known, progress switches to size weighting.
         var audioProgress = progress.Last();
         Assert.Equal(DownloadStreamKind.Audio, audioProgress.Stream);
-        Assert.Equal(62.5, audioProgress.Percent);
+        Assert.Equal((100d * 100 + 25d * 10) / 110, audioProgress.Percent, 3);
         Assert.Equal(100, audioProgress.VideoPercent);
         Assert.Equal(25, audioProgress.AudioPercent);
         Assert.Equal("0:07", audioProgress.EtaText);

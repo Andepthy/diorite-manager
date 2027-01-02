@@ -11,7 +11,7 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
     public partial class DioriteDbContextModel
     {
         private DioriteDbContextModel()
-            : base(skipDetectChanges: false, modelId: new Guid("b7fe5abb-609f-43ff-86f8-30b939eac7b8"), entityTypeCount: 8)
+            : base(skipDetectChanges: false, modelId: new Guid("d8348ca5-edc6-4b70-8339-8b68d663e010"), entityTypeCount: 8)
         {
         }
 

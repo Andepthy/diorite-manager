@@ -606,6 +606,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             IncludeAudioStream = IncludeAudioStream,
             VideoFormatId = DownloadVideo && IncludeVideoStream ? videoFormat?.FormatId : null,
             AudioFormatId = DownloadVideo && IncludeAudioStream ? audioFormat?.FormatId : null,
+            VideoFormatSizeBytes = DownloadVideo && IncludeVideoStream ? videoFormat?.FileSizeBytes : null,
+            AudioFormatSizeBytes = DownloadVideo && IncludeAudioStream ? audioFormat?.FileSizeBytes : null,
             KeepIntermediateFiles = DownloadVideo && KeepIntermediateFiles
         };
     }

@@ -591,6 +591,8 @@ public sealed class JobRepository(IDbContextFactory<DioriteDbContext> contextFac
         target.AudioQuality = source.AudioQuality;
         target.VideoFormatId = source.VideoFormatId;
         target.AudioFormatId = source.AudioFormatId;
+        target.VideoFormatSizeBytes = source.VideoFormatSizeBytes;
+        target.AudioFormatSizeBytes = source.AudioFormatSizeBytes;
         target.KeepIntermediateFiles = source.KeepIntermediateFiles;
     }
 }

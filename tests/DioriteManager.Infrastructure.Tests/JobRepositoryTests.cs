@@ -149,6 +149,8 @@ public sealed class JobRepositoryTests : IDisposable
             {
                 VideoFormatId = "313",
                 AudioFormatId = "251",
+                VideoFormatSizeBytes = 100L * 1024 * 1024,
+                AudioFormatSizeBytes = 10L * 1024 * 1024,
                 KeepIntermediateFiles = true
             }
         };
@@ -169,6 +171,8 @@ public sealed class JobRepositoryTests : IDisposable
         Assert.Equal(1, reloaded.ExitCode);
         Assert.Equal("313", reloaded.Options.VideoFormatId);
         Assert.Equal("251", reloaded.Options.AudioFormatId);
+        Assert.Equal(100L * 1024 * 1024, reloaded.Options.VideoFormatSizeBytes);
+        Assert.Equal(10L * 1024 * 1024, reloaded.Options.AudioFormatSizeBytes);
         Assert.True(reloaded.Options.KeepIntermediateFiles);
         Assert.Equal(2, await repository.GetMaxAttemptNumberAsync(seeded.ItemIds[0]));
         var summary = Assert.Single(await repository.GetRecentSummariesAsync(5));

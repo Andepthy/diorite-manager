@@ -20,7 +20,7 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 "DioriteManager.Core.Jobs.DownloadJobOptions",
                 typeof(DownloadJobOptions),
                 baseEntityType,
-                propertyCount: 13,
+                propertyCount: 15,
                 foreignKeyCount: 1,
                 keyCount: 1);
 
@@ -45,6 +45,13 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 fieldInfo: typeof(DownloadJobOptions).GetField("<AudioFormatId>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 nullable: true,
                 maxLength: 128);
+
+            var audioFormatSizeBytes = runtimeEntityType.AddProperty(
+                "AudioFormatSizeBytes",
+                typeof(long?),
+                propertyInfo: typeof(DownloadJobOptions).GetProperty("AudioFormatSizeBytes", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                fieldInfo: typeof(DownloadJobOptions).GetField("<AudioFormatSizeBytes>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                nullable: true);
 
             var audioQuality = runtimeEntityType.AddProperty(
                 "AudioQuality",
@@ -113,6 +120,13 @@ namespace DioriteManager.Infrastructure.Persistence.CompiledModels
                 fieldInfo: typeof(DownloadJobOptions).GetField("<VideoFormatId>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
                 nullable: true,
                 maxLength: 128);
+
+            var videoFormatSizeBytes = runtimeEntityType.AddProperty(
+                "VideoFormatSizeBytes",
+                typeof(long?),
+                propertyInfo: typeof(DownloadJobOptions).GetProperty("VideoFormatSizeBytes", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                fieldInfo: typeof(DownloadJobOptions).GetField("<VideoFormatSizeBytes>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                nullable: true);
 
             var videoQuality = runtimeEntityType.AddProperty(
                 "VideoQuality",

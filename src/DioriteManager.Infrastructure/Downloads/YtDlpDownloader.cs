@@ -256,6 +256,48 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         return true;
     }
 
+    public static bool TryParseTotalBytes(string line, out long totalBytes)
+    {
+        totalBytes = 0;
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return false;
+        }
+
+        var normalized = StripTerminalControlSequences(line);
+        var match = TotalBytesRegex().Match(normalized.Trim());
+        if (!match.Success ||
+            !double.TryParse(match.Groups[1].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) ||
+            double.IsNaN(value) || double.IsInfinity(value) || value <= 0)
+        {
+            return false;
+        }
+
+        var multiplier = match.Groups[2].Value.ToUpperInvariant() switch
+        {
+            "B" => 1d,
+            "KIB" or "KB" => 1024d,
+            "MIB" or "MB" => 1024d * 1024d,
+            "GIB" or "GB" => 1024d * 1024d * 1024d,
+            "TIB" or "TB" => 1024d * 1024d * 1024d * 1024d,
+            "PIB" or "PB" => 1024d * 1024d * 1024d * 1024d * 1024d,
+            _ => 0d
+        };
+        if (multiplier <= 0)
+        {
+            return false;
+        }
+
+        var bytes = value * multiplier;
+        if (bytes >= long.MaxValue)
+        {
+            return false;
+        }
+
+        totalBytes = (long)Math.Round(bytes);
+        return totalBytes > 0;
+    }
+
     private static IReadOnlyList<string> GetMissingOutputs(
         DownloadJobOptions options,
         DownloadOutputInspection inspection)
@@ -301,6 +343,9 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
     [GeneratedRegex(@"^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\b")]
     private static partial Regex DownloadPercentRegex();
 
+    [GeneratedRegex(@"^\[download\]\s+\d+(?:\.\d+)?%\s+of\s+~?\s*(\d+(?:\.\d+)?)\s*([KMGTP]?i?B)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex TotalBytesRegex();
+
     [GeneratedRegex(@"\bETA\s+([0-9]{1,2}(?::[0-9]{2}){1,2}|Unknown)", RegexOptions.IgnoreCase)]
     private static partial Regex EtaRegex();
 
@@ -311,9 +356,13 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
     /// Follows yt-dlp's per-stream progress output. Split formats download the
     /// video stream first and the audio stream second, each restarting at 0%.
     /// The tracker keeps one monotonic percentage per stream and reports an
-    /// overall percentage that weights the two streams as equal stages, so the
-    /// visible progress keeps moving through the audio download instead of
-    /// sticking at 100%.
+    /// overall percentage weighted by the size of each stream, so the video
+    /// stream dominates the bar and the audio download only advances the last
+    /// few percent. Weight comes from the probed format size stored in the job
+    /// options, or from the "of X MiB" total in the first progress line when the
+    /// size is unknown; while both weights are unknown the streams are weighted
+    /// equally. The video stream is usually much larger, so an equal split is
+    /// only a fallback.
     /// </summary>
     private sealed class ProgressTracker(DownloadJobOptions options)
     {
@@ -322,6 +371,8 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
         private DownloadStreamKind _currentStream = DownloadStreamKind.Unknown;
         private double? _videoPercent;
         private double? _audioPercent;
+        private long? _videoTotalBytes = options.VideoFormatSizeBytes is > 0 ? options.VideoFormatSizeBytes : null;
+        private long? _audioTotalBytes = options.AudioFormatSizeBytes is > 0 ? options.AudioFormatSizeBytes : null;
         private int _mediaDestinationCount;
 
         public bool TryProcess(string text, out YtDlpDownloadProgress progress)
@@ -348,10 +399,18 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
             if (_currentStream == DownloadStreamKind.Video && _hasVideoStream)
             {
                 _videoPercent = Math.Max(_videoPercent ?? 0, parsed.Percent);
+                if (_videoTotalBytes is null && TryParseTotalBytes(text, out var videoTotal))
+                {
+                    _videoTotalBytes = videoTotal;
+                }
             }
             else if (_currentStream == DownloadStreamKind.Audio && _hasAudioStream)
             {
                 _audioPercent = Math.Max(_audioPercent ?? 0, parsed.Percent);
+                if (_audioTotalBytes is null && TryParseTotalBytes(text, out var audioTotal))
+                {
+                    _audioTotalBytes = audioTotal;
+                }
             }
             else
             {
@@ -368,7 +427,7 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
                 var video = _videoPercent ?? 0;
                 var audio = _audioPercent ?? 0;
                 progress = new YtDlpDownloadProgress(
-                    (video + audio) / 2,
+                    ComputeOverall(video, audio),
                     eta,
                     _currentStream,
                     _videoPercent,
@@ -400,6 +459,18 @@ public sealed partial class YtDlpDownloader(IProcessRunner processRunner) : IYtD
 
             progress = parsed with { Stream = DownloadStreamKind.Unknown };
             return true;
+        }
+
+        private double ComputeOverall(double videoPercent, double audioPercent)
+        {
+            if (_videoTotalBytes is { } videoTotal && videoTotal > 0 &&
+                _audioTotalBytes is { } audioTotal && audioTotal > 0)
+            {
+                var total = (double)videoTotal + audioTotal;
+                return ((videoPercent * videoTotal) + (audioPercent * audioTotal)) / total;
+            }
+
+            return (videoPercent + audioPercent) / 2d;
         }
 
         private DownloadStreamKind ResolveStream(string destinationPath)

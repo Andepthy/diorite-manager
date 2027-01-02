@@ -2382,6 +2382,8 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         AudioQuality = source.AudioQuality,
         VideoFormatId = source.VideoFormatId,
         AudioFormatId = source.AudioFormatId,
+        VideoFormatSizeBytes = source.VideoFormatSizeBytes,
+        AudioFormatSizeBytes = source.AudioFormatSizeBytes,
         KeepIntermediateFiles = source.KeepIntermediateFiles
     };
 
