@@ -135,6 +135,109 @@ public sealed class AppBackupServiceTests
     }
 
     [Fact]
+    public async Task Export_WithoutLogs_LeavesTaskLogPathsOutOfManifestAndImport()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "job log");
+        var backupPath = Path.Combine(source.Root, "exports", "no-logs.dioritebackup");
+
+        var export = await source.Backups.ExportAsync(
+            backupPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: false));
+
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+        Assert.Equal(0, export.LogFileCount);
+        using (var archive = ZipFile.OpenRead(backupPath))
+        {
+            Assert.DoesNotContain(
+                archive.Entries,
+                entry => entry.FullName.StartsWith("logs/", StringComparison.OrdinalIgnoreCase));
+            var entry = Assert.Single(archive.Entries, candidate => candidate.FullName == "backup.json");
+            using var reader = new StreamReader(entry.Open());
+            using var manifest = JsonDocument.Parse(await reader.ReadToEndAsync());
+            var job = Assert.Single(
+                manifest.RootElement.GetProperty("playlists")[0].GetProperty("jobs").EnumerateArray());
+            Assert.False(
+                job.GetProperty("job").TryGetProperty("logPath", out var logPath) &&
+                logPath.ValueKind != JsonValueKind.Null);
+        }
+
+        await using (var db = await source.Factory.CreateDbContextAsync())
+        {
+            var sourceJob = await db.DownloadJobs.AsNoTracking().SingleAsync(candidate => candidate.Id == seeded.JobId);
+            Assert.Equal("old-path", sourceJob.LogPath);
+        }
+
+        var import = await target.Backups.ImportAsync(backupPath);
+
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        await using (var db = await target.Factory.CreateDbContextAsync())
+        {
+            var importedJob = await db.DownloadJobs.SingleAsync();
+            Assert.Equal(seeded.JobId, importedJob.Id);
+            Assert.Null(importedJob.LogPath);
+        }
+
+        Assert.False(File.Exists(target.LogPath(Path.Combine("jobs", $"{seeded.JobId:N}.log"))));
+    }
+
+    [Fact]
+    public async Task Import_LegacyBackupWithoutLogs_DropsRecordedLogPath()
+    {
+        await using var source = await BackupEnvironment.CreateAsync();
+        await using var target = await BackupEnvironment.CreateAsync();
+        var seeded = await source.SeedAsync();
+        source.WriteLog(Path.Combine("jobs", $"{seeded.JobId:N}.log"), "job log");
+        var exportPath = Path.Combine(source.Root, "exports", "legacy-no-logs.dioritebackup");
+        var export = await source.Backups.ExportAsync(
+            exportPath,
+            new BackupSelection([seeded.FirstPlaylistId], IncludeLogs: true));
+        Assert.True(export.IsSuccess, export.ErrorMessage);
+
+        string manifestJson;
+        using (var archive = ZipFile.OpenRead(exportPath))
+        {
+            var entry = Assert.Single(archive.Entries, candidate => candidate.FullName == "backup.json");
+            using var reader = new StreamReader(entry.Open());
+            manifestJson = await reader.ReadToEndAsync();
+        }
+
+        var patchedManifest = manifestJson.Replace(
+            "\"includesLogs\": true",
+            "\"includesLogs\": false",
+            StringComparison.Ordinal);
+        Assert.NotEqual(manifestJson, patchedManifest);
+        var legacyPath = Path.Combine(source.Root, "exports", "legacy-no-logs-patched.dioritebackup");
+        using (var sourceArchive = ZipFile.OpenRead(exportPath))
+        using (var targetArchive = ZipFile.Open(legacyPath, ZipArchiveMode.Create))
+        {
+            foreach (var entry in sourceArchive.Entries.Where(candidate =>
+                         candidate.FullName != "backup.json" &&
+                         !candidate.FullName.StartsWith("logs/", StringComparison.OrdinalIgnoreCase)))
+            {
+                var copy = targetArchive.CreateEntry(entry.FullName);
+                await using var input = entry.Open();
+                await using var output = copy.Open();
+                await input.CopyToAsync(output);
+            }
+
+            var manifestEntry = targetArchive.CreateEntry("backup.json");
+            await using var writer = new StreamWriter(manifestEntry.Open(), new UTF8Encoding(false));
+            await writer.WriteAsync(patchedManifest);
+        }
+
+        var import = await target.Backups.ImportAsync(legacyPath);
+
+        Assert.True(import.IsSuccess, import.ErrorMessage);
+        await using var db = await target.Factory.CreateDbContextAsync();
+        var importedJob = await db.DownloadJobs.SingleAsync();
+        Assert.Equal(seeded.JobId, importedJob.Id);
+        Assert.Null(importedJob.LogPath);
+    }
+
+    [Fact]
     public async Task Import_WhenReferencedThumbnailIsMissing_LeavesDatabaseUntouched()
     {
         await using var source = await BackupEnvironment.CreateAsync();

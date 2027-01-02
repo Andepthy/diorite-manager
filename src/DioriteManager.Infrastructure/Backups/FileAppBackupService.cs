@@ -136,7 +136,8 @@ public sealed class FileAppBackupService(
                         playlist,
                         jobs.Where(job => job.PlaylistId == playlist.Id).ToList(),
                         steps.GroupBy(step => step.JobId).ToDictionary(group => group.Key, group => group.ToList()),
-                        thumbnailEntriesByPlaylistId.GetValueOrDefault(playlist.Id)))
+                        thumbnailEntriesByPlaylistId.GetValueOrDefault(playlist.Id),
+                        selection.IncludeLogs))
                     .ToList()
             };
 
@@ -614,7 +615,8 @@ public sealed class FileAppBackupService(
         Playlist playlist,
         IReadOnlyList<DownloadJob> jobs,
         IReadOnlyDictionary<Guid, List<JobStep>> stepsByJob,
-        string? thumbnailFile) => new()
+        string? thumbnailFile,
+        bool includeLogs) => new()
     {
         Id = playlist.Id,
         Name = playlist.Name,
@@ -642,10 +644,20 @@ public sealed class FileAppBackupService(
             AddedAtUtc = item.AddedAtUtc,
             Video = MapVideo(item.Video ?? throw new InvalidDataException("播放列表条目缺少视频记录。"))
         }).ToList(),
-        Jobs = jobs.Select(job => new BackupJob
+        Jobs = jobs.Select(job =>
         {
-            Job = job,
-            Steps = stepsByJob.GetValueOrDefault(job.Id) ?? []
+            if (!includeLogs)
+            {
+                // Task history stays in the backup, but a manifest without logs must not
+                // reference log files that are not part of the archive.
+                job.LogPath = null;
+            }
+
+            return new BackupJob
+            {
+                Job = job,
+                Steps = stepsByJob.GetValueOrDefault(job.Id) ?? []
+            };
         }).ToList()
     };
 
@@ -1096,8 +1108,12 @@ public sealed class FileAppBackupService(
             {
                 // Paths from the exporting machine are not portable (the packaged app
                 // also redirects LocalAppData). Point every restored job at this
-                // machine's deterministic per-job log path instead.
-                sourceJob.Job.LogPath = GetJobLogPath(sourceJob.Job.Id);
+                // machine's deterministic per-job log path instead, but only when the
+                // backup actually carried task logs. Older backups could still contain
+                // a log path with logs disabled; drop it so the job has no log entry.
+                sourceJob.Job.LogPath = manifest.IncludesLogs
+                    ? GetJobLogPath(sourceJob.Job.Id)
+                    : null;
                 dbContext.DownloadJobs.Add(sourceJob.Job);
                 dbContext.JobSteps.AddRange(sourceJob.Steps);
             }
