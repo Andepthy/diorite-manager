@@ -1220,6 +1220,7 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
             var logPath = job.LogPath!;
             var jobToken = jobCancellation.Token;
             FasterWhisperTranscriptionResult? result = null;
+            SrtNormalizationResult? normalization = null;
             string? failure = null;
             string? targetPath = null;
             var skippedExistingSubtitle = false;
@@ -1332,17 +1333,17 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                         else
                         {
                             var srtText = await File.ReadAllTextAsync(result.OutputPath, jobToken).ConfigureAwait(false);
-                            var normalized = SrtParser.NormalizeZeroDurationCues(srtText);
-                            if (!string.Equals(normalized.Content, srtText, StringComparison.Ordinal))
+                            normalization = SrtParser.NormalizeZeroDurationCues(srtText);
+                            if (!string.Equals(normalization.Content, srtText, StringComparison.Ordinal))
                             {
                                 await File.WriteAllTextAsync(
                                     result.OutputPath,
-                                    normalized.Content,
+                                    normalization.Content,
                                     new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
                                     jobToken).ConfigureAwait(false);
                             }
 
-                            _ = SrtParser.Parse(normalized.Content);
+                            _ = SrtParser.Parse(normalization.Content);
                             if (File.Exists(targetPath))
                             {
                                 failure = "目标英文字幕文件在转录期间出现，未覆盖已有文件。";
@@ -1363,6 +1364,11 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
                 if (result is not null)
                 {
                     await AppendTranscriptionSummaryAsync(logPath, result).ConfigureAwait(false);
+                }
+
+                if (normalization?.Adjustments is { Count: > 0 } adjustments)
+                {
+                    await AppendTranscriptionTimelineAsync(logPath, adjustments).ConfigureAwait(false);
                 }
 
                 if (outputLogFailure is not null && failure is null)
@@ -2200,23 +2206,88 @@ public sealed class DownloadJobService : IDownloadJobService, IAsyncDisposable
         }
     }
 
+    private async Task AppendTranscriptionTimelineAsync(
+        string logPath,
+        IReadOnlyList<SrtTimelineAdjustment> adjustments)
+    {
+        try
+        {
+            var builder = new StringBuilder();
+            builder.AppendLine("Subtitle timeline normalization:");
+            foreach (var adjustment in adjustments)
+            {
+                var original = $"{SrtParser.FormatTime(adjustment.OriginalStart)} --> {SrtParser.FormatTime(adjustment.OriginalEnd)}";
+                var updated = adjustment.Removed
+                    ? "removed"
+                    : $"{SrtParser.FormatTime(adjustment.NewStart!.Value)} --> {SrtParser.FormatTime(adjustment.NewEnd!.Value)}";
+                builder.AppendLine($"  Cue {adjustment.CueIndex}: {original} => {updated}");
+            }
+
+            await _logWriter.AppendAsync(logPath, builder.ToString(), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Unable to append subtitle timeline normalization to log {logPath}: {exception}");
+        }
+    }
+
     private async Task AppendTranslationSummaryAsync(string logPath, SubtitleTranslationResult result)
     {
         try
         {
-            await _logWriter.AppendAsync(
-                logPath,
-                $"Duration: {result.Duration}{Environment.NewLine}" +
-                $"Retried batches: {result.RetriedBatchCount}{Environment.NewLine}" +
-                $"Fallback cues: {result.FallbackCueCount}{Environment.NewLine}" +
-                $"Repaired timecodes: {result.RepairedTimecodeCount}{Environment.NewLine}",
-                CancellationToken.None).ConfigureAwait(false);
+            var builder = new StringBuilder();
+            builder.AppendLine($"Duration: {result.Duration}");
+            builder.AppendLine($"Retried batches: {result.RetriedBatchCount}");
+            builder.AppendLine($"Fallback cues: {result.FallbackCueCount}");
+            builder.AppendLine($"Repaired timecodes: {result.RepairedTimecodeCount}");
+            if (result.Diagnostics is { } diagnostics)
+            {
+                if (diagnostics.TimecodeMismatches.Count == 0)
+                {
+                    builder.AppendLine("Subtitle timecodes: all cues kept source timecodes");
+                }
+                else
+                {
+                    builder.AppendLine("Subtitle timecodes (source timecodes kept):");
+                    foreach (var mismatch in diagnostics.TimecodeMismatches)
+                    {
+                        var returned =
+                            $"{FormatMilliseconds(mismatch.ReturnedStartMilliseconds)} --> {FormatMilliseconds(mismatch.ReturnedEndMilliseconds)}";
+                        builder.AppendLine(
+                            $"  Cue {mismatch.CueIndex}: source " +
+                            $"{SrtParser.FormatTime(mismatch.SourceStart)} --> {SrtParser.FormatTime(mismatch.SourceEnd)}" +
+                            $" (model returned {returned})");
+                    }
+                }
+
+                if (diagnostics.TraditionalConversionChecked)
+                {
+                    if (diagnostics.TraditionalConversions.Count == 0)
+                    {
+                        builder.AppendLine("Traditional characters: none detected");
+                    }
+                    else
+                    {
+                        var conversions = string.Join(
+                            ", ",
+                            diagnostics.TraditionalConversions.Select(item => $"{item.From}→{item.To} ×{item.Count}"));
+                        builder.AppendLine($"Traditional characters: {conversions}");
+                    }
+                }
+            }
+
+            await _logWriter.AppendAsync(logPath, builder.ToString(), CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             Debug.WriteLine($"Unable to append translation summary to job log {logPath}: {exception}");
         }
     }
+
+    private static string FormatMilliseconds(long? milliseconds) =>
+        milliseconds is { } value
+            ? SrtParser.FormatTime(TimeSpan.FromMilliseconds(Math.Max(0, value)))
+            : "none";
 
     private async Task NotifyJobFinishedAsync(DownloadJob job, IReadOnlyList<JobStep> steps)
     {

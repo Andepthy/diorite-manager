@@ -76,7 +76,7 @@ public sealed class SubtitleTranslationPipeline(IVideoCaptionerExecutor executor
         }
 
         var translations = new string?[sourceCues.Count];
-        var mismatchedTimecodes = new HashSet<int>();
+        var mismatchedTimecodes = new Dictionary<int, SubtitleTimecodeMismatch>();
         for (var index = 0; index < sourceCues.Count; index++)
         {
             if (!initialDocument.Segments.TryGetValue(index + 1, out var segment) ||
@@ -88,7 +88,7 @@ public sealed class SubtitleTranslationPipeline(IVideoCaptionerExecutor executor
             translations[index] = translated;
             if (TimecodeDiffers(sourceCues[index], segment))
             {
-                mismatchedTimecodes.Add(index);
+                mismatchedTimecodes[index] = CreateTimecodeMismatch(sourceCues[index], segment);
             }
         }
 
@@ -162,7 +162,7 @@ public sealed class SubtitleTranslationPipeline(IVideoCaptionerExecutor executor
                 translations[originalIndex] = translated;
                 if (TimecodeDiffers(sourceCues[originalIndex], segment))
                 {
-                    mismatchedTimecodes.Add(originalIndex);
+                    mismatchedTimecodes[originalIndex] = CreateTimecodeMismatch(sourceCues[originalIndex], segment);
                 }
             }
         }
@@ -213,7 +213,11 @@ public sealed class SubtitleTranslationPipeline(IVideoCaptionerExecutor executor
             retriedBatchCount,
             fallbackCount,
             mismatchedTimecodes.Count,
-            initial.ExitCode);
+            initial.ExitCode,
+            mismatchedTimecodes
+                .OrderBy(pair => pair.Key)
+                .Select(pair => pair.Value)
+                .ToList());
     }
 
     private static VideoCaptionerExecutionRequest CreateExecutionRequest(
@@ -243,6 +247,16 @@ public sealed class SubtitleTranslationPipeline(IVideoCaptionerExecutor executor
         segment.StartMilliseconds != (long)Math.Round(source.Start.TotalMilliseconds) ||
         segment.EndMilliseconds != (long)Math.Round(source.End.TotalMilliseconds);
 
+    private static SubtitleTimecodeMismatch CreateTimecodeMismatch(
+        SubtitleCue source,
+        VideoCaptionerJsonSegment segment) =>
+        new(
+            source.Index,
+            source.Start,
+            source.End,
+            segment.StartMilliseconds,
+            segment.EndMilliseconds);
+
     private static SubtitleTranslationPipelineResult Failed(string message, int? exitCode = null) =>
-        new(false, [], message, null, 0, 0, 0, exitCode);
+        new(false, [], message, null, 0, 0, 0, exitCode, []);
 }

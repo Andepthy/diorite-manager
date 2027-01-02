@@ -28,7 +28,8 @@ public sealed class ChineseSubtitlePostProcessor(ITraditionalToSimplifiedConvert
     public string Process(
         string text,
         TranslationPostProcessingOptions options,
-        IReadOnlyList<TextReplacementRule>? customRules = null)
+        IReadOnlyList<TextReplacementRule>? customRules = null,
+        SubtitleProcessingDiagnosticsCollector? diagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (string.IsNullOrEmpty(text) || !options.IsEnabled)
@@ -40,7 +41,7 @@ public sealed class ChineseSubtitlePostProcessor(ITraditionalToSimplifiedConvert
         var resultingLines = new List<string>();
         foreach (var sourceLine in normalized.Split('\n'))
         {
-            var line = TransformLine(sourceLine, options, customRules);
+            var line = TransformLine(sourceLine, options, customRules, diagnostics: diagnostics);
             if (line.Length > 0)
             {
                 resultingLines.Add(line);
@@ -61,7 +62,8 @@ public sealed class ChineseSubtitlePostProcessor(ITraditionalToSimplifiedConvert
         string line,
         TranslationPostProcessingOptions options,
         IReadOnlyList<TextReplacementRule>? customRules = null,
-        bool trimResult = true)
+        bool trimResult = true,
+        SubtitleProcessingDiagnosticsCollector? diagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (string.IsNullOrEmpty(line) || !options.IsEnabled)
@@ -88,7 +90,9 @@ public sealed class ChineseSubtitlePostProcessor(ITraditionalToSimplifiedConvert
 
         if (options.ConvertTraditionalToSimplified)
         {
+            var beforeConversion = result;
             result = converter.Convert(result);
+            diagnostics?.RecordTraditionalConversion(beforeConversion, result);
         }
 
         return trimResult ? result.Trim() : result;

@@ -7,7 +7,19 @@ public sealed record SubtitleCue(int Index, TimeSpan Start, TimeSpan End, string
 
 public sealed record SubtitleDocument(IReadOnlyList<SubtitleCue> Cues);
 
-public sealed record SrtNormalizationResult(string Content, int AdjustedCueCount, int RemovedCueCount);
+public sealed record SrtTimelineAdjustment(
+    int CueIndex,
+    TimeSpan OriginalStart,
+    TimeSpan OriginalEnd,
+    TimeSpan? NewStart,
+    TimeSpan? NewEnd,
+    bool Removed);
+
+public sealed record SrtNormalizationResult(
+    string Content,
+    int AdjustedCueCount,
+    int RemovedCueCount,
+    IReadOnlyList<SrtTimelineAdjustment>? Adjustments = null);
 
 /// <summary>
 /// Parses the SRT structure needed for a read-only subtitle preview. It validates cue
@@ -37,6 +49,7 @@ public static partial class SrtParser
     {
         var parsed = ParseBlocks(content, allowZeroDuration: true);
         var keptBlocks = new List<string>(parsed.Count);
+        var adjustments = new List<SrtTimelineAdjustment>();
         var adjustedCount = 0;
         var removedCount = 0;
         SubtitleCue? previous = null;
@@ -68,10 +81,24 @@ public static partial class SrtParser
             if (newStart == newEnd)
             {
                 removedCount++;
+                adjustments.Add(new SrtTimelineAdjustment(
+                    cue.Index,
+                    cue.Start,
+                    cue.End,
+                    null,
+                    null,
+                    Removed: true));
                 continue;
             }
 
             adjustedCount++;
+            adjustments.Add(new SrtTimelineAdjustment(
+                cue.Index,
+                cue.Start,
+                cue.End,
+                newStart,
+                newEnd,
+                Removed: false));
             var normalizedCue = cue with { Start = newStart, End = newEnd };
             var lines = block.BlockText.Split('\n');
             var suffix = block.Timing.Groups["suffix"].Success
@@ -84,7 +111,7 @@ public static partial class SrtParser
 
         if (adjustedCount == 0 && removedCount == 0)
         {
-            return new SrtNormalizationResult(content, 0, 0);
+            return new SrtNormalizationResult(content, 0, 0, []);
         }
 
         if (keptBlocks.Count == 0)
@@ -95,7 +122,8 @@ public static partial class SrtParser
         return new SrtNormalizationResult(
             string.Join("\n\n", keptBlocks) + "\n",
             adjustedCount,
-            removedCount);
+            removedCount,
+            adjustments);
     }
 
     private static List<ParsedSubtitleBlock> ParseBlocks(string content, bool allowZeroDuration)
@@ -154,7 +182,7 @@ public static partial class SrtParser
             : parsed;
     }
 
-    private static string FormatTime(TimeSpan value) =>
+    public static string FormatTime(TimeSpan value) =>
         $"{(int)value.TotalHours:00}:{value.Minutes:00}:{value.Seconds:00},{value.Milliseconds:000}";
 
     private static TimeSpan ToTimeSpan(Match match, string prefix)

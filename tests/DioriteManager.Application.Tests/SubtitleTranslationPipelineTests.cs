@@ -146,6 +146,21 @@ public sealed class SubtitleTranslationPipelineTests : IDisposable
         Assert.Equal(cues[0].End, result.Cues[0].End);
         Assert.Equal(cues[1].Start, result.Cues[1].Start);
         Assert.Equal(cues[1].End, result.Cues[1].End);
+        Assert.NotNull(result.TimecodeMismatches);
+        Assert.Collection(
+            result.TimecodeMismatches,
+            mismatch =>
+            {
+                Assert.Equal(1, mismatch.CueIndex);
+                Assert.Equal(10, mismatch.ReturnedStartMilliseconds);
+                Assert.Equal(999, mismatch.ReturnedEndMilliseconds);
+            },
+            mismatch =>
+            {
+                Assert.Equal(2, mismatch.CueIndex);
+                Assert.Equal(2100, mismatch.ReturnedStartMilliseconds);
+                Assert.Equal(3100, mismatch.ReturnedEndMilliseconds);
+            });
         Assert.NotNull(result.WarningMessage);
         Assert.Contains("2 条字幕", result.WarningMessage);
         Assert.Contains("时间码", result.WarningMessage);

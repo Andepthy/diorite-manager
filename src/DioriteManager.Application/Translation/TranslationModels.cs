@@ -33,7 +33,8 @@ public sealed record SubtitleTranslationResult(
     int FallbackCueCount,
     int RepairedTimecodeCount,
     int? ExitCode,
-    TimeSpan Duration);
+    TimeSpan Duration,
+    SubtitleProcessingDiagnostics? Diagnostics = null);
 
 public interface ISubtitleTranslationService
 {
@@ -51,7 +52,8 @@ public sealed record SubtitleTranslationPipelineResult(
     int RetriedBatchCount,
     int FallbackCueCount,
     int RepairedTimecodeCount,
-    int? ExitCode);
+    int? ExitCode,
+    IReadOnlyList<SubtitleTimecodeMismatch>? TimecodeMismatches = null);
 
 public sealed record VideoCaptionerExecutionRequest(
     string InputSrtPath,

@@ -179,9 +179,6 @@ public sealed partial class MainPageViewModel : ObservableObject
         !IsSyncing &&
         SelectedPlaylistItem?.Id == CurrentPlaylist.Id &&
         !string.IsNullOrWhiteSpace(CurrentPlaylist.SourceUrl);
-
-    public bool CanCancelSync => IsSyncing;
-
     public string SyncButtonToolTip
     {
         get
@@ -298,10 +295,8 @@ public sealed partial class MainPageViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsSyncing));
         OnPropertyChanged(nameof(CanSyncCurrentPlaylist));
-        OnPropertyChanged(nameof(CanCancelSync));
         OnPropertyChanged(nameof(SyncButtonToolTip));
         SyncCurrentPlaylistCommand.NotifyCanExecuteChanged();
-        CancelSyncCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnCurrentPlaylistChanged(PlaylistDetailDto? value)
@@ -318,12 +313,10 @@ public sealed partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentPlaylistThumbnail));
         OnPropertyChanged(nameof(ShowThumbnailPlaceholder));
         OnPropertyChanged(nameof(CanSyncCurrentPlaylist));
-        OnPropertyChanged(nameof(CanCancelSync));
         OnPropertyChanged(nameof(SyncButtonToolTip));
         OpenWorkingDirectoryCommand.NotifyCanExecuteChanged();
         OpenSubtitleDirectoryCommand.NotifyCanExecuteChanged();
         SyncCurrentPlaylistCommand.NotifyCanExecuteChanged();
-        CancelSyncCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedPlaylistItemChanged(PlaylistListItemViewModel? value)
@@ -976,15 +969,6 @@ public sealed partial class MainPageViewModel : ObservableObject
         {
             _syncTracker.Complete(playlist.Id);
             NotifySyncStateChanged();
-        }
-    }
-
-    [RelayCommand(CanExecute = nameof(CanCancelSync))]
-    private void CancelSync()
-    {
-        if (SelectedPlaylistItem is { } selected)
-        {
-            _syncTracker.Cancel(selected.Id);
         }
     }
 

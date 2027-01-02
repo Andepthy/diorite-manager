@@ -797,11 +797,12 @@ public sealed class DownloadJobServiceTests
                 true, 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1), null, null, outputPath));
         });
         var seeded = repository.Seed(workspace.WorkingDirectory, workspace.SubtitleDirectory);
+        var logs = new MemoryLogWriter();
         await using var service = new DownloadJobService(
             repository,
             new StubSettings { FasterWhisperPath = workspace.ExecutablePath },
             new StubDownloader(),
-            new MemoryLogWriter(),
+            logs,
             transcriber);
         await service.InitializeAsync();
 
@@ -820,6 +821,9 @@ public sealed class DownloadJobServiceTests
         Assert.Equal("Zero", zero.Text);
         var step = Assert.Single(await repository.GetStepsAsync(created.JobId));
         Assert.Equal(JobStepStatus.Succeeded, step.Status);
+        var log = logs.Get(created.JobId);
+        Assert.Contains("Subtitle timeline normalization:", log);
+        Assert.Contains("Cue 2: 00:00:02,000 --> 00:00:02,000 => 00:00:01,900 --> 00:00:02,100", log);
     }
 
     [Fact]
@@ -1348,7 +1352,21 @@ public sealed class DownloadJobServiceTests
                 1,
                 0,
                 0,
-                TimeSpan.FromSeconds(3)));
+                TimeSpan.FromSeconds(3),
+                new SubtitleProcessingDiagnostics(
+                    [
+                        new SubtitleTimecodeMismatch(
+                            2,
+                            TimeSpan.FromSeconds(2),
+                            TimeSpan.FromSeconds(3),
+                            2100,
+                            3100)
+                    ],
+                    [
+                        new CharacterConversion("軟", "软", 1),
+                        new CharacterConversion("體", "体", 2)
+                    ],
+                    TraditionalConversionChecked: true)));
         });
         var seeded = repository.Seed(
             workspace.WorkingDirectory,
@@ -1424,6 +1442,10 @@ public sealed class DownloadJobServiceTests
         Assert.Contains("Retried batches: 1", log);
         Assert.Contains("Fallback cues: 1", log);
         Assert.Contains("Warning: 1 条字幕", log);
+        Assert.Contains("Subtitle timecodes (source timecodes kept):", log);
+        Assert.Contains("Cue 2: source 00:00:02,000 --> 00:00:03,000 (model returned 00:00:02,100 --> 00:00:03,100)", log);
+        Assert.Contains("Traditional characters: 軟→软 ×1, 體→体 ×2", log);
+        Assert.DoesNotContain("Oliver", log);
         Assert.Contains("Status: Completed", log);
         Assert.DoesNotContain("secret-key", log);
     }

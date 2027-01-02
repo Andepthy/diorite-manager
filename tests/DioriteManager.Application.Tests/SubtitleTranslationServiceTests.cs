@@ -128,6 +128,79 @@ public sealed class SubtitleTranslationServiceTests : IDisposable
         Assert.Contains("Oliver 您好…", output);
         Assert.Contains("Fallback", output);
         Assert.DoesNotContain("Hello...", output);
+        Assert.NotNull(result.Diagnostics);
+        Assert.True(result.Diagnostics.TraditionalConversionChecked);
+        Assert.Empty(result.Diagnostics.TraditionalConversions);
+    }
+
+    [Fact]
+    public async Task TranslateAsync_CollectsTimecodeAndTraditionalCharacterDiagnostics()
+    {
+        Directory.CreateDirectory(_root);
+        var sourcePath = Path.Combine(_root, "source-diagnostics.srt");
+        File.WriteAllText(
+            sourcePath,
+            "1\n00:00:00,000 --> 00:00:01,000\nHello\n\n2\n00:00:02,000 --> 00:00:03,000\nWorld\n");
+        var executor = new FakeExecutor(request =>
+        {
+            var json = JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["1"] = new
+                {
+                    start_time = 0,
+                    end_time = 1000,
+                    original_subtitle = "Hello",
+                    translated_subtitle = "軟體與計程車，測試。"
+                },
+                ["2"] = new
+                {
+                    start_time = 2100,
+                    end_time = 3200,
+                    original_subtitle = "World",
+                    translated_subtitle = "漢語。"
+                }
+            });
+            File.WriteAllText(request.OutputJsonPath, json);
+            return new VideoCaptionerExecutionResult(true, 0, string.Empty, string.Empty, TimeSpan.Zero, null);
+        }, "log line");
+        var service = new SubtitleTranslationService(executor);
+
+        var result = await service.TranslateAsync(
+            new SubtitleTranslationRequest(
+                Guid.NewGuid(),
+                sourcePath,
+                Path.Combine(_root, "stage-diagnostics"),
+                "VideoCaptioner.exe",
+                "https://api.example.test/v1",
+                "secret",
+                "test-model",
+                20,
+                4,
+                null,
+                "zh-Hans",
+                TranslationPostProcessingOptions.Default,
+                [new TextReplacementRule("測試", "測試OK")]));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.NotNull(result.Diagnostics);
+        Assert.Single(result.Diagnostics.TimecodeMismatches);
+        var mismatch = result.Diagnostics.TimecodeMismatches[0];
+        Assert.Equal(2, mismatch.CueIndex);
+        Assert.Equal(TimeSpan.FromSeconds(2), mismatch.SourceStart);
+        Assert.Equal(2100, mismatch.ReturnedStartMilliseconds);
+        Assert.Equal(3200, mismatch.ReturnedEndMilliseconds);
+        Assert.True(result.Diagnostics.TraditionalConversionChecked);
+        var conversions = result.Diagnostics.TraditionalConversions.ToDictionary(item => item.From, item => item);
+        Assert.Equal(new CharacterConversion("軟", "软", 1), conversions["軟"]);
+        Assert.Equal(new CharacterConversion("體", "体", 1), conversions["體"]);
+        Assert.Equal(new CharacterConversion("與", "与", 1), conversions["與"]);
+        Assert.Equal(new CharacterConversion("計", "计", 1), conversions["計"]);
+        Assert.Equal(new CharacterConversion("車", "车", 1), conversions["車"]);
+        Assert.Equal(new CharacterConversion("漢", "汉", 1), conversions["漢"]);
+        Assert.Equal(new CharacterConversion("語", "语", 1), conversions["語"]);
+        Assert.Equal(new CharacterConversion("測", "测", 1), conversions["測"]);
+        Assert.Equal(new CharacterConversion("試", "试", 1), conversions["試"]);
+        Assert.DoesNotContain(conversions.Keys, key => key.Contains("OK", StringComparison.Ordinal));
     }
 
     public void Dispose()

@@ -33,12 +33,21 @@ public sealed class SubtitleTranslationService(
         try
         {
             Func<string, string>? postProcessTranslation = null;
+            SubtitleProcessingDiagnosticsCollector? diagnosticsCollector = null;
             if (request.PostProcessing is { IsEnabled: true } postProcessing)
             {
                 var postProcessor = new ChineseSubtitlePostProcessor(
                     traditionalToSimplifiedConverter ?? new OpenCcTraditionalToSimplifiedConverter());
                 var customRules = request.CustomReplacements ?? [];
-                postProcessTranslation = text => postProcessor.Process(text, postProcessing, customRules);
+                diagnosticsCollector = new SubtitleProcessingDiagnosticsCollector
+                {
+                    TraditionalConversionChecked = postProcessing.ConvertTraditionalToSimplified
+                };
+                postProcessTranslation = text => postProcessor.Process(
+                    text,
+                    postProcessing,
+                    customRules,
+                    diagnosticsCollector);
             }
 
             var pipeline = new SubtitleTranslationPipeline(executor);
@@ -59,6 +68,8 @@ public sealed class SubtitleTranslationService(
                     stopwatch.Elapsed);
             }
 
+            var diagnostics = (diagnosticsCollector ?? new SubtitleProcessingDiagnosticsCollector())
+                .Build(result.TimecodeMismatches ?? []);
             var srt = SubtitleSrtWriter.Write(result.Cues);
             _ = SrtParser.Parse(srt);
             var stagedOutputPath = Path.Combine(Path.GetFullPath(request.StagingDirectory), "translated-zh.srt");
@@ -72,7 +83,8 @@ public sealed class SubtitleTranslationService(
                 result.FallbackCueCount,
                 result.RepairedTimecodeCount,
                 result.ExitCode,
-                stopwatch.Elapsed);
+                stopwatch.Elapsed,
+                diagnostics);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
